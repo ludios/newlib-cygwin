@@ -124,3 +124,17 @@ cygwait (HANDLE object, PLARGE_INTEGER timeout, unsigned mask)
 
   return res;
 }
+
+HANDLE
+precise_timer::start (DWORD ms)
+{
+  /* Precise timers don't accept security attributes. */
+  if (!timer)
+    timer = CreateWaitableTimerExW (NULL, NULL,
+				    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+				    TIMER_ALL_ACCESS);
+  LARGE_INTEGER due = { .QuadPart = -10000LL * ms };
+  if (!timer || !SetWaitableTimer (timer, &due, 0, NULL, NULL, FALSE))
+    return NULL;
+  return timer;
+}

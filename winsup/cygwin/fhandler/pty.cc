@@ -3712,6 +3712,9 @@ fhandler_pty_common::process_opost_output (HANDLE h, const void *ptr,
   BOOL res = TRUE;
   if (ttyp->ti.c_lflag & FLUSHO)
     return res; /* Discard write data */
+
+  precise_timer timer;
+  int waits = 0;
   while (towrite)
     {
       ssize_t space = towrite;
@@ -3743,9 +3746,12 @@ fhandler_pty_common::process_opost_output (HANDLE h, const void *ptr,
 	    }
 	  if (ttyp->output_stopped || fpli.WriteQuotaAvailable == 0)
 	    {
-	      cygwait (1);
+	      /* Usually, the master makes space within a few ms.  If it takes
+		 longer, stop using precise waits to save CPU time. */
+	      cygwait (waits++ < 100 ? timer.start (1) : NULL, 1);
 	      continue;
 	    }
+	  waits = 0;
 	  space = fpli.WriteQuotaAvailable;
 	}
 

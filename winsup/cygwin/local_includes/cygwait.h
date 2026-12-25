@@ -56,3 +56,22 @@ cygwait (DWORD howlong)
 {
   return cygwait (NULL, howlong);
 }
+
+/* A timer which is about 0.5 ms late at most.  Other timeouts, e.g. that of
+   cygwait(), usually last until the next tick of the system timer, and these
+   are 15.6 ms apart.  Precise timers cost more CPU time, so only use this for
+   waits which are expected to be over soon. */
+class precise_timer
+{
+  HANDLE timer;
+public:
+  precise_timer (): timer (NULL) {}
+  ~precise_timer ()
+  {
+    if (timer)
+      CloseHandle (timer);
+  }
+  /* Return a handle which gets signalled in MS milliseconds, or NULL if this
+     version of Windows (before Windows 10 1803) has no precise timers. */
+  HANDLE start (DWORD ms);
+};
