@@ -2391,6 +2391,37 @@ fhandler_pty_master::cleanup ()
   fhandler_base::cleanup ();
 }
 
+/* Wait for OBJECT while closing the master.  If nobody else has the master open,
+   discard the output of the slaves meanwhile:  A slave keeps output_mutex, and
+   master_fwd_thread keeps running, until there is space for all of their output
+   in the pipe, and nobody else would make space anymore. */
+void
+fhandler_pty_master::wait_discarding_output (HANDLE object)
+{
+  tmp_pathbuf tp;
+  char *buf = tp.c_get ();
+  precise_timer timer;
+
+  if (!mutex_timeout) /* In GDB, the owner of the mutex might be stopped. */
+    return;
+  for (;;)
+    {
+      HANDLE w4[2] = { object, timer.start (1) };
+      DWORD res = WaitForMultipleObjects (w4[1] ? 2 : 1, w4, FALSE, 1);
+      if (res != WAIT_OBJECT_0 + 1 && res != WAIT_TIMEOUT)
+	break;
+
+      OBJECT_BASIC_INFORMATION obi;
+      NTSTATUS status = NtQueryObject (get_output_handle (),
+				       ObjectBasicInformation, &obi,
+				       sizeof obi, NULL);
+      DWORD n;
+      if (NT_SUCCESS (status) && obi.HandleCount == 1
+	  && bytes_available (n) && n > 0)
+	ReadFile (get_handle (), buf, MIN (n, NT_MAX_PATH), &n, NULL);
+    }
+}
+
 int
 fhandler_pty_master::close (int flag)
 {
@@ -2411,7 +2442,7 @@ fhandler_pty_master::close (int flag)
 
 	  __small_sprintf (buf, "\\\\.\\pipe\\cygwin-%S-pty%d-master-ctl",
 			   &cygheap->installation_key, get_minor ());
-	  acquire_output_mutex (mutex_timeout);
+	  wait_discarding_output (output_mutex);
 	  if (master_ctl)
 	    {
 	      CallNamedPipe (buf, &req, sizeof req, &repl, sizeof repl, &len,
@@ -2424,6 +2455,7 @@ fhandler_pty_master::close (int flag)
 	  release_output_mutex ();
 	  get_ttyp ()->stop_fwd_thread = true;
 	  WriteFile (to_master_nat, "", 0, &len, NULL);
+	  wait_discarding_output (*master_fwd_thread);
 	  master_fwd_thread->detach ();
 	  if (helper_goodbye)
 	    {
@@ -2439,7 +2471,7 @@ fhandler_pty_master::close (int flag)
 
   /* Check if the last master handle has been closed.  If so, set
      input_available_event to wake up potentially waiting slaves. */
-  acquire_output_mutex (mutex_timeout);
+  wait_discarding_output (output_mutex);
   status = NtQueryObject (get_output_handle (), ObjectBasicInformation,
 			  &obi, sizeof obi, NULL);
   fhandler_pty_common::close ();
