@@ -1469,30 +1469,44 @@ thread_pty_slave (void *arg)
   select_pipe_info *pi = (select_pipe_info *) arg;
   DWORD sleep_time = 0;
   bool looping = true;
+  bool missing_event = false;
   HANDLE w4[MAXIMUM_WAIT_OBJECTS] = { pi->bye };
   DWORD num_w4 = 1;
 
-  /* Input signals an event, so wait for that in addition to polling.  Use
-     duplicates of the handles, because another thread might close the pty in
-     the meantime.  If there are too many ptys, the rest is only polled. */
+  /* Input signals an event, so wait for that.  Use duplicates of the handles,
+     because another thread might close the pty in the meantime.  If there are
+     too many ptys, poll. */
   for (select_record *s = pi->start; (s = s->next); )
-    if (s->startup == pty_slave_startup && s->read_selected
-	&& num_w4 < MAXIMUM_WAIT_OBJECTS && !cygheap->fdtab.not_open (s->fd))
+    if (s->startup == pty_slave_startup && s->read_selected)
       {
 	fhandler_pty_slave *ptys = (fhandler_pty_slave *) s->fh;
-	if (DuplicateHandle (GetCurrentProcess (), ptys->input_available_event,
-			     GetCurrentProcess (), &w4[num_w4],
-			     0, 0, DUPLICATE_SAME_ACCESS))
+	if (num_w4 < MAXIMUM_WAIT_OBJECTS && !cygheap->fdtab.not_open (s->fd)
+	    && DuplicateHandle (GetCurrentProcess (),
+				ptys->input_available_event,
+				GetCurrentProcess (), &w4[num_w4],
+				0, 0, DUPLICATE_SAME_ACCESS))
 	  ++num_w4;
+	else
+	  missing_event = true;
       }
 
   while (looping)
     {
+      bool polling = missing_event;
       for (select_record *s = pi->start; (s = s->next); )
 	if (s->startup == pty_slave_startup)
 	  {
 	    if (peek_pty_slave (s, true))
 	      looping = false;
+	    else
+	      {
+		/* Nothing signals that there is space for output, nor that
+		   the process group became orphaned, which matters in the
+		   background. */
+		pid_t pgid = s->fh->tcgetpgrp ();
+		if (s->write_selected || (pgid > 0 && pgid != myself->pgid))
+		  polling = true;
+	      }
 	    if (pi->stop_thread)
 	      {
 		select_printf ("stopping");
@@ -1502,10 +1516,8 @@ thread_pty_slave (void *arg)
 	  }
       if (!looping)
 	break;
-      if (num_w4 > 1)
-	WaitForMultipleObjects (num_w4, w4, FALSE, sleep_time >> 3);
-      else
-	cygwait (pi->bye, sleep_time >> 3);
+      WaitForMultipleObjects (num_w4, w4, FALSE,
+			      polling ? sleep_time >> 3 : INFINITE);
       if (sleep_time < 80)
 	++sleep_time;
       if (pi->stop_thread)
