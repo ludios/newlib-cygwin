@@ -31,7 +31,7 @@ Close all Cygwin programs, then double-click `undo.cmd` in `dist/`. It puts back
 
 ## What is different
 
-- Programs that wait for keys with `select()` or `poll()`, such as bash and vim, notice a key after 0.1 ms on average instead of 14.
+- Programs that wait for keys with `select()` or `poll()`, such as bash and vim, notice a key after 0.1 ms on average instead of 14. While they wait, they don't use any CPU time; before, each idle bash woke up 64 times per second.
 - After a program had waited for input on one descriptor of a terminal and for output on another, Windows programs in that terminal got no keyboard input until the first program ended. Now they do.
 - Output goes through a pty at 55 MB/s instead of 5, if the terminal keeps up.
 - Programs that run others in a pty, such as tmux, screen and sshd, notice output within 1 ms instead of up to 15, if it comes within 24 ms after they started to wait, as the echo of a key does. After that, it is up to 15 ms as before.
