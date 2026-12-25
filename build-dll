@@ -28,6 +28,7 @@ if ! docker run --rm -v "$PWD:/src" -v "$build:/build" -w /build -e MAKEFLAGS="-
 	fi
 	make
 	x86_64-pc-cygwin-strip -o /src/dist/cygwin1.dll x86_64-pc-cygwin/winsup/cygwin/new-cygwin1.dll
+	x86_64-pc-cygwin-gcc -O2 -Wall -o /src/dist/test-pty.exe /src/prime/test-pty.c
 ' > "$log" 2>&1; then
 	tail -n 30 "$log"
 	echo "The build failed. The complete log is $log" >&2
