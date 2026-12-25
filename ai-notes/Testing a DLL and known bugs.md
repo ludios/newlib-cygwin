@@ -1,0 +1,30 @@
+# Testing a DLL and known bugs
+
+## Test a DLL without touching the installed Cygwin
+
+A program loads the `cygwin1.dll` in its own directory first. So make a private Cygwin in the Windows VM (`~/code/system/winvm`): `SOMEWHERE/bin` with the new DLL, the other DLLs of `/bin`, and the programs that you need. Its root directory is `SOMEWHERE`.
+
+- Start its programs through `cmd.exe /c`, not directly from the installed Cygwin: two different DLLs don't work together as parent and child.
+- A Windows program only gets a pseudo console if `SOMEWHERE` contains `usr/share/terminfo` and `bin/cygwin-console-helper.exe`, and if the test, as the terminal, answers `ESC[6n` with e.g. `ESC[1;1R`. Otherwise Cygwin silently does without one, and a test of pseudo consoles tests nothing.
+- `dist/test/test-pty.exe` tests the fixes. Compile more tests with `docker run --rm -v DIR:/t -w /t newlib-cygwin-build x86_64-pc-cygwin-gcc ...`.
+- Compile Cygwin's test programs in `winsup/testsuite/winsup.api` the same way. With the unchanged `main` (81b36b7f0f3a) and with the fixes alike, 281 of 290 pass. These fail in the VM: console-mode, ltp/setgroups01, ltp/setuid02, ltp/unlink08, msgtest, semtest, shmtest (the last three need cygserver), posix_spawn/win32, samples/sample-fail (on purpose).
+
+## Facts that took long to find out
+
+- `CreateWaitableTimerExW` with `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` refuses security attributes (error 87), so pass NULL.
+- Neither the larger `OUT_BUFFER_SIZE` nor the precise waits of the writer make ptys faster alone; it takes both.
+- The pty pipes transfer messages. So a zero-byte `WriteFile` does wake up a thread that reads later, and `bytes_available()` returns the size of the first message only.
+- `close()` on a master also runs after SIGKILL, so whatever makes it hang makes the process unkillable.
+- `PIPE_NOWAIT` can't be set on the master's reading end: the handle lacks the right for that.
+
+## Older bugs, left alone
+
+- If two processes have the master open, both stop reading, and both close it during a flood of output, they still hang.
+- A nonblocking `write()` on a slave waits when the pipe is full, instead of failing with EAGAIN.
+- If another thread closes a descriptor during `select()`, and it is used for something else at once, `select()` keeps using the deleted fhandler.
+- With OPOST, one transfer can be one byte longer than `OUT_BUFFER_SIZE` (the buffer has space for it).
+- `select()` on a master still polls, about every 15 ms after the first 24 ms. An event would be better, but would need changes in all writers.
+
+## Not sent upstream
+
+Nothing of this has been sent to Cygwin's mailing list. The first commit is also in `~/code/system/cygwin-select-patch`, as an email. Cygwin wants a `Signed-off-by` and, for a first contribution, a statement that the patch is under the 2-clause BSD license.
