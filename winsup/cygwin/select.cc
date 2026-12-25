@@ -822,9 +822,11 @@ thread_pipe (void *arg)
       if (!looping)
 	break;
       /* Nothing wakes us up if a pty master becomes ready, and that usually
-	 happens soon, so wait precisely at first. */
+	 happens soon, so wait precisely for the first 24 ms.  Doing that for
+	 longer costs too much CPU time in programs which call select() often,
+	 e.g. in a terminal whenever its cursor blinks. */
       HANDLE w4[2] = { pi->bye, NULL };
-      if (is_ptym && sleep_time >= 8 && sleep_time < 80)
+      if (is_ptym && sleep_time >= 8 && sleep_time < 24)
 	w4[1] = timer.start (sleep_time >> 3);
       WaitForMultipleObjects (w4[1] ? 2 : 1, w4, FALSE, sleep_time >> 3);
       if (sleep_time < 80)
