@@ -808,10 +808,10 @@ thread_pipe (void *arg)
       for (select_record *s = pi->start; (s = s->next); )
 	if (s->startup == start_thread_pipe)
 	  {
-	    if (s->fh->get_major () == DEV_PTYM_MAJOR)
-	      is_ptym = true;
 	    if (peek_pipe (s, true))
 	      looping = false;
+	    else if (s->fh->get_major () == DEV_PTYM_MAJOR)
+	      is_ptym = true;
 	    if (pi->stop_thread)
 	      {
 		select_printf ("stopping");
@@ -1477,7 +1477,7 @@ thread_pty_slave (void *arg)
      the meantime.  If there are too many ptys, the rest is only polled. */
   for (select_record *s = pi->start; (s = s->next); )
     if (s->startup == pty_slave_startup && s->read_selected
-	&& num_w4 < MAXIMUM_WAIT_OBJECTS)
+	&& num_w4 < MAXIMUM_WAIT_OBJECTS && !cygheap->fdtab.not_open (s->fd))
       {
 	fhandler_pty_slave *ptys = (fhandler_pty_slave *) s->fh;
 	if (DuplicateHandle (GetCurrentProcess (), ptys->input_available_event,
