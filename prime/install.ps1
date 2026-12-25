@@ -25,7 +25,7 @@ function Find-Roots {
 # is, or else the one that the user picks.
 function Select-Root([string] $given) {
     if ($given) {
-        return $given.TrimEnd('\', '"')
+        return (Resolve-Path -LiteralPath $given.TrimEnd('\', '/', '"')).ProviderPath
     }
     $roots = @(Find-Roots)
     if ($roots.Count -eq 0) {
@@ -88,13 +88,18 @@ function Wait-UntilUnused([string] $path) {
 function Assert-Replaceable([string] $installed, [string] $new) {
     $oldInfo = Read-Dll $installed
     $newInfo = Read-Dll $new
-    if ($newInfo.Is64 -ne $oldInfo.Is64) {
-        throw "$installed is not for x86-64, but $new is. This Cygwin is too old."
+    if (-not $oldInfo.Is64) {
+        throw "$installed is not for x86-64, but $new is."
     }
     if ($newInfo.Api -lt $oldInfo.Api) {
         throw ("$installed is newer (API $($oldInfo.Api)) than $new (API $($newInfo.Api)), " +
                'so some programs might not start with it.')
     }
+}
+
+# Tells whether the files at $a and $b have the same contents.
+function Test-Same([string] $a, [string] $b) {
+    (Get-FileHash $a).Hash -eq (Get-FileHash $b).Hash
 }
 
 # Copies the contents of the DLL at $from into the one at $to. If that exists, it
@@ -103,12 +108,13 @@ function Copy-Dll([string] $from, [string] $to) {
     [IO.File]::Copy($from, $to, $true)
 }
 
-# Returns the version that uname.exe in $bin prints, or $null if it doesn't run.
+# Returns the version that uname.exe in $bin prints. Throws if it doesn't run.
 function Get-RunningVersion([string] $bin) {
     $version = & "$bin\uname.exe" -srv
-    if ($LASTEXITCODE -eq 0) {
-        $version
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Cygwin programs do not start with the new DLL.'
     }
+    $version
 }
 
 function Main {
@@ -116,7 +122,8 @@ function Main {
     $bin       = "$Root\bin"
     $installed = "$bin\cygwin1.dll"
     $backup    = "$bin\cygwin1-previous.dll"
-    $new       = if ($Undo) { $backup } else { "$PSScriptRoot\cygwin1.dll" }
+    $ours      = "$PSScriptRoot\cygwin1.dll"
+    $new       = if ($Undo) { $backup } else { $ours }
     foreach ($file in $installed, $new) {
         if (-not (Test-Path $file)) {
             throw "$file does not exist."
@@ -124,7 +131,7 @@ function Main {
     }
 
     $me = [Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()
-    if (-not $me.IsInRole('Administrators')) {
+    if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         # Do it all again in a new window, as an administrator.
         $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Root `"$Root`""
         if ($Undo) {
@@ -134,25 +141,34 @@ function Main {
         exit
     }
 
-    Write-Host "Installing $new as $installed"
+    if (Test-Same $installed $new) {
+        Write-Host "$installed is this DLL already."
+        return
+    }
     if (-not $Undo) {
         Assert-Replaceable $installed $new
+    } elseif (-not (Test-Same $installed $ours)) {
+        Write-Host "$installed isn't the DLL in $PSScriptRoot. Maybe Cygwin's setup has updated it."
+        if ((Read-Host 'Type y and press Enter to put back the previous one anyway') -ne 'y') {
+            return
+        }
     }
+    Write-Host "Installing $new as $installed"
     Wait-UntilUnused $installed
     if (-not $Undo) {
         Copy-Dll $installed $backup
     }
-    Copy-Dll $new $installed
-
-    $version = Get-RunningVersion $bin
-    if ($version) {
-        Write-Host "Done. This Cygwin is now: $version" -ForegroundColor Green
-    } elseif ($Undo) {
-        throw 'Cygwin programs do not start. Reinstall the package "cygwin" with Cygwin''s setup.'
-    } else {
+    try {
+        Copy-Dll $new $installed
+        $version = Get-RunningVersion $bin
+    } catch {
+        if ($Undo) {
+            throw "$_ Reinstall the package `"cygwin`" with Cygwin's setup."
+        }
         Copy-Dll $backup $installed
-        throw 'Cygwin programs did not start with the new DLL, so the previous one is back.'
+        throw "$_ So the previous one is back."
     }
+    Write-Host "Done. This Cygwin is now: $version" -ForegroundColor Green
 }
 
 try {
