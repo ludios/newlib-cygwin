@@ -16,7 +16,7 @@ This needs Docker, and nothing else. It takes a few minutes the first time, and 
 
 The script finds your Cygwin by itself, whether it is in `C:\cygwin64`, `C:\cygwin`, or elsewhere. If it doesn't, give it the directory: `install.cmd D:\cygwin64`. It shows which programs still use Cygwin, if any, and can end them. It keeps the DLL that it replaces, and puts it back by itself if Cygwin programs don't start with the new one.
 
-To check that the fixes work, run `test/test-pty.exe` from `dist/` in a Cygwin terminal. It takes about 10 seconds; without the fixes, all five of its checks fail.
+To check that the fixes work, run `test/test-pty.exe` from `dist/` in a Cygwin terminal. It takes about 12 seconds; without the fixes, all six of its checks fail.
 
 To check which DLL you have, run `uname -r`. For this one, it prints something like `3.7.0-dev-704-g83e10cb734f4.x86_64`: the last part is the commit that it was built from.
 
@@ -31,7 +31,7 @@ Close all Cygwin programs, then double-click `undo.cmd` in `dist/`. It puts back
 
 ## What is different
 
-- Programs that wait for keys with `select()` or `poll()`, such as bash and vim, notice a key after 0.1 ms on average instead of 14. While they wait, they don't use any CPU time; before, each idle bash woke up 64 times per second.
+- Programs that wait for keys with `select()` or `poll()`, such as bash and vim, notice a key after 0.1 ms on average instead of 14. While they wait, they wake up once per second instead of 64 times.
 - After a program had waited for input on one descriptor of a terminal and for output on another, Windows programs in that terminal got no keyboard input until the first program ended. Now they do.
 - Output goes through a pty at 55 MB/s instead of 5, if the terminal keeps up.
 - Programs that run others in a pty, such as tmux, screen and sshd, notice output within 1 ms instead of up to 15, if it comes within 24 ms after they started to wait, as the echo of a key does. After that, it is up to 15 ms as before.

@@ -1,6 +1,6 @@
 /* test-pty.c: check what the commits on the branch prime fix (see README.md).
 
-   Run this in any Cygwin.  It takes about 10 seconds, prints a line for each
+   Run this in any Cygwin.  It takes about 12 seconds, prints a line for each
    check, and exits with status 0 if all of them passed.  With an official DLL,
    all of them fail. */
 
@@ -18,6 +18,7 @@
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
+#include <windows.h>
 
 static bool all_passed = true;
 
@@ -258,7 +259,7 @@ check_native (void)
   pid_t pid = start (select_and_run_native, &master);
 
   while (!strstr (output, "got hello") && length < sizeof output - 1
-	 && readable (master, 3000))
+	 && readable (master, typed ? 3000 : 10000)) /* it starts slowly */
     {
       ssize_t n = read (master, output + length, sizeof output - 1 - length);
       if (n <= 0)
@@ -330,6 +331,25 @@ check_close (void)
 	  "ms");
 }
 
+/* An idle shell waits in select() for keys. */
+static void
+check_idle (void)
+{
+  enum { SECONDS = 2 };
+  int master, slave;
+  ULONG64 before, after;
+
+  openpty (&master, &slave, NULL, NULL, NULL);
+  QueryProcessCycleTime (GetCurrentProcess (), &before);
+  readable (slave, SECONDS * 1000);
+  QueryProcessCycleTime (GetCurrentProcess (), &after);
+  close (slave);
+  close (master);
+  double used = (after - before) / 1e6 / SECONDS;
+  report (used < 2, "waiting for keys uses little CPU time", used,
+	  "million cycles per second");
+}
+
 int
 main (void)
 {
@@ -337,6 +357,7 @@ main (void)
   uname (&u);
   printf ("Testing Cygwin %s\n", u.release);
   check_key ();
+  check_idle ();
   check_reply ();
   check_speed ();
   check_native ();

@@ -14,7 +14,7 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 - `CreateWaitableTimerExW` with `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` refuses security attributes (error 87), so pass NULL.
 - Neither the larger `OUT_BUFFER_SIZE` nor the precise waits of the writer make ptys faster alone; it takes both.
 - The pty pipes transfer messages. So a zero-byte `WriteFile` does wake up a thread that reads later, and `bytes_available()` returns the size of the first message only.
-- `read()` on a slave has always waited for `input_available_event` alone, and `peek_pty_slave()` only looks at that event. So `select()` can wait for it, too. Polling is only needed for writing, and in the background (`bg_check()`).
+- `read()` on a slave has always waited for `input_available_event` alone, and `peek_pty_slave()` only looks at that event. So `select()` can wait for it, too, except for writing. But it still looks once per second for changes that nothing signals. With an endless wait, a program would hang if another thread closed the descriptor, or if its process group became orphaned while it waited, and `bg_check()` wouldn't clean up after a Windows program that crashed.
 - `close()` on a master also runs after SIGKILL, so whatever makes it hang makes the process unkillable.
 - `PIPE_NOWAIT` can't be set on the master's reading end: the handle lacks the right for that.
 
@@ -22,7 +22,7 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 
 - If two processes have the master open, both stop reading, and both close it during a flood of output, they still hang.
 - A nonblocking `write()` on a slave waits when the pipe is full, instead of failing with EAGAIN.
-- If another thread closes a descriptor during `select()`, and it is used for something else at once, `select()` keeps using the deleted fhandler.
+- If another thread closes a descriptor during `select()`, and it is used for something else before `select()` looks again (within a second on a slave), `select()` keeps using the deleted fhandler.
 - With OPOST, one transfer can be one byte longer than `OUT_BUFFER_SIZE` (the buffer has space for it).
 - `select()` on a master still polls, about every 15 ms after the first 24 ms. An event would be better, but would need changes in all writers. mintty avoids it: it opens its end of the pipe with `FILE_FLAG_OVERLAPPED`, and keeps a read of 0 bytes pending (`src/ptypipe.c` there). The DLL could do the same for tmux, screen and sshd.
 
