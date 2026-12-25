@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Usage: ./build-dll
+#
+# Builds cygwin1.dll from this checkout, including uncommitted changes, in a
+# Docker container, and puts it into dist/, next to the scripts that install it
+# on Windows. README.md says what to do with dist/.
+#
+# The compiled objects stay in ~/.cache/newlib-cygwin-build, so the next build
+# only compiles what changed. After a change to configure.ac or Makefile.am, or
+# if a build fails for no good reason, delete that directory.
+
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+
+build=${XDG_CACHE_HOME:-$HOME/.cache}/newlib-cygwin-build
+log=$build/build.log
+mkdir -p "$build" dist
+
+echo "Preparing the container (this takes a few minutes the first time) ..."
+docker build --quiet --tag newlib-cygwin-build prime > /dev/null
+
+echo "Building cygwin1.dll; the log is $log ..."
+# With rootless Docker, root in the container is you, so the files are yours.
+if ! docker run --rm -v "$PWD:/src" -v "$build:/build" -w /build -e MAKEFLAGS="-j$(nproc)" newlib-cygwin-build bash -ec '
+	if [[ ! -e Makefile ]]; then
+		/src/winsup/autogen.sh
+		/src/configure --target=x86_64-pc-cygwin --prefix=/build/install --disable-doc --disable-dumper
+	fi
+	make
+	x86_64-pc-cygwin-strip -o /src/dist/cygwin1.dll x86_64-pc-cygwin/winsup/cygwin/new-cygwin1.dll
+' > "$log" 2>&1; then
+	tail -n 30 "$log"
+	echo "The build failed. The complete log is $log" >&2
+	exit 1
+fi
+
+cp prime/install.cmd prime/undo.cmd prime/install.ps1 dist/
+echo "Done. Next: copy dist/ to Windows, close all Cygwin programs, and double-click install.cmd in it."
