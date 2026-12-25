@@ -1469,17 +1469,21 @@ thread_pty_slave (void *arg)
   select_pipe_info *pi = (select_pipe_info *) arg;
   DWORD sleep_time = 0;
   bool looping = true;
-  bool missing_event = false;
+  bool polling = false;
   HANDLE w4[MAXIMUM_WAIT_OBJECTS] = { pi->bye };
   DWORD num_w4 = 1;
 
   /* Input signals an event, so wait for that.  Use duplicates of the handles,
-     because another thread might close the pty in the meantime.  If there are
-     too many ptys, poll. */
+     because another thread might close the pty in the meantime.  Poll if there
+     are too many ptys, or to notice space for output, which nothing signals. */
   for (select_record *s = pi->start; (s = s->next); )
-    if (s->startup == pty_slave_startup && s->read_selected)
+    if (s->startup == pty_slave_startup)
       {
 	fhandler_pty_slave *ptys = (fhandler_pty_slave *) s->fh;
+	if (s->write_selected)
+	  polling = true;
+	if (!s->read_selected)
+	  continue;
 	if (num_w4 < MAXIMUM_WAIT_OBJECTS && !cygheap->fdtab.not_open (s->fd)
 	    && DuplicateHandle (GetCurrentProcess (),
 				ptys->input_available_event,
@@ -1487,26 +1491,16 @@ thread_pty_slave (void *arg)
 				0, 0, DUPLICATE_SAME_ACCESS))
 	  ++num_w4;
 	else
-	  missing_event = true;
+	  polling = true;
       }
 
   while (looping)
     {
-      bool polling = missing_event;
       for (select_record *s = pi->start; (s = s->next); )
 	if (s->startup == pty_slave_startup)
 	  {
 	    if (peek_pty_slave (s, true))
 	      looping = false;
-	    else
-	      {
-		/* Nothing signals that there is space for output, nor that
-		   the process group became orphaned, which matters in the
-		   background. */
-		pid_t pgid = s->fh->tcgetpgrp ();
-		if (s->write_selected || (pgid > 0 && pgid != myself->pgid))
-		  polling = true;
-	      }
 	    if (pi->stop_thread)
 	      {
 		select_printf ("stopping");
@@ -1516,8 +1510,14 @@ thread_pty_slave (void *arg)
 	  }
       if (!looping)
 	break;
-      WaitForMultipleObjects (num_w4, w4, FALSE,
-			      polling ? sleep_time >> 3 : INFINITE);
+      /* Without polling, still look once per second for rare changes which
+	 nothing signals:  The process group became orphaned, another thread
+	 closed the descriptor, or the owner of the nat pipe crashed. */
+      DWORD ms = polling ? sleep_time >> 3 : 1000;
+      if (num_w4 > 1)
+	WaitForMultipleObjects (num_w4, w4, FALSE, ms);
+      else
+	cygwait (pi->bye, ms);
       if (sleep_time < 80)
 	++sleep_time;
       if (pi->stop_thread)
