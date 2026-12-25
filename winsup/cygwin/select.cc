@@ -800,12 +800,16 @@ thread_pipe (void *arg)
   select_pipe_info *pi = (select_pipe_info *) arg;
   DWORD sleep_time = 0;
   bool looping = true;
+  bool is_ptym = false;
+  precise_timer timer;
 
   while (looping)
     {
       for (select_record *s = pi->start; (s = s->next); )
 	if (s->startup == start_thread_pipe)
 	  {
+	    if (s->fh->get_major () == DEV_PTYM_MAJOR)
+	      is_ptym = true;
 	    if (peek_pipe (s, true))
 	      looping = false;
 	    if (pi->stop_thread)
@@ -817,7 +821,12 @@ thread_pipe (void *arg)
 	  }
       if (!looping)
 	break;
-      cygwait (pi->bye, sleep_time >> 3);
+      /* Nothing wakes us up if a pty master becomes ready, and that usually
+	 happens soon, so wait precisely at first. */
+      HANDLE w4[2] = { pi->bye, NULL };
+      if (is_ptym && sleep_time >= 8 && sleep_time < 80)
+	w4[1] = timer.start (sleep_time >> 3);
+      WaitForMultipleObjects (w4[1] ? 2 : 1, w4, FALSE, sleep_time >> 3);
       if (sleep_time < 80)
 	++sleep_time;
       if (pi->stop_thread)
