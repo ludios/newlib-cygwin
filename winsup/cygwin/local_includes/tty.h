@@ -11,7 +11,7 @@ details. */
 /* tty tables */
 
 #define INP_BUFFER_SIZE 256
-#define OUT_BUFFER_SIZE 256
+#define OUT_BUFFER_SIZE 4096
 #define NTTYS		128
 #define real_tty_attached(p)	(CTTY_IS_VALID ((p)->ctty) && !iscons_dev ((p)->ctty))
 
