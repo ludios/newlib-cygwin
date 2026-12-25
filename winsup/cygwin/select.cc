@@ -1535,10 +1535,13 @@ pty_slave_cleanup (select_record *me, select_stuff *stuff)
   fhandler_base *fh = (fhandler_base *) me->fh;
   fhandler_pty_slave *ptys = (fhandler_pty_slave *) fh;
   select_pipe_info *pi = (select_pipe_info *) stuff->device_specific_ptys;
+
+  /* Each record which was started has masked the nat pipe, so unmask it for
+     each of them, not only for the first one, which also cleans up *pi. */
+  if (me->read_selected && me->h)
+    ptys->mask_switch_to_nat_pipe (false, false);
   if (!pi)
     return;
-  if (me->read_selected && pi->start)
-    ptys->mask_switch_to_nat_pipe (false, false);
   if (pi->thread)
     {
       pi->stop_thread = true;
