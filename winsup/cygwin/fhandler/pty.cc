@@ -2422,9 +2422,13 @@ fhandler_pty_master::wait_discarding_output (HANDLE object)
       if (!NT_SUCCESS (status) || obi.HandleCount != 1)
 	continue;
       get_ttyp ()->output_stopped = 0;
+      /* Discard at most what fits into the pipe before waiting again, as a
+	 slave might fill it as fast as this empties it. */
       DWORD n;
-      if (bytes_available (n) && n > 0)
-	ReadFile (get_handle (), buf, MIN (n, NT_MAX_PATH), &n, NULL);
+      for (DWORD done = 0; done < pipesize; done += n)
+	if (!bytes_available (n) || n == 0
+	    || !ReadFile (get_handle (), buf, NT_MAX_PATH, &n, NULL))
+	  break;
     }
 }
 
