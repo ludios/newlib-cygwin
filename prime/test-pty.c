@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/select.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
@@ -109,26 +110,30 @@ check_reply (void)
 {
   enum { COUNT = 50 };
   double late = 0;
-  int master;
+  int master, replies = 0;
   pid_t pid = start (reply_later, &master);
 
   usleep (300000);
-  for (int i = 0; i < COUNT; i++)
+  while (replies < COUNT)
     {
-      double sent;
+      double noticed, sent;
       usleep (rand () % 16000);
       write (master, "k", 1);
       if (!readable (master, 5000))
 	{
 	  break;
 	}
-      late += now ();
-      read (master, &sent, sizeof sent);
-      late -= sent;
+      noticed = now ();
+      if (read (master, &sent, sizeof sent) != sizeof sent)
+	{
+	  break;
+	}
+      late += noticed - sent;
+      replies++;
     }
   finish (pid, master);
-  report (late / COUNT < 3, "poll() on a master notices output soon",
-	  late / COUNT, "ms late");
+  report (replies == COUNT && late / COUNT < 3,
+	  "poll() on a master notices output soon", late / COUNT, "ms late");
 }
 
 /* What check_key() and press_key() share */
@@ -183,7 +188,12 @@ write_much (void)
   make_raw (0);
   for (int written = 0; written < FLOOD_SIZE; )
     {
-      written += write (1, data, sizeof data);
+      ssize_t n = write (1, data, sizeof data);
+      if (n <= 0)
+	{
+	  _exit (1);
+	}
+      written += n;
     }
   pause ();
 }
@@ -202,7 +212,12 @@ check_speed (void)
 	{
 	  begin = now ();
 	}
-      received += read (master, buffer, sizeof buffer);
+      ssize_t n = read (master, buffer, sizeof buffer);
+      if (n <= 0)
+	{
+	  break;
+	}
+      received += n;
     }
   double speed = received / (now () - begin) / 1e3;
   finish (pid, master);
@@ -294,7 +309,12 @@ check_close (void)
     {
       be_closing_terminal (pid_pipe[1]);
     }
-  read (pid_pipe[0], &writer, sizeof writer);
+  close (pid_pipe[1]);
+  if (read (pid_pipe[0], &writer, sizeof writer) != sizeof writer)
+    {
+      report (false, "a terminal starts", now () - begin, "ms");
+      return;
+    }
   while (waitpid (terminal, NULL, WNOHANG) == 0 && now () - begin < limit)
     {
       usleep (10000);
@@ -313,6 +333,9 @@ check_close (void)
 int
 main (void)
 {
+  struct utsname u;
+  uname (&u);
+  printf ("Testing Cygwin %s\n", u.release);
   check_key ();
   check_reply ();
   check_speed ();
