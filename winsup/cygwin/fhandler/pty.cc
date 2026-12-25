@@ -2394,7 +2394,8 @@ fhandler_pty_master::cleanup ()
 /* Wait for OBJECT while closing the master.  If nobody else has the master open,
    discard the output of the slaves meanwhile:  A slave keeps output_mutex, and
    master_fwd_thread keeps running, until there is space for all of their output
-   in the pipe, and nobody else would make space anymore. */
+   in the pipe, and nobody else would make space anymore.  Neither would anybody
+   else continue output that was stopped, e.g. by Ctrl-S. */
 void
 fhandler_pty_master::wait_discarding_output (HANDLE object)
 {
@@ -2403,7 +2404,10 @@ fhandler_pty_master::wait_discarding_output (HANDLE object)
   precise_timer timer;
 
   if (!mutex_timeout) /* In GDB, the owner of the mutex might be stopped. */
-    return;
+    {
+      WaitForSingleObject (object, 0);
+      return;
+    }
   for (;;)
     {
       HANDLE w4[2] = { object, timer.start (1) };
@@ -2415,9 +2419,11 @@ fhandler_pty_master::wait_discarding_output (HANDLE object)
       NTSTATUS status = NtQueryObject (get_output_handle (),
 				       ObjectBasicInformation, &obi,
 				       sizeof obi, NULL);
+      if (!NT_SUCCESS (status) || obi.HandleCount != 1)
+	continue;
+      get_ttyp ()->output_stopped = 0;
       DWORD n;
-      if (NT_SUCCESS (status) && obi.HandleCount == 1
-	  && bytes_available (n) && n > 0)
+      if (bytes_available (n) && n > 0)
 	ReadFile (get_handle (), buf, MIN (n, NT_MAX_PATH), &n, NULL);
     }
 }
