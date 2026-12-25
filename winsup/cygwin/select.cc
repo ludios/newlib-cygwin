@@ -1396,6 +1396,12 @@ verify_tty_slave (select_record *me, fd_set *readfds, fd_set *writefds,
 static int
 peek_pty_slave (select_record *s, bool from_select)
 {
+  if (cygheap->fdtab.not_open (s->fd))
+    {
+      s->thread_errno = EBADF;
+      return -1;
+    }
+
   int gotone = 0;
   fhandler_base *fh = (fhandler_base *) s->fh;
   fhandler_pty_slave *ptys = (fhandler_pty_slave *) fh;
@@ -1452,6 +1458,22 @@ thread_pty_slave (void *arg)
   select_pipe_info *pi = (select_pipe_info *) arg;
   DWORD sleep_time = 0;
   bool looping = true;
+  HANDLE w4[MAXIMUM_WAIT_OBJECTS] = { pi->bye };
+  DWORD num_w4 = 1;
+
+  /* Input signals an event, so wait for that in addition to polling.  Use
+     duplicates of the handles, because another thread might close the pty in
+     the meantime.  If there are too many ptys, the rest is only polled. */
+  for (select_record *s = pi->start; (s = s->next); )
+    if (s->startup == pty_slave_startup && s->read_selected
+	&& num_w4 < MAXIMUM_WAIT_OBJECTS)
+      {
+	fhandler_pty_slave *ptys = (fhandler_pty_slave *) s->fh;
+	if (DuplicateHandle (GetCurrentProcess (), ptys->input_available_event,
+			     GetCurrentProcess (), &w4[num_w4],
+			     0, 0, DUPLICATE_SAME_ACCESS))
+	  ++num_w4;
+      }
 
   while (looping)
     {
@@ -1469,12 +1491,17 @@ thread_pty_slave (void *arg)
 	  }
       if (!looping)
 	break;
-      cygwait (pi->bye, sleep_time >> 3);
+      if (num_w4 > 1)
+	WaitForMultipleObjects (num_w4, w4, FALSE, sleep_time >> 3);
+      else
+	cygwait (pi->bye, sleep_time >> 3);
       if (sleep_time < 80)
 	++sleep_time;
       if (pi->stop_thread)
 	break;
     }
+  while (num_w4 > 1)
+    CloseHandle (w4[--num_w4]);
   return 0;
 }
 
