@@ -1,9 +1,10 @@
 /* test-pty.c: check what the commits on the branch prime fix (see README.md).
 
-   Run this in any Cygwin.  It takes about 12 seconds, prints a line for each
+   Run this in any Cygwin.  It takes about 13 seconds, prints a line for each
    check, and exits with status 0 if all of them passed.  With an official DLL,
    all of them fail. */
 
+#include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
 #include <pty.h>
@@ -350,6 +351,36 @@ check_idle (void)
 	  "million cycles per second");
 }
 
+/* Make the descriptor fds[1] refer to the same file as fds[0]. */
+static void *
+replace (void *fds)
+{
+  usleep (50000);
+  dup2 (((int *) fds)[0], ((int *) fds)[1]);
+  return NULL;
+}
+
+static void
+check_replace (void)
+{
+  int master, fds[2];
+  pthread_t thread;
+
+  fds[0] = open ("/dev/null", O_RDWR);
+  openpty (&master, &fds[1], NULL, NULL, NULL);
+  pthread_create (&thread, NULL, replace, fds);
+  double begin = now ();
+  struct pollfd p = { fds[1], POLLIN };
+  bool failed = poll (&p, 1, 3000) < 0;
+  double took = now () - begin;
+  pthread_join (thread, NULL);
+  close (master);
+  close (fds[0]);
+  close (fds[1]);
+  report (failed, "poll() fails if another thread replaces the slave", took,
+	  "ms");
+}
+
 int
 main (void)
 {
@@ -362,5 +393,6 @@ main (void)
   check_speed ();
   check_native ();
   check_close ();
+  check_replace ();
   return all_passed ? 0 : 1;
 }
