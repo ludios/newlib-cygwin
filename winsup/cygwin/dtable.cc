@@ -748,7 +748,10 @@ build_fh_pc (path_conv& pc)
     {
       /* Another thread might be closing the device. */
       cygheap->fdtab.lock ();
-      fh->archetype = cygheap->fdtab.find_archetype (fh->dev ());
+      /* Each open() of /dev/ptmx makes a new pty.  The archetype gets the number
+	 of the pty only then, so don't share the one of another thread. */
+      if (pc.dev != FH_PTMX)
+	fh->archetype = cygheap->fdtab.find_archetype (fh->dev ());
       if (fh->archetype)
 	{
 	  debug_printf ("found an archetype for %s(%d/%d) io_handle %p", fh->get_name (), fh->dev ().get_major (), fh->dev ().get_minor (),
