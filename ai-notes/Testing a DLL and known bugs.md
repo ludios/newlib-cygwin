@@ -14,6 +14,7 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 
 ## Facts that took long to find out
 
+- `usleep()` ends at a tick of the system timer, and so do upstream's sleeps in `select()`. So `test-pty`, which presses keys right after `usleep()`, always sees the longest delay, 15.8 ms with 3.6.12. With keys at random times, it is 8 ms on average. To measure an average, wait for a random time in a busy loop first.
 - `CreateWaitableTimerExW` with `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` refuses security attributes (error 87), so pass NULL.
 - Neither the larger `OUT_BUFFER_SIZE` nor the precise waits of the writer make ptys faster alone; it takes both.
 - The pty pipes transfer messages. So a zero-byte `WriteFile` does wake up a thread that reads later, and `bytes_available()` returns the size of the first message only.
@@ -32,6 +33,8 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 - If two processes have the master open, both stop reading, and both close it during a flood of output, they still hang.
 - A nonblocking `write()` on a slave waits when the pipe is full, instead of failing with EAGAIN.
 - If another thread closes a fifo, a console or a timerfd at the moment when `select()` looks at it, `close()` frees or unmaps memory that e.g. `peek_fifo()` or `peek_console()` still uses. `read()` has the same problem. Holding the lock of the descriptor table, as `peek_dsp()` does, could cause deadlocks there. (`peek_dsp()` is untested: the VM has no sound card.) For /dev/dsp, `read()`, `write()` and some ioctls also use or free the audio buffers without the lock.
+- `mmap()` uses `fh` after the scope of its `cygheap_fdget` has ended, so if another thread closes the descriptor meanwhile, it uses freed memory. The constructor of `mmap_record` looks at the table twice without a lock. (Only found by reading the code.)
+- `select()` and `poll()` don't notice that another thread closed or replaced a timerfd or a signalfd: nothing wakes them up, as they wait for its handle without a thread that looks at the descriptor.
 - If a thread keeps an fhandler alive in a system call and never returns from it normally, the fhandler is never freed. That happens if the thread is cancelled, if a pointer from the program is invalid (EFAULT), and in the child if another thread forks meanwhile.
 - Except for sockets, a closed handle can still be used, and Windows may have given its value to another object by then.
 - If `af_local_accept()` rejects a client, `accept4()` deletes the new fhandler without closing its event and mutex. So each rejected client takes one of the 2048 socket slots of the session until the server ends. (Only found by reading the code.)
