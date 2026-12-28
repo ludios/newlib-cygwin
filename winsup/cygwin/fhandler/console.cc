@@ -2077,9 +2077,11 @@ fhandler_console::open (int flags, mode_t)
 
   /* Open the input handle as handle_ */
   bool err = false;
+  acquire_attach_mutex (mutex_timeout);
   DWORD resume_pid = attach_console (con.owner, &err);
   if (err)
     {
+      release_attach_mutex ();
       release_output_mutex ();
       set_errno (EACCES);
       return 0;
@@ -2088,6 +2090,7 @@ fhandler_console::open (int flags, mode_t)
 		  FILE_SHARE_READ | FILE_SHARE_WRITE, &sec_none,
 		  OPEN_EXISTING, 0, 0);
   detach_console (resume_pid, con.owner);
+  release_attach_mutex ();
 
   if (h == INVALID_HANDLE_VALUE)
     {
@@ -2098,9 +2101,11 @@ fhandler_console::open (int flags, mode_t)
   set_handle (h);
   handle_set.input_handle = h;
 
+  acquire_attach_mutex (mutex_timeout);
   resume_pid = attach_console (con.owner, &err);
   if (err)
     {
+      release_attach_mutex ();
       release_output_mutex ();
       set_errno (EACCES);
       return 0;
@@ -2109,6 +2114,7 @@ fhandler_console::open (int flags, mode_t)
 		  FILE_SHARE_READ | FILE_SHARE_WRITE, &sec_none,
 		  OPEN_EXISTING, 0, 0);
   detach_console (resume_pid, con.owner);
+  release_attach_mutex ();
 
   if (h == INVALID_HANDLE_VALUE)
     {
@@ -2171,6 +2177,7 @@ fhandler_console::open (int flags, mode_t)
 	setenv ("TERM", "cygwin", 1);
     }
 
+  acquire_attach_mutex (mutex_timeout);
   HANDLE h_in = GetStdHandle (STD_INPUT_HANDLE);
   HANDLE h_out = GetStdHandle (STD_OUTPUT_HANDLE);
   HANDLE h_err = GetStdHandle (STD_ERROR_HANDLE);
@@ -2181,6 +2188,7 @@ fhandler_console::open (int flags, mode_t)
     GetConsoleMode (h_out, &dummy) || GetConsoleMode (h_err, &dummy);
   if (in_is_console)
     CloseHandle (h_in);
+  release_attach_mutex ();
 
   /* Another process may hold cons_mode_mutex while waiting for the
      master thread to acknowledge a state change. */
@@ -2371,7 +2379,9 @@ fhandler_console::close (int flag)
 	}
 
       /* Freeing console to detach the process from the console. */
+      acquire_attach_mutex (mutex_timeout);
       free_console ();
+      release_attach_mutex ();
     }
 
   release_output_mutex ();
