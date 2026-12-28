@@ -29,6 +29,7 @@ details. */
 #include "pinfo.h"
 #include "sigproc.h"
 #include "cygtls.h"
+#include "child_info.h"
 
 /*
  * All these defines below should be in sys/types.h
@@ -1951,9 +1952,19 @@ thread_socket (void *arg)
     {
       for (select_record *s = si->start; (s = s->next); )
 	if (s->startup == start_thread_socket)
-	  /* If it was closed, let select() find out what to do. */
-	  if (!s->is_open () || peek_socket (s, false))
-	    event = true;
+	  {
+	    /* If it was closed, let select() find out what to do. */
+	    if (!s->is_open () || peek_socket (s, false))
+	      event = true;
+	    /* If exec() closed it, the old process has nothing left to do.  Don't
+	       wait for the event of the socket, because it may stay set. */
+	    else if (have_execed
+		     && s->fh->get_handle () == INVALID_HANDLE_VALUE)
+	      {
+		WaitForSingleObject (si->w4[0], INFINITE);
+		goto out;
+	      }
+	  }
       if (!event)
 	for (int i = 0; i < si->num_w4; i += MAXIMUM_WAIT_OBJECTS)
 	  switch (WaitForMultipleObjects (MIN (si->num_w4 - i,
