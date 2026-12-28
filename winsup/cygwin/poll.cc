@@ -102,9 +102,10 @@ do_poll (struct pollfd *fds, nfds_t nfds, int timeout)
 	     read side has been called on a socket.  Lock the descriptor table,
 	     so that no other thread closes the descriptor meanwhile. */
 	  cygheap_fdget cfd (fds[i].fd, true, false);
-	  if (cfd < 0
-	      || ((sock = cfd->is_wsock_socket ())
-		  && sock->saw_shutdown_read ()))
+	  if (cfd < 0)
+	    fds[i].revents = POLLNVAL;
+	  else if ((sock = cfd->is_wsock_socket ())
+		   && sock->saw_shutdown_read ())
 	    fds[i].revents = POLLHUP;
 	  else
 	    {
