@@ -23,6 +23,7 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 - If two processes have the master open, both stop reading, and both close it during a flood of output, they still hang.
 - A nonblocking `write()` on a slave waits when the pipe is full, instead of failing with EAGAIN.
 - If another thread closes a descriptor during `select()`, and it is used for something else before `select()` looks again (within a second on a slave), `select()` keeps using the deleted fhandler.
+- Even if that descriptor isn't used again, `select()` touches the deleted fhandler: on a slave, `pty_slave_cleanup()` calls `mask_switch_to_nat_pipe()` on it; on a master, `peek_pipe()` calls `get_handle()` on it before it checks if the descriptor is still open. More checks can't fix this or the previous bug completely: each `select_record` would have to keep its fhandler alive (`inc_refcnt()`).
 - With OPOST, one transfer can be one byte longer than `OUT_BUFFER_SIZE` (the buffer has space for it).
 - `select()` on a master still polls, about every 15 ms after the first 24 ms. An event would be better, but would need changes in all writers. mintty avoids it: it opens its end of the pipe with `FILE_FLAG_OVERLAPPED`, and keeps a read of 0 bytes pending (`src/ptypipe.c` there). The DLL could do the same for tmux, screen and sshd.
 

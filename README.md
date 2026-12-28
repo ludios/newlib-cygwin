@@ -16,7 +16,6 @@ Bug fixes:
 
 - A terminal that is closed or killed during a flood of output, or after Ctrl+S, no longer hangs. In upstream, not even SIGKILL ends it.
 - Windows programs no longer lose their keyboard input after another program in the same terminal has waited for input on one descriptor and for output on another. In upstream, they get none until that program ends.
-- `select()` no longer uses freed memory if another thread closes the descriptor of a pty just after the call.
 
 The [commit messages](https://github.com/ludios/newlib-cygwin/commits/prime) have the details, and the [notes](ai-notes/Testing%20a%20DLL%20and%20known%20bugs.md) list the bugs that are left. None of this has been sent upstream.
 
