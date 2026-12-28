@@ -182,6 +182,7 @@ fhandler_socket_wsock::fhandler_socket_wsock () :
   wsock_mtx (NULL),
   wsock_evt (NULL),
   wsock_users (0),
+  sock_lock (SRWLOCK_INIT),
   status (),
   prot_info_ptr (NULL)
 {
@@ -1087,8 +1088,10 @@ fhandler_socket_wsock::close (int flag)
      handle which might belong to another socket soon.  The last of them closes
      the event and the mutex, which child processes shouldn't inherit until
      then. */
-  SOCKET sock = get_socket ();
+  AcquireSRWLockExclusive (&sock_lock);
+  SOCKET sock = (SOCKET) get_handle ();
   set_handle ((HANDLE) INVALID_SOCKET);
+  ReleaseSRWLockExclusive (&sock_lock);
   set_no_inheritance (wsock_mtx, true);
   set_no_inheritance (wsock_evt, true);
   drop_events ();

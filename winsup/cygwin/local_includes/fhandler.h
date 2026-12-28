@@ -664,8 +664,13 @@ class fhandler_socket_wsock: public fhandler_socket
   LONG volatile wsock_users;	/* Users of wsock_mtx and wsock_evt, including
 				   the open socket itself.  The last one closes
 				   them. */
+  SRWLOCK sock_lock;		/* See class locked_socket. */
   /* Call this if no other thread uses this (copy of an) fhandler. */
-  void reset_users () { wsock_users = 1; }
+  void reset_users ()
+  {
+    wsock_users = 1;
+    InitializeSRWLock (&sock_lock);
+  }
   bool init_events ();
   int wait_for_events (const long event_mask, const DWORD flags);
  public:
@@ -716,7 +721,25 @@ class fhandler_socket_wsock: public fhandler_socket
      SOCKET instead.  On the other hand, we don't want to have to include
      winsock.h just to build fhandler.h.  Therefore we define get_socket
      now only when building network related code. */
-  SOCKET get_socket () { return (SOCKET) get_handle(); }
+
+  /* What get_socket() returns.  It exists until the end of the expression, i.e.
+     until the Winsock call returns that gets it as an argument.  Until then,
+     close() waits in other threads.  Otherwise, the handle might belong to
+     another socket by the time Winsock looks at it.  This doesn't take long,
+     because our sockets are nonblocking.  So don't wait in such an expression. */
+  class locked_socket
+  {
+    fhandler_socket_wsock *fh;
+   public:
+    locked_socket (fhandler_socket_wsock *_fh): fh (_fh)
+    {
+      AcquireSRWLockShared (&fh->sock_lock);
+    }
+    locked_socket (const locked_socket &) = delete;
+    ~locked_socket () { ReleaseSRWLockShared (&fh->sock_lock); }
+    operator SOCKET () const { return (SOCKET) fh->get_handle (); }
+  };
+  locked_socket get_socket () { return locked_socket (this); }
 #endif
 
  protected:
