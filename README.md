@@ -6,10 +6,10 @@ The branch `prime` is upstream's development version (`main`) plus these changes
 
 Speed:
 
-- Programs that wait for keys with `select()` or `poll()`, such as bash and vim, notice a key after 0.1 ms on average instead of about 15 ms.
+- Programs that wait for keys with `select()` or `poll()`, such as bash and vim, notice a key after 0.1 ms on average instead of 8 ms.
     - While they wait, they wake up once per second instead of 64 times, so idle shells use less CPU time.
-- Programs that run others in a pty, such as tmux, screen and sshd, notice output after less than 1 ms instead of up to 15 ms.
-    - This only applies to output that comes within 24 ms after they started to wait, as the echo of a key does. After that, it is up to 15 ms, as in upstream.
+- Programs that run others in a pty, such as tmux, screen and sshd, notice output after about 1 ms on average instead of 8 ms.
+    - This only applies to output that comes within 24 ms after they started to wait, as the echo of a key does. After that, it is 8 ms, as in upstream.
 - Output goes through a pty at more than 50 MB/s (if the terminal keeps up) instead of 5 MB/s.
 - The two improvements of output need Windows 10 version 1803 or later.
 
@@ -24,10 +24,11 @@ Bug fixes for terminals:
 Bug fixes for programs in which one thread closes a descriptor (of a file, pipe, socket, terminal etc.) while another thread uses it:
 
 - `read()`, `write()`, `fstat()`, `select()`, `poll()`, `recv()` and other functions no longer use freed memory. In upstream, that can crash the program or damage its memory. For example, a program crashes or hangs within seconds if one thread keeps writing while another one keeps closing and reopening the descriptor.
-    - With a FIFO, a console, a timerfd or `/dev/dsp`, it is still possible if the other thread closes it at the very moment when one of these functions looks at it.
+    - In rarer cases, that is still possible: for example, if the other thread closes a FIFO, a console, a timerfd or `/dev/dsp` at the very moment when one of these functions looks at it, or closes a file while `mmap()` is mapping it.
 - A thread that waits for a socket in `recv()`, `accept()`, `poll()` etc. notices at once that it was closed. In upstream, it often keeps waiting, because it uses handles that Windows has given to something else by then. That can also make other sockets hang.
-- `poll()` reports POLLNVAL for the closed descriptor, and still tells which of the others are ready. In upstream, it fails or keeps waiting.
-- If the descriptor is replaced, e.g. with `dup2()`, `select()` and `poll()` go on with the new file. In upstream, they keep waiting for the old one.
+- `poll()` reports POLLNVAL for the closed descriptor, and still tells which of the others are ready. In upstream, it fails, keeps waiting or crashes.
+- If the descriptor is replaced, e.g. with `dup2()`, `select()` and `poll()` go on with the new file. In upstream, they often keep waiting for the old one.
+    - They can take a second to notice that a terminal was closed or replaced. With a timerfd or a signalfd, they don't notice it while they wait, as in upstream.
 - `close()` on a Unix domain socket no longer hangs if the other thread is in `connect()` and the server doesn't accept the connection.
 
 Other bug fixes:
@@ -51,7 +52,7 @@ This needs Docker, and nothing else. It takes a few minutes the first time, and 
 
 The script finds your Cygwin by itself, whether it is in `C:\cygwin64`, `C:\cygwin`, or elsewhere. If it doesn't, give it the directory: `install.cmd D:\cygwin64`. It shows which programs still use Cygwin, if any, and can end them. It keeps the DLL that it replaces, and puts it back by itself if Cygwin programs don't start with the new one.
 
-To check that the fixes work, run `test/test-pty.exe` from `dist/` in a Cygwin terminal. It takes about 14 seconds; without the fixes, all thirteen of its checks fail.
+To check that the fixes work, run `test/test-pty.exe` from `dist/` in a Cygwin terminal. It takes about 14 seconds; without the fixes, all thirteen of its checks fail. The two checks of how fast output is also fail on Windows versions before 10 1803.
 
 To check which DLL you have, run `uname -r`. For this one, it prints something like `3.7.0-dev-704-g83e10cb734f4.x86_64`: the last part is the commit that it was built from.
 
