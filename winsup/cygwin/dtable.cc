@@ -827,7 +827,7 @@ dtable::dup3 (int oldfd, int newfd, int flags)
     {
       syscall_printf ("invalid flags value %y", flags);
       set_errno (EINVAL);
-      return -1;
+      goto done;
     }
 
   if ((newfh = dup_worker (fds[oldfd], flags)) == NULL)
