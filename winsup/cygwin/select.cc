@@ -1183,6 +1183,9 @@ peek_console (select_record *me, bool)
   if (!me->read_selected)
     return me->write_ready;
 
+  HANDLE h;
+  set_handle_or_return_if_not_open (h, me);
+
   if (fh->get_cons_readahead_valid ())
     return me->read_ready = true;
 
@@ -1194,9 +1197,6 @@ peek_console (select_record *me, bool)
       select_printf ("already ready");
       return 1;
     }
-
-  HANDLE h;
-  set_handle_or_return_if_not_open (h, me);
 
   while (!fh->input_ready () && !fh->get_cons_readahead_valid ())
     {
