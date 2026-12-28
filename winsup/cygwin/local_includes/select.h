@@ -42,7 +42,6 @@ struct select_record
   };
   void set_select_errno () {__seterrno (); thread_errno = errno;}
   int saw_error () {return thread_errno;}
-  select_record (int): next (NULL) {}
   select_record () :
     fd (0), h (NULL), fh (NULL), tls (&_my_tls), thread_errno (0),
     windows_handle (false), read_ready (false), write_ready (false),
@@ -50,6 +49,9 @@ struct select_record
     except_selected (false), except_on_write (false),
     startup (NULL), peek (NULL), verify (NULL), cleanup (NULL),
     next (NULL), fh_data_union (NULL) {}
+  select_record (int);
+  ~select_record ();
+  bool is_open ();
 #ifdef DEBUGGING
   void dump_select_record ();
 #endif

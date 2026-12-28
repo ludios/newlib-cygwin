@@ -22,7 +22,6 @@ details. */
 #include "perprocess.h"
 #include "path.h"
 #include "fhandler.h"
-#include "select.h"
 #include "dtable.h"
 #include "cygheap.h"
 #include "tls_pbuf.h"
@@ -837,58 +836,6 @@ done:
   syscall_printf ("%R = dup3(%d, %d, %y)", res, oldfd, newfd, flags);
 
   return res;
-}
-
-bool
-dtable::select_read (int fd, select_stuff *ss)
-{
-  if (not_open (fd))
-    {
-      set_errno (EBADF);
-      return false;
-    }
-  fhandler_base *fh = fds[fd];
-  select_record *s = fh->select_read (ss);
-  s->fd = fd;
-  if (!s->fh)
-    s->fh = fh;
-  s->thread_errno = 0;
-  debug_printf ("%s fd %d", fh->get_name (), fd);
-  return true;
-}
-
-bool
-dtable::select_write (int fd, select_stuff *ss)
-{
-  if (not_open (fd))
-    {
-      set_errno (EBADF);
-      return NULL;
-    }
-  fhandler_base *fh = fds[fd];
-  select_record *s = fh->select_write (ss);
-  s->fd = fd;
-  s->fh = fh;
-  s->thread_errno = 0;
-  debug_printf ("%s fd %d", fh->get_name (), fd);
-  return true;
-}
-
-bool
-dtable::select_except (int fd, select_stuff *ss)
-{
-  if (not_open (fd))
-    {
-      set_errno (EBADF);
-      return NULL;
-    }
-  fhandler_base *fh = fds[fd];
-  select_record *s = fh->select_except (ss);
-  s->fd = fd;
-  s->fh = fh;
-  s->thread_errno = 0;
-  debug_printf ("%s fd %d", fh->get_name (), fd);
-  return true;
 }
 
 void

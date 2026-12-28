@@ -87,9 +87,6 @@ public:
     fds.set_fhandler (fd, fh);
   }
   inline fhandler_base *operator [](int fd) const { return fds[fd]; }
-  bool select_read (int fd, select_stuff *);
-  bool select_write (int fd, select_stuff *);
-  bool select_except (int fd, select_stuff *);
   operator fhandler_base **() {return fds;}
   void stdio_init ();
   void get_debugger_info ();

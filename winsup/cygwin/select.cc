@@ -75,7 +75,7 @@ details. */
 
 #define set_handle_or_return_if_not_open(h, s) \
   h = (s)->fh->get_handle (); \
-  if (cygheap->fdtab.not_open ((s)->fd)) \
+  if (!(s)->is_open ()) \
     { \
       (s)->thread_errno =  EBADF; \
       return -1; \
@@ -279,6 +279,39 @@ select_stuff::~select_stuff ()
   destroy ();
 }
 
+/* Keep a reference to the fhandler of the descriptor, because another thread
+   might close it during select().  If it isn't open, set errno and leave fh
+   NULL. */
+select_record::select_record (int i): select_record ()
+{
+  fd = i;
+  cygheap->fdtab.lock ();
+  if (i < (int) cygheap->fdtab.size && (fh = cygheap->fdtab[i]))
+    fh->inc_refcnt ();
+  else
+    set_errno (EBADF);
+  cygheap->fdtab.unlock ();
+}
+
+select_record::~select_record ()
+{
+  if (fh && fh->dec_refcnt () <= 0)
+    delete fh;
+}
+
+/* Return whether the descriptor is still what select() was called with.  If
+   another thread closed it, and something else has the same number now, that has
+   another fhandler:  This record keeps the old one, so its address isn't used
+   again. */
+bool
+select_record::is_open ()
+{
+  cygheap->fdtab.lock ();
+  bool res = cygheap->fdtab[fd] == fh;
+  cygheap->fdtab.unlock ();
+  return res;
+}
+
 #ifdef DEBUGGING
 void
 select_record::dump_select_record ()
@@ -304,18 +337,20 @@ select_stuff::test_and_set (int i, fd_set *readfds, fd_set *writefds,
       && ! UNIX_FD_ISSET (i, exceptfds))
     return true;
 
-  select_record *s = new select_record;
+  select_record *s = new select_record (i);
   if (!s)
     return false;
 
   s->next = start.next;
   start.next = s;
 
-  if (UNIX_FD_ISSET (i, readfds) && !cygheap->fdtab.select_read (i, this))
+  if (!s->fh)
     goto err;
-  if (UNIX_FD_ISSET (i, writefds) && !cygheap->fdtab.select_write (i, this))
+  if (UNIX_FD_ISSET (i, readfds) && !s->fh->select_read (this))
     goto err;
-  if (UNIX_FD_ISSET (i, exceptfds) && !cygheap->fdtab.select_except (i, this))
+  if (UNIX_FD_ISSET (i, writefds) && !s->fh->select_write (this))
+    goto err;
+  if (UNIX_FD_ISSET (i, exceptfds) && !s->fh->select_except (this))
     goto err; /* error */
 
   if (s->read_ready || s->write_ready || s->except_ready)
@@ -931,7 +966,7 @@ fhandler_pipe::select_except (select_stuff *ss)
 static int
 peek_fifo (select_record *s, bool from_select)
 {
-  if (cygheap->fdtab.not_open (s->fd))
+  if (!s->is_open ())
     {
       s->thread_errno = EBADF;
       return -1;
@@ -1407,7 +1442,7 @@ verify_tty_slave (select_record *me, fd_set *readfds, fd_set *writefds,
 static int
 peek_pty_slave (select_record *s, bool from_select)
 {
-  if (cygheap->fdtab.not_open (s->fd))
+  if (!s->is_open ())
     {
       s->thread_errno = EBADF;
       return -1;
@@ -1484,7 +1519,7 @@ thread_pty_slave (void *arg)
 	  polling = true;
 	if (!s->read_selected)
 	  continue;
-	if (num_w4 < MAXIMUM_WAIT_OBJECTS && !cygheap->fdtab.not_open (s->fd)
+	if (num_w4 < MAXIMUM_WAIT_OBJECTS && s->is_open ()
 	    && DuplicateHandle (GetCurrentProcess (),
 				ptys->input_available_event,
 				GetCurrentProcess (), &w4[num_w4],
