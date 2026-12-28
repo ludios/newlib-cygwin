@@ -1,6 +1,6 @@
 /* test-pty.c: check what the commits on the branch prime fix (see README.md).
 
-   Run this in any Cygwin.  It takes about 14 seconds, prints a line for each
+   Run this in any Cygwin.  It takes about 16 seconds, prints a line for each
    check, and exits with status 0 if all of them passed.  With an official DLL,
    all of them fail. */
 
@@ -15,8 +15,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/cygwin.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/timerfd.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <termios.h>
@@ -546,6 +549,127 @@ check_recv (void)
 	  "recv() ends if another thread closes the socket", longest, "ms");
 }
 
+static char fifo[PATH_MAX], slave[PATH_MAX];
+
+static int
+open_fifo (void)
+{
+  return open (fifo, O_RDWR | O_NONBLOCK);
+}
+
+static int
+open_timerfd (void)
+{
+  struct itimerspec ms = { { 0, 1000000 }, { 0, 1000000 } };
+  int fd = timerfd_create (CLOCK_MONOTONIC, TFD_NONBLOCK);
+  timerfd_settime (fd, 0, &ms, NULL);
+  return fd;
+}
+
+static int
+open_slave (void)
+{
+  return open (slave, O_RDWR | O_NOCTTY | O_NONBLOCK);
+}
+
+static volatile bool stop_using;
+
+static void *
+use (void *fd)
+{
+  while (!stop_using)
+    {
+      char c[64];
+      struct pollfd p = { *(int *) fd, POLLIN };
+      read (p.fd, c, sizeof c);
+      poll (&p, 1, 1);
+    }
+  return NULL;
+}
+
+/* Keep closing and reopening a descriptor while other threads use it. */
+static void
+close_while_used (int (*reopen) (void))
+{
+  enum { THREADS = 3, MS = 2000 };
+  pthread_t threads[THREADS];
+  double end = now () + MS;
+  int fd = reopen ();
+
+  for (int i = 0; i < THREADS; i++)
+    {
+      pthread_create (&threads[i], NULL, use, &fd);
+    }
+  while (now () < end)
+    {
+      double pause = now () + rand () % 100 / 1e3;
+      while (now () < pause)
+	{
+	}
+      close (fd);
+      fd = reopen ();
+    }
+  stop_using = true;
+  for (int i = 0; i < THREADS; i++)
+    {
+      pthread_join (threads[i], NULL);
+    }
+}
+
+static void
+check_close_while_used (void)
+{
+  enum { COUNT = 3, DEADLINE = 6000 };
+  int (*reopen[COUNT]) (void) = { open_fifo, open_timerfd, open_slave };
+  pid_t pids[COUNT];
+  int master, unused, survived = 0;
+
+  snprintf (fifo, sizeof fifo, "/tmp/test-pty-%d", (int) getpid ());
+  mkfifo (fifo, 0600);
+  openpty (&master, &unused, slave, NULL, NULL);
+  close (unused);
+  double end = now () + DEADLINE;
+  for (int i = 0; i < COUNT; i++)
+    {
+      pids[i] = fork ();
+      if (pids[i] < 0)
+	{
+	  perror ("fork");
+	  exit (2);
+	}
+      if (pids[i] == 0)
+	{
+	  close_while_used (reopen[i]);
+	  _exit (0);
+	}
+    }
+  for (int i = 0; i < COUNT; i++)
+    {
+      int status = -1;
+      while (waitpid (pids[i], &status, WNOHANG) == 0)
+	{
+	  if (now () > end)
+	    {
+	      /* A process that hangs in close() ignores SIGKILL. */
+	      DWORD id = cygwin_internal (CW_CYGWIN_PID_TO_WINPID, pids[i]);
+	      HANDLE process = OpenProcess (PROCESS_TERMINATE, FALSE, id);
+	      TerminateProcess (process, 1);
+	      CloseHandle (process);
+	      waitpid (pids[i], &status, 0);
+	      status = -1;
+	      break;
+	    }
+	  usleep (10000);
+	}
+      survived += status == 0;
+    }
+  unlink (fifo);
+  close (master);
+  report (survived == COUNT,
+	  "a FIFO, a timerfd and a slave can be closed while threads use them",
+	  survived, "of 3");
+}
+
 int
 main (void)
 {
@@ -571,5 +695,6 @@ main (void)
   socketpair (AF_UNIX, SOCK_STREAM, 0, fds);
   check_close_one (fds, "poll() tells which socket another thread closed");
   check_recv ();
+  check_close_while_used ();
   return all_passed ? 0 : 1;
 }
