@@ -2081,36 +2081,54 @@ start_thread_socket (select_record *me, select_stuff *stuff)
 }
 
 void
-socket_cleanup (select_record *, select_stuff *stuff)
+socket_cleanup (select_record *me, select_stuff *stuff)
 {
   select_socket_info *si = (select_socket_info *) stuff->device_specific_socket;
   select_printf ("si %p si->thread %p", si, si ? si->thread : NULL);
-  if (!si)
-    return;
-  if (si->thread)
+  if (si)
     {
-      SetEvent (si->w4[0]);
-      /* Wait for thread to go away */
-      si->thread->detach ();
-      ResetEvent (si->w4[0]);
+      if (si->thread)
+	{
+	  SetEvent (si->w4[0]);
+	  /* Wait for thread to go away */
+	  si->thread->detach ();
+	  ResetEvent (si->w4[0]);
+	}
+      delete si;
+      stuff->device_specific_socket = NULL;
     }
-  delete si;
-  stuff->device_specific_socket = NULL;
+  /* The thread for all sockets is gone, so nothing waits for the event. */
+  ((fhandler_socket_wsock *) me->fh)->drop_events ();
   select_printf ("returning");
+}
+
+/* Prepare the record of a socket, unless that has been done.  Until
+   socket_cleanup(), this keeps the event open that thread_socket() waits for.
+   Return false if another thread has closed the socket.  The caller sets
+   ..._ready then, so that select() doesn't wait.  Instead, peek_socket() notices
+   that the descriptor isn't open, and select() starts again. */
+static bool
+prepare_socket (select_record *s)
+{
+  if (s->startup)
+    return true;
+  s->verify = verify_true;
+  s->peek = peek_socket;
+  if (!((fhandler_socket_wsock *) s->fh)->hold_events ())
+    {
+      s->startup = no_startup;
+      return false;
+    }
+  s->startup = start_thread_socket;
+  s->cleanup = socket_cleanup;
+  return true;
 }
 
 select_record *
 fhandler_socket_wsock::select_read (select_stuff *ss)
 {
   select_record *s = ss->start.next;
-  if (!s->startup)
-    {
-      s->startup = start_thread_socket;
-      s->verify = verify_true;
-      s->cleanup = socket_cleanup;
-    }
-  s->peek = peek_socket;
-  s->read_ready = saw_shutdown_read ();
+  s->read_ready = !prepare_socket (s) || saw_shutdown_read ();
   s->read_selected = true;
   return s;
 }
@@ -2119,14 +2137,8 @@ select_record *
 fhandler_socket_wsock::select_write (select_stuff *ss)
 {
   select_record *s = ss->start.next;
-  if (!s->startup)
-    {
-      s->startup = start_thread_socket;
-      s->verify = verify_true;
-      s->cleanup = socket_cleanup;
-    }
-  s->peek = peek_socket;
-  s->write_ready = saw_shutdown_write () || connect_state () == unconnected;
+  s->write_ready = !prepare_socket (s) || saw_shutdown_write ()
+		   || connect_state () == unconnected;
   s->write_selected = true;
   if (connect_state () != unconnected)
     s->except_on_write = true;
@@ -2137,13 +2149,7 @@ select_record *
 fhandler_socket_wsock::select_except (select_stuff *ss)
 {
   select_record *s = ss->start.next;
-  if (!s->startup)
-    {
-      s->startup = start_thread_socket;
-      s->verify = verify_true;
-      s->cleanup = socket_cleanup;
-    }
-  s->peek = peek_socket;
+  s->except_ready = !prepare_socket (s);
   s->except_selected = true;
   return s;
 }
