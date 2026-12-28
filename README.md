@@ -34,6 +34,7 @@ Bug fixes for programs in which one thread closes a descriptor (of a file, pipe,
 Other bug fixes:
 
 - `poll()` returns at once, with POLLNVAL, if a descriptor isn't open. In upstream, if it has no timeout, it waits until another descriptor is ready, maybe forever. And it crashes if the number of the descriptor is huge.
+- `recv()` keeps to the timeout `SO_RCVTIMEO`. In upstream, it waits about a quarter longer.
 - `dup3()` with invalid flags no longer makes other threads hang when they open or close something.
 
 The [commit messages](https://github.com/ludios/newlib-cygwin/commits/prime) have the details, and the [notes](ai-notes/Testing%20a%20DLL%20and%20known%20bugs.md) list the bugs that are left. None of this has been sent upstream.
