@@ -323,13 +323,18 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 		{
 		  if (wsock_events->connect_errorcode)
 		    connect_state (connect_failed);
-		  else if (af_local_connect ())
-		    {
-		      wsock_events->connect_errorcode = WSAGetLastError ();
-		      connect_state (connect_failed);
-		    }
 		  else
-		    connect_state (connected);
+		    {
+		      /* This waits for the server, so a signal handler or
+			 pthread_cancel() might make it never return. */
+		      drop_events ();
+		      int res = af_local_connect ();
+		      if (!hold_events ())
+			return 0;	/* Another thread has closed it. */
+		      if (res)
+			wsock_events->connect_errorcode = WSAGetLastError ();
+		      connect_state (res ? connect_failed : connected);
+		    }
 		}
 	    }
 	  UNLOCK_EVENTS;
