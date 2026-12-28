@@ -1590,8 +1590,7 @@ fhandler_pty_slave::mask_switch_to_nat_pipe (bool mask, bool xfer)
       if (++readers.num == 1)
 	readers.event = CreateEvent (&sec_none_nih, TRUE, FALSE, name);
     }
-  /* It is 0 in a child that a signal handler forked during read(). */
-  else if (readers.num && --readers.num == 0)
+  else if (--readers.num == 0)
     CloseHandle (readers.event);
   ReleaseSRWLockExclusive (&slave_readers_lock);
 
