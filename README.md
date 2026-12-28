@@ -20,11 +20,13 @@ Bug fixes for terminals:
     - It left `read()` with `longjmp()` after a signal. For example, dash does that after Ctrl+C at its prompt.
     - It cancelled a thread that was in `read()`.
     - It waited for input on one descriptor and for output on another, as ssh does.
+- If a program is ended with the Task Manager or `taskkill /F` while it writes to a console, the others in this console no longer hang. In upstream, that happens if another program is started right afterwards, and lasts until that one ends.
 
 Bug fixes for programs in which one thread closes a descriptor (of a file, pipe, socket, terminal etc.) while another thread uses it:
 
 - `read()`, `write()`, `fstat()`, `select()`, `poll()`, `recv()` and other functions no longer use freed memory. In upstream, that can crash the program or damage its memory. For example, a program crashes or hangs within seconds if one thread keeps writing while another one keeps closing and reopening the descriptor.
-    - In rarer cases, that is still possible: for example, if the other thread closes a FIFO, a console, a timerfd or `/dev/dsp` at the very moment when one of these functions looks at it, or closes a file while `mmap()` is mapping it.
+    - In rarer cases, that is still possible: for example, if the other thread closes a file while `mmap()` is mapping it.
+- If the descriptor is a terminal, all programs that use this terminal can go on. In upstream, they can hang until the thread that used the descriptor ends, because it keeps a lock that it can no longer release.
 - A thread that waits for a socket in `recv()`, `accept()`, `poll()` etc. notices at once that it was closed. In upstream, it often keeps waiting, because it uses handles that Windows has given to something else by then. That can also make other sockets hang.
 - `poll()` reports POLLNVAL for the closed descriptor, and still tells which of the others are ready. In upstream, it fails, keeps waiting or crashes.
 - If the descriptor is replaced, e.g. with `dup2()`, `select()` and `poll()` go on with the new file. In upstream, they often keep waiting for the old one.
@@ -36,6 +38,8 @@ Other bug fixes:
 - `poll()` returns at once, with POLLNVAL, if a descriptor isn't open. In upstream, if it has no timeout, it waits until another descriptor is ready, maybe forever. And it crashes if the number of the descriptor is huge.
 - `recv()` keeps to the timeout `SO_RCVTIMEO`. In upstream, it waits about a quarter longer.
 - `dup3()` with invalid flags no longer makes other threads hang when they open or close something.
+- Opening a FIFO for reading and writing no longer hangs. In upstream, that happens once in tens of thousands of times.
+- If a program plays or records sound with `/dev/dsp`, its child processes no longer hang when they exit or start another program.
 
 The [commit messages](https://github.com/ludios/newlib-cygwin/commits/prime) have the details, and the [notes](ai-notes/Testing%20a%20DLL%20and%20known%20bugs.md) list the bugs that are left. None of this has been sent upstream.
 
