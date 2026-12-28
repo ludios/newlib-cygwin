@@ -304,11 +304,8 @@ class push_process_state
 private:
   int flag;
 public:
-  push_process_state (int add_flag)
-  {
-    flag = add_flag;
-    InterlockedOr ((LONG *) &myself->process_state, flag);
-  }
+  push_process_state (int add_flag): flag (add_flag) { push (); }
+  void push () { InterlockedOr ((LONG *) &myself->process_state, flag); }
   void pop () { InterlockedAnd ((LONG *) &myself->process_state, ~(flag)); }
   ~push_process_state () { pop (); }
 };

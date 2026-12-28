@@ -1653,6 +1653,40 @@ out:
   return ret;
 }
 
+/* Wait like cygwait (h, ms).  Neither the handler of a signal, which can call
+   siglongjmp(), nor cancelling the thread necessarily returns to read(), so undo
+   before both what read() has changed.  In particular, unmask the nat pipe if it
+   is masked.  Otherwise, Windows programs would get no more input. */
+DWORD
+fhandler_pty_slave::read_wait (HANDLE h, DWORD ms, bool masked,
+			       push_process_state &state)
+{
+  LARGE_INTEGER timeout = { .QuadPart = -10000LL * ms };
+
+  while (1)
+    {
+      DWORD res = cygwait (h, ms == INFINITE ? cw_infinite : &timeout,
+			   cw_cancel | cw_sig_eintr);
+      if (res != WAIT_SIGNALED && res != WAIT_CANCELED)
+	return res;
+
+      state.pop ();
+      if (masked)
+	mask_switch_to_nat_pipe (false, false);
+      if (res == WAIT_CANCELED)
+	pthread::static_cancel_self ();
+      bool restart = _my_tls.call_signal_handler ();
+      if (masked)
+	mask_switch_to_nat_pipe (true, true);
+      state.push ();
+      if (!restart)
+	return res;
+      /* cygwait() has set this to the remaining time, but as a positive number,
+	 which would be an absolute time. */
+      timeout.QuadPart = -timeout.QuadPart;
+    }
+}
+
 void
 fhandler_pty_slave::read (void *ptr, size_t& len)
 {
@@ -1711,7 +1745,7 @@ fhandler_pty_slave::read (void *ptr, size_t& len)
 wait_retry:
   while (len)
     {
-      switch (cygwait (input_available_event, time_to_wait))
+      switch (read_wait (input_available_event, time_to_wait, ptr, process_state))
 	{
 	case WAIT_OBJECT_0:
 	  break;
@@ -1722,10 +1756,6 @@ wait_retry:
 	  set_sig_errno (EINTR);
 	  totalread = -1;
 	  goto out;
-	case WAIT_CANCELED:
-	  process_state.pop ();
-	  pthread::static_cancel_self ();
-	  /*NOTREACHED*/
 	case WAIT_TIMEOUT:
 	  termios_printf ("wait timed out, time_to_wait %u", time_to_wait);
 	  /* No error condition when called from tcflush. */
@@ -1746,7 +1776,7 @@ wait_retry:
 	}
       /* Now that we know that input is available we have to grab the
 	 input mutex. */
-      switch (cygwait (input_mutex, 1000))
+      switch (read_wait (input_mutex, 1000, ptr, process_state))
 	{
 	case WAIT_OBJECT_0:
 	case WAIT_ABANDONED_0:
@@ -1758,10 +1788,6 @@ wait_retry:
 	  set_sig_errno (EINTR);
 	  totalread = -1;
 	  goto out;
-	case WAIT_CANCELED:
-	  process_state.pop ();
-	  pthread::static_cancel_self ();
-	  /*NOTREACHED*/
 	case WAIT_TIMEOUT:
 	  termios_printf ("failed to acquire input mutex after input event "
 			  "arrived");

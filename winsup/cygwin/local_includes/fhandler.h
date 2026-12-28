@@ -2450,6 +2450,8 @@ class fhandler_pty_common: public fhandler_termios
 				    bool is_nonblocking);
 };
 
+class push_process_state;
+
 class fhandler_pty_slave: public fhandler_pty_common
 {
   HANDLE inuse;			// used to indicate that a tty is in use
@@ -2460,6 +2462,9 @@ class fhandler_pty_slave: public fhandler_pty_common
   bool fch_open_handles (bool chown);
   int fch_set_sd (security_descriptor &sd, bool chown);
   void fch_close_handles ();
+
+  /* Helper function for read. */
+  DWORD read_wait (HANDLE h, DWORD ms, bool masked, push_process_state &state);
 
  public:
   pid_t tc_getpgid () { return _tc ? _tc->pgid : 0; }
