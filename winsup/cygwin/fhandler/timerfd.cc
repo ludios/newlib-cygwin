@@ -19,6 +19,7 @@ details. */
 fhandler_timerfd::fhandler_timerfd () :
   fhandler_base ()
 {
+  need_fork_fixup (true);
 }
 
 char *
