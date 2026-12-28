@@ -1579,7 +1579,13 @@ fhandler_fifo::close (int flag)
       else
 	{
 	  if (get_pending_owner () == me)
-	    set_pending_owner (null_fr_id);
+	    {
+	      set_pending_owner (null_fr_id);
+	      /* Undo the owner_needed() of take_ownership().  Otherwise the
+		 threads of the other readers wouldn't wait anymore. */
+	      if (get_owner ())
+		owner_found ();
+	    }
 	  if (get_owner () != me)
 	    close_fc_ok = true;
 	  else
