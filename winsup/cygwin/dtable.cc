@@ -204,14 +204,27 @@ dtable::find_archetype (device& dev)
   return NULL;
 }
 
-/* Add an archetype to the table, which takes a reference to it. */
-void
-dtable::add_archetype (fhandler_base *fh)
+bool
+dtable::has_archetype (fhandler_base *fh)
 {
+  for (unsigned i = 0; i < farchetype; i++)
+    if (archetypes[i] == fh)
+      return true;
+  return false;
+}
+
+/* Create an archetype for fh, and add it to the table, which takes a reference
+   to it. */
+void
+dtable::new_archetype (fhandler_base *fh)
+{
+  fh->archetype = fh->clone ();
+  debug_printf ("created an archetype (%p) for %s(%d/%d)", fh->archetype.get (), fh->get_name (), fh->dev ().get_major (), fh->dev ().get_minor ());
+  fh->archetype->archetype = NULL;
   if (farchetype >= narchetypes)
     archetypes = (fhandler_base **) crealloc_abort (archetypes, (narchetypes += initial_archetype_size) * sizeof archetypes[0]);
-  archetypes[farchetype++] = fh;
-  fh->inc_refcnt ();
+  archetypes[farchetype++] = fh->archetype;
+  fh->archetype->inc_refcnt ();
 }
 
 /* Remove an archetype from the table.  It is freed as soon as no fhandler
@@ -749,10 +762,7 @@ build_fh_pc (path_conv& pc)
 	{
 	  if (!fh->get_name ())
 	    fh->set_name (fh->dev ().native ());
-	  fh->archetype = fh->clone ();
-	  debug_printf ("created an archetype (%p) for %s(%d/%d)", fh->archetype.get (), fh->get_name (), fh->dev ().get_major (), fh->dev ().get_minor ());
-	  fh->archetype->archetype = NULL;
-	  cygheap->fdtab.add_archetype (fh->archetype);
+	  cygheap->fdtab.new_archetype (fh);
 	}
       cygheap->fdtab.unlock ();
     }

@@ -436,16 +436,36 @@ done:
 int
 fhandler_base::open_with_arch (int flags, mode_t mode)
 {
+  static NO_COPY SRWLOCK open_lock = SRWLOCK_INIT;
   int res;
-  if (!(res = (archetype && archetype->io_handle)
-	|| open (flags, mode & 07777)))
+  bool shared = false;
+  if (archetype)
     {
-      if (archetype && archetype->usecount == 0)
-	cygheap->fdtab.delete_archetype (archetype);
+      /* Two threads must not open the same archetype. */
+      AcquireSRWLockExclusive (&open_lock);
+      cygheap->fdtab.lock ();
+      /* Another thread might have closed the last descriptor of the device
+	 since build_fh_pc().  Threads might still use the memory of such an
+	 archetype, so don't open it again. */
+      if (!cygheap->fdtab.has_archetype (archetype))
+	{
+	  archetype = cygheap->fdtab.find_archetype (dev ());
+	  if (!archetype)
+	    cygheap->fdtab.new_archetype (this);
+	}
+      shared = archetype->get_handle ();
+      /* Now nobody else closes it. */
+      if (shared)
+	archetype_usecount (1);
+      cygheap->fdtab.unlock ();
     }
-  else if (archetype)
+  res = shared || open (flags, mode & 07777);
+  if (archetype)
     {
-      if (!archetype->get_handle ())
+      cygheap->fdtab.lock ();
+      if (!res)
+	cygheap->fdtab.delete_archetype (archetype);
+      else if (!shared)
 	{
 	  archetype->copy_from (this);
 	  archetype_usecount (1);
@@ -469,10 +489,11 @@ fhandler_base::open_with_arch (int flags, mode_t mode)
 	  if (name)
 	    set_name (name);
 	  archetype = arch;
-	  archetype_usecount (1);
 	  usecount = 0;
 	}
-      if (!open_setup (flags))
+      cygheap->fdtab.unlock ();
+      ReleaseSRWLockExclusive (&open_lock);
+      if (res && !open_setup (flags))
 	api_fatal ("open_setup failed, %E");
     }
   /* For pty and console, PATH_OPEN flag has not been set in open().

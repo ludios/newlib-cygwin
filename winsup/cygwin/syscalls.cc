@@ -1216,8 +1216,10 @@ setsid (void)
       myself->ctty = CTTY_RELEASED;
       myself->sid = myself->pid;
       myself->pgid = myself->pid;
+      cygheap->fdtab.lock ();
       if (cygheap->ctty)
 	cygheap->close_ctty ();
+      cygheap->fdtab.unlock ();
       syscall_printf ("sid %d, pgid %d, %s", myself->sid, myself->pgid, myctty ());
       return myself->sid;
     }
