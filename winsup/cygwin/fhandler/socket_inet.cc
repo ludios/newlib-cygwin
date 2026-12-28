@@ -1104,7 +1104,10 @@ fhandler_socket_wsock::close (int flag)
   ReleaseSRWLockExclusive (&sock_lock);
   set_no_inheritance (wsock_mtx, true);
   set_no_inheritance (wsock_evt, true);
-  SetEvent (wsock_evt);	/* Let threads that wait for the socket notice. */
+  /* Let threads that wait for the socket notice.  Other processes might share
+     the event, so don't wake them up without need. */
+  if (wsock_users > 1)
+    SetEvent (wsock_evt);
   drop_events ();
   while ((res = ::closesocket (sock)) != 0)
     {
