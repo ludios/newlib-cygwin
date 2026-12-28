@@ -8,6 +8,8 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 - A Windows program only gets a pseudo console if `SOMEWHERE` contains `usr/share/terminfo` and `bin/cygwin-console-helper.exe`, and if the test, as the terminal, answers `ESC[6n` with e.g. `ESC[1;1R`. Otherwise Cygwin silently does without one, and a test of pseudo consoles tests nothing.
 - `dist/test/test-pty.exe` tests the fixes. Compile more tests with `docker run --rm -v DIR:/t -w /t newlib-cygwin-build x86_64-pc-cygwin-gcc ...`.
 - Compile Cygwin's test programs in `winsup/testsuite/winsup.api` the same way. With the unchanged `main` (81b36b7f0f3a) and with the fixes alike, 281 of 290 pass. These fail in the VM: console-mode, ltp/setgroups01, ltp/setuid02, ltp/unlink08, msgtest, semtest, shmtest (the last three need cygserver), posix_spawn/win32, samples/sample-fail (on purpose).
+    - Compile each with `-Ilibltp/include -D_GNU_SOURCE -w -std=gnu17`, and link it with a library made of `libltp/lib/*.c`, and with `-lntdll`. Run them with `TMPDIR=/tmp`.
+    - pty-background-native also needs `/bin/pty-native-input.exe`: `zig cc -target x86_64-windows-gnu -o pty-native-input.exe winsup/testsuite/mingw/pty-native-input.c`.
 
 ## Facts that took long to find out
 
