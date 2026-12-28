@@ -1235,7 +1235,7 @@ fhandler_console::setup_io_mutex (void)
 	  return;
 	}
     }
-  if (res == WAIT_OBJECT_0)
+  if (res == WAIT_OBJECT_0 || res == WAIT_ABANDONED_0)
     release_input_mutex ();
 
   res = WAIT_FAILED;
@@ -1251,7 +1251,7 @@ fhandler_console::setup_io_mutex (void)
 	  return;
 	}
     }
-  if (res == WAIT_OBJECT_0)
+  if (res == WAIT_OBJECT_0 || res == WAIT_ABANDONED_0)
     release_output_mutex ();
 
   shared_name (buf, "cygcons.cons_mode.mutex", get_minor ());
