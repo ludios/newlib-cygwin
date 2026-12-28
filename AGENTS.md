@@ -105,28 +105,13 @@ AskUserQuestion: if not requesting permission or what the user saw or did, try t
 
 # This fork
 
-This repository is the user's fork of newlib-cygwin, the source code of Cygwin. The remote `origin` is upstream (sourceware.org), and `gh` is the fork on GitHub (github.com/ludios/newlib-cygwin), which is public; push to it only when the user asks. The fork's work is on `prime`: a commit of upstream's `main` plus the fork's own commits, which `git log --oneline origin/main..prime` lists.
-
 The fork changes Cygwin itself only in `winsup/cygwin/`, mostly in `select.cc` and `fhandler/pty.cc`. These files are the fork's own:
 
 - `README.md` tells users what the fork changes, and how to build, install and undo it. If a commit changes something that a user would notice, update the lists in it. (`README`, without `.md`, is upstream's.)
 - `build-dll` builds `cygwin1.dll` in a Docker container, and puts it into `dist/`, which git ignores.
 - `prime/` has the Dockerfile of that container, the installer for Windows, and `test-pty.c`, which checks most of the fixes (but not that a terminal can close after Ctrl+S).
-- `ai-notes/` tells how to test a DLL, which facts took long to find out, and which bugs are left.
 
 Follow the style of the surrounding code, which is GNU style in `winsup/cygwin/`. Begin the subject of a commit that changes Cygwin with `Cygwin: ` and the area, as upstream does, e.g. `Cygwin: pty: ` or `Cygwin: select: `. For the fork's own files, begin it with the name of the file, e.g. `build-dll: ` or `test-pty: `.
-
-To move `prime` to upstream's newest `main` (the rules in "Using git safely" apply):
-
-1. With `prime` checked out, tag it as it is, so that the commits made since the last tag can still be found after the rebase:
-
-		tagmyrebase --tag-upstream "U-{YMDN}" --tag-head "bien-{YMDN}" --branch-head bien
-
-2. `git fetch origin && git rebase origin/main prime`
-3. Delete this checkout's directory in `~/.cache/newlib-cygwin-build/`, because `build-dll` doesn't run `configure` again if upstream changed it. Then build and test as described in "Before committing".
-4. Run the same `tagmyrebase` command again.
-
-The command adds a tag `U-<date>.<n>` on the upstream commit and a tag `bien-<date>.<n>` on `prime` (each only if that commit doesn't have such a tag yet), and points the branch `bien` at `prime`. So `git tag -l 'bien-*'` lists every earlier series of the fork's commits.
 
 # Before committing
 
