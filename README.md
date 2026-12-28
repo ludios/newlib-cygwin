@@ -20,7 +20,9 @@ Bug fixes:
     - It cancelled a thread that was in `read()`.
     - It waited for input on one descriptor and for output on another.
 - `select()`, `poll()`, `read()`, `write()`, `recv()` and other functions no longer use freed memory after another thread closes the descriptor that they work with. In upstream, that can crash the program or damage its memory. With a FIFO, a console, a timerfd or `/dev/dsp`, it is still possible if the other thread closes it at the very moment when one of them looks at it.
-- `poll()` reports POLLNVAL for a descriptor that isn't open, or that another thread closes in the meantime. In upstream, it waits forever, fails or crashes in some of these cases. It still doesn't notice if another thread closes a socket.
+- `poll()` reports POLLNVAL for a descriptor that isn't open, or that another thread closes in the meantime. In upstream, it waits forever, fails or crashes in some of these cases.
+- If a thread waits in `recv()`, `accept()`, `poll()` etc. while another one closes the socket, it notices at once. In upstream, it often keeps waiting, because it uses handles that Windows has given to something else by then. That can also make other sockets hang.
+- `close()` on a Unix domain socket no longer hangs if another thread is in `connect()` and the server doesn't accept the connection.
 - `dup3()` with invalid flags no longer makes other threads hang when they open or close something.
 
 The [commit messages](https://github.com/ludios/newlib-cygwin/commits/prime) have the details, and the [notes](ai-notes/Testing%20a%20DLL%20and%20known%20bugs.md) list the bugs that are left. None of this has been sent upstream.
@@ -39,7 +41,7 @@ This needs Docker, and nothing else. It takes a few minutes the first time, and 
 
 The script finds your Cygwin by itself, whether it is in `C:\cygwin64`, `C:\cygwin`, or elsewhere. If it doesn't, give it the directory: `install.cmd D:\cygwin64`. It shows which programs still use Cygwin, if any, and can end them. It keeps the DLL that it replaces, and puts it back by itself if Cygwin programs don't start with the new one.
 
-To check that the fixes work, run `test/test-pty.exe` from `dist/` in a Cygwin terminal. It takes about 13 seconds; without the fixes, all eleven of its checks fail.
+To check that the fixes work, run `test/test-pty.exe` from `dist/` in a Cygwin terminal. It takes about 14 seconds; without the fixes, all thirteen of its checks fail.
 
 To check which DLL you have, run `uname -r`. For this one, it prints something like `3.7.0-dev-704-g83e10cb734f4.x86_64`: the last part is the commit that it was built from.
 
