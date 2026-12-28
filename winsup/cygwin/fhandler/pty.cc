@@ -983,7 +983,7 @@ out:
 
 fhandler_pty_slave::fhandler_pty_slave (int unit, dev_t via)
   : fhandler_pty_common (), inuse (NULL), output_handle_nat (NULL),
-  io_handle_nat (NULL)
+  io_handle_nat (NULL), generation (0)
 {
   dev_referred_via = via;
   if (unit >= 0)
@@ -1270,14 +1270,17 @@ err_no_msg:
   return 0;
 }
 
-/* For each pty, the number of threads of this process that read from the slave
-   or wait for its input in select().  While there are any, the event exists,
-   which tells all processes so.  This isn't in the archetype, because another
-   thread might close the pty, which deletes the archetype, in the meantime. */
+/* For each pty, how many times this process has masked the nat pipe to read from
+   the slave, or to wait for its input in select(), and hasn't unmasked it yet.
+   Meanwhile the event exists, and all processes check for that.  This isn't in
+   the archetype, because another thread might close the pty, which deletes the
+   archetype.  cleanup() unmasks then, and starts a new generation, so that the
+   threads which still use fhandlers of the old one leave the new one alone. */
 static NO_COPY struct
 {
   int num;
   HANDLE event;
+  int generation;
 } slave_readers[NTTYS];
 static NO_COPY SRWLOCK slave_readers_lock = SRWLOCK_INIT;
 
@@ -1285,6 +1288,7 @@ bool
 fhandler_pty_slave::open_setup (int flags)
 {
   set_flags ((flags & ~O_TEXT) | O_BINARY);
+  generation = slave_readers[get_minor ()].generation;
   myself->set_ctty (this, flags);
   report_tty_counts (this, "opened", "");
   return fhandler_base::open_setup (flags);
@@ -1293,8 +1297,13 @@ fhandler_pty_slave::open_setup (int flags)
 void
 fhandler_pty_slave::cleanup ()
 {
-  while (slave_readers[get_minor ()].num)
-    mask_switch_to_nat_pipe (false, false);
+  AcquireSRWLockExclusive (&slave_readers_lock);
+  auto &readers = slave_readers[get_minor ()];
+  if (readers.num)
+    CloseHandle (readers.event);
+  readers.num = 0;
+  ++readers.generation;
+  ReleaseSRWLockExclusive (&slave_readers_lock);
 
   if (get_ttyp ()->pcon_activated && get_ttyp ()->getpgid () == myself->pgid)
     req_fixup_pcon_state ();
@@ -1553,27 +1562,30 @@ fhandler_pty_slave::write (const void *ptr, size_t len)
 void
 fhandler_pty_slave::mask_switch_to_nat_pipe (bool mask, bool xfer)
 {
+  /* If another thread has closed the pty, cleanup() has unmasked already, and
+     the handles might be those of other objects now. */
+  auto &readers = slave_readers[get_minor ()];
+  if (generation != readers.generation)
+    return;
+
   /* This input_mutex guard works as expected only because every
      caller of transfer_input() holds input_mutex. This is a non-
-     local precondition.  Without a transfer, unmasking doesn't need it.
-     Don't wait for it then:  If another thread has closed the pty, the
-     handle might be that of another object now. */
-  bool need_mutex = mask || xfer;
-  if (need_mutex)
-    WaitForSingleObject (input_mutex, mutex_timeout);
+     local precondition. */
+  WaitForSingleObject (input_mutex, mutex_timeout);
   char name[MAX_PATH];
   shared_name (name, TTY_SLAVE_READING, get_minor ());
   HANDLE masked = OpenEvent (READ_CONTROL, FALSE, name);
   CloseHandle (masked);
 
   AcquireSRWLockExclusive (&slave_readers_lock);
-  auto &readers = slave_readers[get_minor ()];
-  if (mask)
+  if (generation != readers.generation)
+    ; /* closed just now */
+  else if (mask)
     {
       if (++readers.num == 1)
 	readers.event = CreateEvent (&sec_none_nih, TRUE, FALSE, name);
     }
-  /* If the pty was closed in the meantime, cleanup() has unmasked already. */
+  /* It is 0 in a child that a signal handler forked during read(). */
   else if (readers.num && --readers.num == 0)
     CloseHandle (readers.event);
   ReleaseSRWLockExclusive (&slave_readers_lock);
@@ -1595,8 +1607,7 @@ fhandler_pty_slave::mask_switch_to_nat_pipe (bool mask, bool xfer)
 	  release_attach_mutex ();
 	}
     }
-  if (need_mutex)
-    ReleaseMutex (input_mutex);
+  ReleaseMutex (input_mutex);
 }
 
 /* Return true when the non-cygwin app is reading the input. */
@@ -2986,6 +2997,8 @@ fhandler_pty_slave::fixup_after_fork (HANDLE parent)
   /* attach_mutex is initialized not only in the fork() case, but also in
      the exec() case, since fixup_after_exec() calls fixup_after_fork(). */
   attach_mutex = get_ttyp ()->open_mutex (ATTACH_MUTEX, MAXIMUM_ALLOWED);
+
+  generation = slave_readers[get_minor ()].generation;
 
   // fork_fixup (parent, inuse, "inuse");
   // fhandler_pty_common::fixup_after_fork (parent);

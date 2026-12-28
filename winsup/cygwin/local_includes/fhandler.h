@@ -2454,6 +2454,7 @@ class fhandler_pty_slave: public fhandler_pty_common
 {
   HANDLE inuse;			// used to indicate that a tty is in use
   HANDLE output_handle_nat, io_handle_nat;
+  int generation;		// see slave_readers in pty.cc
 
   /* Helper functions for fchmod and fchown. */
   bool fch_open_handles (bool chown);
