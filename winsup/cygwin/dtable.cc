@@ -914,6 +914,9 @@ dtable::fixup_close (size_t i, fhandler_base *fh)
     {
       debug_printf ("closing fd %d since it is an archetype", i);
       fh->close_with_arch ();
+      /* release() doesn't delete fh, so drop its reference here.  Otherwise
+	 the archetype keeps the mutexes of its terminal open forever. */
+      fh->archetype = NULL;
     }
   release (i);
 }
