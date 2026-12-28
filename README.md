@@ -1,4 +1,4 @@
-A personal fork of [newlib-cygwin](https://sourceware.org/git/?p=newlib-cygwin.git), the source code of [Cygwin](https://cygwin.com/). It makes terminals faster, and fixes some hangs in them.
+A personal fork of [newlib-cygwin](https://sourceware.org/git/?p=newlib-cygwin.git), the source code of [Cygwin](https://cygwin.com/). It makes terminals faster, fixes hangs and lost keyboard input in them, and fixes crashes and hangs in programs with several threads.
 
 The changes were written by an LLM, Claude Opus 5.6. Use at your own risk.
 
@@ -6,23 +6,33 @@ The branch `prime` is upstream's development version (`main`) plus these changes
 
 Speed:
 
-- Programs that wait for keys with `select()` or `poll()`, such as bash and vim, notice a key after 0.1 ms on average instead of 14 ms.
+- Programs that wait for keys with `select()` or `poll()`, such as bash and vim, notice a key after 0.1 ms on average instead of about 15 ms.
     - While they wait, they wake up once per second instead of 64 times, so idle shells use less CPU time.
-- Programs that run others in a pty, such as tmux, screen and sshd, notice output after ~1 ms instead of up to 15 ms.
+- Programs that run others in a pty, such as tmux, screen and sshd, notice output after less than 1 ms instead of up to 15 ms.
     - This only applies to output that comes within 24 ms after they started to wait, as the echo of a key does. After that, it is up to 15 ms, as in upstream.
-- Output goes through a pty at ~55 MB/s (if the terminal keeps up) instead of 5 MB/s.
+- Output goes through a pty at more than 50 MB/s (if the terminal keeps up) instead of 5 MB/s.
+- The two improvements of output need Windows 10 version 1803 or later.
 
-Bug fixes:
+Bug fixes for terminals:
 
 - A terminal that is closed or killed during a flood of output, or after Ctrl+S, no longer hangs. In upstream, not even SIGKILL ends it.
 - Windows programs no longer lose their keyboard input. In upstream, they get none after another program in the same terminal has done one of these things, until that program ends:
     - It left `read()` with `longjmp()` after a signal. For example, dash does that after Ctrl+C at its prompt.
     - It cancelled a thread that was in `read()`.
-    - It waited for input on one descriptor and for output on another.
-- `select()`, `poll()`, `read()`, `write()`, `recv()` and other functions no longer use freed memory after another thread closes the descriptor that they work with. In upstream, that can crash the program or damage its memory. With a FIFO, a console, a timerfd or `/dev/dsp`, it is still possible if the other thread closes it at the very moment when one of them looks at it.
-- `poll()` reports POLLNVAL for a descriptor that isn't open, or that another thread closes in the meantime. In upstream, it waits forever, fails or crashes in some of these cases.
-- If a thread waits in `recv()`, `accept()`, `poll()` etc. while another one closes the socket, it notices at once. In upstream, it often keeps waiting, because it uses handles that Windows has given to something else by then. That can also make other sockets hang.
-- `close()` on a Unix domain socket no longer hangs if another thread is in `connect()` and the server doesn't accept the connection.
+    - It waited for input on one descriptor and for output on another, as ssh does.
+
+Bug fixes for programs in which one thread closes a descriptor (of a file, pipe, socket, terminal etc.) while another thread uses it:
+
+- `read()`, `write()`, `fstat()`, `select()`, `poll()`, `recv()` and other functions no longer use freed memory. In upstream, that can crash the program or damage its memory. For example, a program crashes or hangs within seconds if one thread keeps writing while another one keeps closing and reopening the descriptor.
+    - With a FIFO, a console, a timerfd or `/dev/dsp`, it is still possible if the other thread closes it at the very moment when one of these functions looks at it.
+- A thread that waits for a socket in `recv()`, `accept()`, `poll()` etc. notices at once that it was closed. In upstream, it often keeps waiting, because it uses handles that Windows has given to something else by then. That can also make other sockets hang.
+- `poll()` reports POLLNVAL for the closed descriptor, and still tells which of the others are ready. In upstream, it fails or keeps waiting.
+- If the descriptor is replaced, e.g. with `dup2()`, `select()` and `poll()` go on with the new file. In upstream, they keep waiting for the old one.
+- `close()` on a Unix domain socket no longer hangs if the other thread is in `connect()` and the server doesn't accept the connection.
+
+Other bug fixes:
+
+- `poll()` returns at once, with POLLNVAL, if a descriptor isn't open. In upstream, if it has no timeout, it waits until another descriptor is ready, maybe forever. And it crashes if the number of the descriptor is huge.
 - `dup3()` with invalid flags no longer makes other threads hang when they open or close something.
 
 The [commit messages](https://github.com/ludios/newlib-cygwin/commits/prime) have the details, and the [notes](ai-notes/Testing%20a%20DLL%20and%20known%20bugs.md) list the bugs that are left. None of this has been sent upstream.
