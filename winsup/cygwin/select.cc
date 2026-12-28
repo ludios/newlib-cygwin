@@ -1885,6 +1885,11 @@ fhandler_base::select_except (select_stuff *ss)
 static int
 peek_socket (select_record *me, bool)
 {
+  /* If another thread has closed the socket, its handle might be that of another
+     one now, whose events this would take away. */
+  if (!me->is_open ())
+    return 0;
+
   fhandler_socket_wsock *fh = (fhandler_socket_wsock *) me->fh;
   long events;
   /* Don't play with the settings again, unless having taken a deep look into
