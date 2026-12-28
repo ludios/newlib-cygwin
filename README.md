@@ -44,4 +44,4 @@ Close all Cygwin programs, then double-click `undo.cmd` in `dist/`. It puts back
 ## Later
 
 - **Cygwin's setup** installs an official DLL again whenever it updates the package `cygwin`. Double-click `install.cmd` again after that.
-- **To get the newest changes from Cygwin:** `git fetch && git rebase origin/main`, then build and install again. If the installer says that the installed Cygwin is newer than this DLL, do this first.
+- **To get the newest changes from Cygwin:** `git pull --rebase https://sourceware.org/git/newlib-cygwin.git main`, then build and install again. If the installer says that the installed Cygwin is newer than this DLL, do this first.
