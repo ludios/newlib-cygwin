@@ -3790,6 +3790,7 @@ err:
   close_maybe (input_transferred_to_cyg);
   close_maybe (output_mutex);
   close_maybe (input_mutex);
+  close_maybe (pipe_sw_mutex);
   close_maybe (from_master_nat);
   close_maybe (to_master_nat);
   close_maybe (to_master);
