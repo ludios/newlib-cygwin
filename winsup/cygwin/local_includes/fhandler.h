@@ -2267,6 +2267,8 @@ private:
   HANDLE cons_mode_mutex;
   handle_set_t handle_set;
   _minor_t unit;
+  DWORD shared_info_pid;	/* If this is our process, we have a reference
+				   to shared_console_info[unit]. */
   size_t num_input_events_processed;
 
   /* Used when we encounter a truncated multi-byte sequence.  The
@@ -2299,6 +2301,8 @@ private:
   static bool create_invisible_console ();
   static bool create_invisible_console_workaround (bool force);
   static console_state *open_shared_console (HWND, HANDLE&, bool&);
+  void ref_shared_info ();
+  static void unref_shared_info (_minor_t);
   static void fix_tab_position (HANDLE h, DWORD owner);
 
 /* console mode calls */
@@ -2317,6 +2321,7 @@ private:
       shared_console_info[unit]->tty_min_state.getpgid () : 0;
   }
   fhandler_console (fh_devices);
+  ~fhandler_console ();
   static console_state *open_shared_console (HWND hw, HANDLE& h)
   {
     bool createit = false;
@@ -2379,14 +2384,7 @@ private:
 
   fhandler_console (void *) {}
 
-  void copy_from (fhandler_base *x)
-  {
-    pc.free_strings ();
-    dev_t via = this->dev_referred_via; /* Do not copy dev_referred_via */
-    *this = *reinterpret_cast<fhandler_console *> (x);
-    this->dev_referred_via = via;
-    _copy_from_reset_helper ();
-  }
+  void copy_from (fhandler_base *x);
 
   fhandler_console *clone (cygheap_types malloc_type = HEAP_FHANDLER)
   {

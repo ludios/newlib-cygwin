@@ -50,7 +50,9 @@ details. */
 #define con_is_legacy (shared_console_info[unit] && con.is_legacy)
 
 static HANDLE NO_COPY shared_info_mutex;
-static int NO_COPY shared_info_state[MAX_CONS_DEV];
+/* How many fhandlers of this process have a reference to the shared memory of
+   each console. */
+static int NO_COPY shared_info_refs[MAX_CONS_DEV + 1];
 
 #define CONS_THREAD_SYNC "cygcons.thread_sync"
 static bool NO_COPY master_thread_started = false;
@@ -758,10 +760,7 @@ fhandler_console::set_unit ()
   else
     {
       if (!generic_console && (dev_t) myself->ctty != get_device ())
-	{
-	  shared_console_info[unit] = console_unit (unit);
-	  shared_info_state[unit]++;
-	}
+	shared_console_info[unit] = console_unit (unit);
       if (generic_console || !shared_console_info[unit])
 	{
 	  me = GetConsoleWindow ();
@@ -772,7 +771,6 @@ fhandler_console::set_unit ()
 	      created = true;
 	      fhandler_console::console_state *cs =
 		open_shared_console (me, cygheap->console_h, created);
-	      shared_info_state[unit]++;
 	      ProtectHandleINH (cygheap->console_h);
 	      if (created)
 		{
@@ -788,6 +786,7 @@ fhandler_console::set_unit ()
 	    }
 	}
     }
+  ref_shared_info ();
   ReleaseMutex (shared_info_mutex);
 
   if (shared_console_info[unit])
@@ -807,6 +806,70 @@ fhandler_console::set_unit ()
       created = false;
     }
   return created;
+}
+
+/* Keep the shared memory of our console mapped until this fhandler is deleted.
+   close() is too early for unmapping it, because another thread might still be
+   in e.g. read() or select(). */
+void
+fhandler_console::ref_shared_info ()
+{
+  WaitForSingleObject (shared_info_mutex, INFINITE);
+  if (shared_console_info[unit] && shared_info_pid != GetCurrentProcessId ())
+    {
+      shared_info_refs[unit]++;
+      shared_info_pid = GetCurrentProcessId ();
+    }
+  ReleaseMutex (shared_info_mutex);
+}
+
+void
+fhandler_console::unref_shared_info (_minor_t unit)
+{
+  WaitForSingleObject (shared_info_mutex, INFINITE);
+  if (--shared_info_refs[unit] == 0)
+    {
+      UnmapViewOfFile ((void *) shared_console_info[unit]);
+      shared_console_info[unit] = NULL;
+    }
+  ReleaseMutex (shared_info_mutex);
+}
+
+fhandler_console::~fhandler_console ()
+{
+  if (shared_info_pid == GetCurrentProcessId ())
+    unref_shared_info (unit);
+  /* The other fhandlers have copies of the archetype's handles.  close() is too
+     early for closing them, because another thread might own a mutex.  It
+     couldn't release that one anymore, and everybody else who uses the console
+     would wait until the thread exits.  If the console wasn't opened, keep
+     input_mutex, because it reserves the number of the console. */
+  if (!archetype && get_handle ())
+    {
+      CloseHandle (input_mutex);
+      CloseHandle (output_mutex);
+      CloseHandle (cons_mode_mutex);
+    }
+}
+
+void
+fhandler_console::copy_from (fhandler_base *x)
+{
+  _minor_t old_unit = unit;
+  bool had_ref = shared_info_pid == GetCurrentProcessId ();
+
+  pc.free_strings ();
+  dev_t via = this->dev_referred_via; /* Do not copy dev_referred_via */
+  *this = *reinterpret_cast<fhandler_console *> (x);
+  this->dev_referred_via = via;
+  _copy_from_reset_helper ();
+
+  /* The copy needs its own reference.  Drop the old one last, because it might
+     be the only one. */
+  shared_info_pid = 0;
+  ref_shared_info ();
+  if (had_ref)
+    unref_shared_info (old_unit);
 }
 
 /* Allocate and initialize the shared record for the current console. */
@@ -2356,9 +2419,8 @@ fhandler_console::close (int flag)
   CloseHandle (get_handle ());
   CloseHandle (get_output_handle ());
 
-  if (con_ra.rabuf)
-    free (con_ra.rabuf);
-  memset (&con_ra, 0, sizeof (con_ra));
+  /* Keep the buffer, because another thread might still be in read(). */
+  con_ra.ralen = con_ra.raixget = con_ra.raixput = 0;
   ::input_ready = false;
 
   if (!have_execed && !invisible_console
@@ -2386,22 +2448,7 @@ fhandler_console::close (int flag)
 
   release_output_mutex ();
 
-  CloseHandle (input_mutex);
-  input_mutex = NULL;
-  CloseHandle (output_mutex);
-  output_mutex = NULL;
-  CloseHandle (cons_mode_mutex);
-  cons_mode_mutex = NULL;
-
   pcon_hand_over_proc ();
-
-  WaitForSingleObject (shared_info_mutex, INFINITE);
-  if (--shared_info_state[unit] == 0 && shared_console_info[unit])
-    {
-      UnmapViewOfFile ((void *) shared_console_info[unit]);
-      shared_console_info[unit] = NULL;
-    }
-  ReleaseMutex (shared_info_mutex);
 
   return 0;
 }
@@ -2593,7 +2640,7 @@ fhandler_console::tcgetattr (struct termios *t)
 fhandler_console::fhandler_console (fh_devices devunit) :
   fhandler_termios (), thread_sync_event (NULL),
   input_mutex (NULL), output_mutex (NULL), unit (MAX_CONS_DEV),
-  num_input_events_processed (0)
+  shared_info_pid (0), num_input_events_processed (0)
 {
   dev_referred_via = (dev_t) devunit;
   if (devunit > 0)
