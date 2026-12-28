@@ -16,7 +16,7 @@ Bug fixes:
 
 - A terminal that is closed or killed during a flood of output, or after Ctrl+S, no longer hangs. In upstream, not even SIGKILL ends it.
 - Windows programs no longer lose their keyboard input after another program in the same terminal has waited for input on one descriptor and for output on another. In upstream, they get none until that program ends.
-- `select()`, `poll()`, `read()`, `write()`, `recv()` and other functions no longer use freed memory after another thread closes the descriptor that they work with. In upstream, that can crash the program or damage its memory. With a FIFO or a console, it is still possible if the other thread closes it at the very moment when one of them looks at it.
+- `select()`, `poll()`, `read()`, `write()`, `recv()` and other functions no longer use freed memory after another thread closes the descriptor that they work with. In upstream, that can crash the program or damage its memory. With a FIFO, a console, a timerfd or `/dev/dsp`, it is still possible if the other thread closes it at the very moment when one of them looks at it.
 
 The [commit messages](https://github.com/ludios/newlib-cygwin/commits/prime) have the details, and the [notes](ai-notes/Testing%20a%20DLL%20and%20known%20bugs.md) list the bugs that are left. None of this has been sent upstream.
 
