@@ -4820,6 +4820,10 @@ void
 fhandler_console::fixup_after_fork_exec (bool execing)
 {
   set_unit ();
+  /* The archetype isn't in the descriptor table, but it might become our
+     controlling terminal and outlive all descriptors. */
+  if (archetype)
+    ((fhandler_console *) archetype.get ())->ref_shared_info ();
   setup_io_mutex ();
   wpbuf.init ();
   if (cygheap->ctty == this && !get_handle () && !get_output_handle ())
