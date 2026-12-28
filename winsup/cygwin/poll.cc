@@ -77,7 +77,7 @@ poll (struct pollfd *fds, nfds_t nfds, int timeout)
       /* POSIX doesn't explicitely define this behaviour, but on Linux,
 	 the timeout is set to 0 if an error occurs, and POLLNVAL is one
 	 of these errors.  So, for Linux-compatibility's sake... */
-      tv.tv_sec = tv.tv_usec = 0;
+      timeout = tv.tv_sec = tv.tv_usec = 0;
     }
 
   int ret = cygwin_select (max_fd + 1, read_fds, write_fds, except_fds,
