@@ -983,7 +983,7 @@ out:
 
 fhandler_pty_slave::fhandler_pty_slave (int unit, dev_t via)
   : fhandler_pty_common (), inuse (NULL), output_handle_nat (NULL),
-  io_handle_nat (NULL), slave_reading (NULL), num_reader (0)
+  io_handle_nat (NULL)
 {
   dev_referred_via = via;
   if (unit >= 0)
@@ -1270,6 +1270,17 @@ err_no_msg:
   return 0;
 }
 
+/* For each pty, the number of threads of this process that read from the slave
+   or wait for its input in select().  While there are any, the event exists,
+   which tells all processes so.  This isn't in the archetype, because another
+   thread might close the pty, which deletes the archetype, in the meantime. */
+static NO_COPY struct
+{
+  int num;
+  HANDLE event;
+} slave_readers[NTTYS];
+static NO_COPY SRWLOCK slave_readers_lock = SRWLOCK_INIT;
+
 bool
 fhandler_pty_slave::open_setup (int flags)
 {
@@ -1282,8 +1293,7 @@ fhandler_pty_slave::open_setup (int flags)
 void
 fhandler_pty_slave::cleanup ()
 {
-  fhandler_pty_slave *arch = (fhandler_pty_slave *) archetype ? : this;
-  while (arch->num_reader)
+  while (slave_readers[get_minor ()].num)
     mask_switch_to_nat_pipe (false, false);
 
   if (get_ttyp ()->pcon_activated && get_ttyp ()->getpgid () == myself->pgid)
@@ -1545,21 +1555,28 @@ fhandler_pty_slave::mask_switch_to_nat_pipe (bool mask, bool xfer)
 {
   /* This input_mutex guard works as expected only because every
      caller of transfer_input() holds input_mutex. This is a non-
-     local precondition. */
-  WaitForSingleObject (input_mutex, mutex_timeout);
+     local precondition.  Without a transfer, unmasking doesn't need it.
+     Don't wait for it then:  If another thread has closed the pty, the
+     handle might be that of another object now. */
+  bool need_mutex = mask || xfer;
+  if (need_mutex)
+    WaitForSingleObject (input_mutex, mutex_timeout);
   char name[MAX_PATH];
   shared_name (name, TTY_SLAVE_READING, get_minor ());
   HANDLE masked = OpenEvent (READ_CONTROL, FALSE, name);
   CloseHandle (masked);
 
-  fhandler_pty_slave *arch = (fhandler_pty_slave *) archetype ? : this;
+  AcquireSRWLockExclusive (&slave_readers_lock);
+  auto &readers = slave_readers[get_minor ()];
   if (mask)
     {
-      if (InterlockedIncrement (&arch->num_reader) == 1)
-	arch->slave_reading = CreateEvent (&sec_none_nih, TRUE, FALSE, name);
+      if (++readers.num == 1)
+	readers.event = CreateEvent (&sec_none_nih, TRUE, FALSE, name);
     }
-  else if (InterlockedDecrement (&arch->num_reader) == 0)
-    CloseHandle (arch->slave_reading);
+  /* If the pty was closed in the meantime, cleanup() has unmasked already. */
+  else if (readers.num && --readers.num == 0)
+    CloseHandle (readers.event);
+  ReleaseSRWLockExclusive (&slave_readers_lock);
 
   if (!!masked != mask && xfer && get_ttyp ()->switch_to_nat_pipe)
     {
@@ -1578,7 +1595,8 @@ fhandler_pty_slave::mask_switch_to_nat_pipe (bool mask, bool xfer)
 	  release_attach_mutex ();
 	}
     }
-  ReleaseMutex (input_mutex);
+  if (need_mutex)
+    ReleaseMutex (input_mutex);
 }
 
 /* Return true when the non-cygwin app is reading the input. */
