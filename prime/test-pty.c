@@ -482,7 +482,8 @@ check_close_one (int closing[2], const char *what)
   close (closing[1]);
   close (idle[0]);
   close (idle[1]);
-  report (noticed && took < 2000, what, took, "ms");
+  /* If it returns at once, there was nothing to close. */
+  report (noticed && took > 25 && took < 2000, what, took, "ms");
 }
 
 /* What check_recv() and close_and_open() share */
@@ -521,6 +522,7 @@ static void
 check_recv (void)
 {
   double longest = 0;
+  bool failed = true;
 
   /* Without the fix, it ends in time once in a while. */
   for (int i = 0; i < 3; i++)
@@ -531,15 +533,17 @@ check_recv (void)
       receiver.ended = false;
       pthread_create (&thread, NULL, close_and_open, NULL);
       double begin = now ();
-      recv (receiver.sockets[0], &c, 1, 0);
+      ssize_t res = recv (receiver.sockets[0], &c, 1, 0);
       double took = now () - begin;
       receiver.ended = true;
+      /* If it returns at once, there was nothing to close. */
+      failed = failed && res == -1 && took > 50;
       longest = took > longest ? took : longest;
       pthread_join (thread, NULL);
       close (receiver.sockets[1]);
     }
-  report (longest < 500, "recv() ends if another thread closes the socket",
-	  longest, "ms");
+  report (failed && longest < 500,
+	  "recv() ends if another thread closes the socket", longest, "ms");
 }
 
 int
