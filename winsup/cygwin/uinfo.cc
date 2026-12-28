@@ -147,12 +147,17 @@ internal_getlogin (cygheap_user &user)
 {
   struct passwd *pwd;
   struct group *pgrp, *grp, *grp2;
+  gid_t pgid = ILLEGAL_GID;
   cyg_ldap cldap;
 
   /* Fetch (and potentially generate) passwd and group entries for the user
      and the primary group in the token. */
   pwd = internal_getpwsid (user.sid (), &cldap);
   pgrp = internal_getgrsid (user.groups.pgsid, &cldap);
+  /* Fetching more groups can move the group cache, so don't dereference pgrp
+     after that. */
+  if (pgrp)
+    pgid = pgrp->gr_gid;
   internal_getgroups (0, NULL, &cldap);
   if (!pwd)
     debug_printf ("user not found in passwd DB");
@@ -162,7 +167,7 @@ internal_getlogin (cygheap_user &user)
 
       user.set_name (pwd->pw_name);
       myself->uid = pwd->pw_uid;
-      myself->gid = pgrp ? pgrp->gr_gid : pwd->pw_gid;
+      myself->gid = pgrp ? pgid : pwd->pw_gid;
 
       /* If the primary group in the passwd DB is different from the primary
 	 group in the user token, and if the primary group is the default
@@ -176,7 +181,7 @@ internal_getlogin (cygheap_user &user)
       gsid = cygheap->dom.account_sid ();
       gsid.append (DOMAIN_GROUP_RID_USERS);
       if (!pgrp
-	  || (pwd->pw_gid != pgrp->gr_gid
+	  || (pwd->pw_gid != pgid
 	      && cygheap->dom.account_sid () != cygheap->dom.primary_sid ()
 	      && (gsid == user.groups.pgsid
 		  || user.sid () == user.groups.pgsid)))
@@ -209,7 +214,7 @@ internal_getlogin (cygheap_user &user)
 		      /* Revert the primary group setting and override the
 			 setting in the passwd entry. */
 		      if (pgrp)
-			myself->gid = pwd->pw_gid = pgrp->gr_gid;
+			myself->gid = pwd->pw_gid = pgid;
 		    }
 		  else
 		    {
