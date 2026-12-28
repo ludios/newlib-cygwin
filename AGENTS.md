@@ -111,31 +111,33 @@ The fork changes Cygwin itself only in `winsup/cygwin/`, mostly in `select.cc` a
 
 - `README.md` tells users what the fork changes, and how to build, install and undo it. If a commit changes something that a user would notice, update the lists in it. (`README`, without `.md`, is upstream's.)
 - `build-dll` builds `cygwin1.dll` in a Docker container, and puts it into `dist/`, which git ignores.
-- `prime/` has the Dockerfile of that container, the installer for Windows, and `test-pty.c`, which checks the fixes.
+- `prime/` has the Dockerfile of that container, the installer for Windows, and `test-pty.c`, which checks most of the fixes (but not that a terminal can close after Ctrl+S).
 - `ai-notes/` tells how to test a DLL, which facts took long to find out, and which bugs are left.
 
 Follow the style of the surrounding code, which is GNU style in `winsup/cygwin/`. Begin the subject of a commit that changes Cygwin with `Cygwin: ` and the area, as upstream does, e.g. `Cygwin: pty: ` or `Cygwin: select: `. For the fork's own files, begin it with the name of the file, e.g. `build-dll: ` or `test-pty: `.
 
-To move `prime` to upstream's newest `main`, rebase it (the rules in "Using git safely" apply), then build and test it as described in "Before committing":
+To move `prime` to upstream's newest `main` (the rules in "Using git safely" apply):
 
-	git fetch origin && git rebase origin/main
+1. With `prime` checked out, tag it as it is, so that the commits made since the last tag can still be found after the rebase:
 
-Then tag it, as was done for the present base:
+		tagmyrebase --tag-upstream "U-{YMDN}" --tag-head "bien-{YMDN}" --branch-head bien
 
-	tagmyrebase --tag-upstream "U-{YMDN}" --tag-head "bien-{YMDN}" --branch-head bien
+2. `git fetch origin && git rebase origin/main prime`
+3. Delete this checkout's directory in `~/.cache/newlib-cygwin-build/`, because `build-dll` doesn't run `configure` again if upstream changed it. Then build and test as described in "Before committing".
+4. Run the same `tagmyrebase` command again.
 
-That adds a tag `U-<date>.<n>` on the upstream commit and a tag `bien-<date>.<n>` on the rebased `prime`, and points the branch `bien` at the rebased `prime`. So `git tag -l 'bien-*'` lists every earlier series of the fork's commits.
+The command adds a tag `U-<date>.<n>` on the upstream commit and a tag `bien-<date>.<n>` on `prime` (each only if that commit doesn't have such a tag yet), and points the branch `bien` at `prime`. So `git tag -l 'bien-*'` lists every earlier series of the fork's commits.
 
 # Before committing
 
 After a change to `winsup/cygwin/`, `newlib/`, `build-dll`, `prime/Dockerfile` or `prime/test-pty.c`:
 
-1. Run `./build-dll`, which must succeed. It includes uncommitted changes.
-2. Run `dist/test/test-pty.exe` with the new DLL in the Windows VM (`~/code/system/winvm`). All of its checks must pass. `ai-notes/Testing a DLL and known bugs.md` says how to do that without touching the Cygwin that is installed there, and which of Cygwin's own tests also fail without the fork's changes.
+1. Run `./build-dll`, which must succeed. It includes uncommitted changes. To build in a copy of the repository, make the copy with a plain `git clone`: in one made with `git clone --shared`, the container can't read the commits, so the DLL's version doesn't tell the commit.
+2. Test the new DLL in the Windows VM (`~/code/system/winvm`), in a private Cygwin, as `ai-notes/Testing a DLL and known bugs.md` describes: copy `dist/test/test-pty.exe` into the `bin` directory that has the new DLL, and run it there. All of its checks must pass, and its first line must show the version of the new DLL.
 
-If you add a check to `test-pty.c`, make sure that it fails without the fix, and correct what `README.md` says about the number of checks and how long they take.
+If you add a check to `test-pty.c`, make sure that it fails without the fix, and correct the number of checks and how long they take in `README.md` and in the comment at the top of `test-pty.c`.
 
-The installer (`prime/install.ps1`, `install.cmd` and `undo.cmd`) has no tests, so after a change to it, try both installing and undoing in the VM.
+The installer (`install.ps1`, `install.cmd` and `undo.cmd` in `prime/`) has no tests. After a change to it, run `./build-dll`, which copies it into `dist/`, then try both installing and undoing in the VM.
 
 # Using git safely
 
