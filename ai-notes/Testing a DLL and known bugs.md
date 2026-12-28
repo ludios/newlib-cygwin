@@ -15,6 +15,8 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 - Neither the larger `OUT_BUFFER_SIZE` nor the precise waits of the writer make ptys faster alone; it takes both.
 - The pty pipes transfer messages. So a zero-byte `WriteFile` does wake up a thread that reads later, and `bytes_available()` returns the size of the first message only.
 - `read()` on a slave has always waited for `input_available_event` alone, and `peek_pty_slave()` only looks at that event. So `select()` can wait for it, too, except for writing. But it still looks once per second for changes that nothing signals. With an endless wait, a program would hang if another thread closed the descriptor, or if its process group became orphaned while it waited, and `bg_check()` wouldn't clean up after a Windows program that crashed.
+- Each `select_record` keeps its fhandler alive, as `cygheap_fdget` does for `read()`. Nothing does that for the archetype: closing the last descriptor of a terminal deletes it. So code that can run after another thread's `close()` must not use `archetype`.
+- To find uses of freed memory in the DLL, fill each block with 0xdb in `_cfree()`, and check in `_cmalloc()` that it is unchanged. Without that, most of them have no visible effect.
 - `close()` on a master also runs after SIGKILL, so whatever makes it hang makes the process unkillable.
 - `PIPE_NOWAIT` can't be set on the master's reading end: the handle lacks the right for that.
 
@@ -22,8 +24,9 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 
 - If two processes have the master open, both stop reading, and both close it during a flood of output, they still hang.
 - A nonblocking `write()` on a slave waits when the pipe is full, instead of failing with EAGAIN.
-- If another thread closes a descriptor during `select()`, and it is used for something else before `select()` looks again (within a second on a slave), `select()` keeps using the deleted fhandler.
-- Even if that descriptor isn't used again, `select()` touches the deleted fhandler: on a slave, `pty_slave_cleanup()` calls `mask_switch_to_nat_pipe()` on it; on a master, `peek_pipe()` calls `get_handle()` on it before it checks if the descriptor is still open. More checks can't fix this or the previous bug completely: each `select_record` would have to keep its fhandler alive (`inc_refcnt()`).
+- A closed handle can still be used, because Windows gives its value to the next object. That is probably why 1 of 4 runs hangs (in 3.6.12, too) if threads call `poll()` on a socket for 8 seconds while another one closes and reopens it as fast as it can: `evaluate_events()` waits for `wsock_mtx` without a timeout.
+- If another thread closes a fifo or a console at the moment when `select()` looks at it, `close()` frees or unmaps memory that `peek_fifo()` or `peek_console()` still uses. `read()` has the same problem. Holding the lock of the descriptor table, as `peek_dsp()` does, could cause deadlocks there. (`peek_dsp()` is untested: the VM has no sound card.)
+- `cygheap_fdget` keeps the fhandler alive, but its `operator ->` reads the descriptor table again, so `cfd->...` crashes if another thread has closed the descriptor since `cfd` was made.
 - With OPOST, one transfer can be one byte longer than `OUT_BUFFER_SIZE` (the buffer has space for it).
 - `select()` on a master still polls, about every 15 ms after the first 24 ms. An event would be better, but would need changes in all writers. mintty avoids it: it opens its end of the pipe with `FILE_FLAG_OVERLAPPED`, and keeps a read of 0 bytes pending (`src/ptypipe.c` there). The DLL could do the same for tmux, screen and sshd.
 
