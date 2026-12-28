@@ -2387,6 +2387,15 @@ peek_dsp (select_record *s, bool from_select)
   int gotone = 0;
   fhandler_dev_dsp *fh = (fhandler_dev_dsp *)(fhandler_base *) s->fh;
 
+  /* The audio buffers belong to the archetype.  Lock the descriptor table, so
+     that no other thread closes the device, which deletes them, meanwhile. */
+  cygheap->fdtab.lock ();
+  if (!s->is_open ())
+    {
+      cygheap->fdtab.unlock ();
+      s->thread_errno = EBADF;
+      return -1;
+    }
   if (s->read_selected)
       if (s->read_ready || fh->read_ready ())
 	gotone += s->read_ready = true;
@@ -2396,6 +2405,7 @@ peek_dsp (select_record *s, bool from_select)
   if (s->except_selected)
       if (s->except_ready || fh->is_closed ())
 	gotone += s->except_ready = true;
+  cygheap->fdtab.unlock ();
   return gotone;
 }
 
