@@ -204,14 +204,18 @@ dtable::find_archetype (device& dev)
   return NULL;
 }
 
-fhandler_base **
-dtable::add_archetype ()
+/* Add an archetype to the table, which takes a reference to it. */
+void
+dtable::add_archetype (fhandler_base *fh)
 {
-  if (farchetype++ >= narchetypes)
+  if (farchetype >= narchetypes)
     archetypes = (fhandler_base **) crealloc_abort (archetypes, (narchetypes += initial_archetype_size) * sizeof archetypes[0]);
-  return archetypes + farchetype - 1;
+  archetypes[farchetype++] = fh;
+  fh->inc_refcnt ();
 }
 
+/* Remove an archetype from the table.  It is freed as soon as no fhandler
+   points to it. */
 void
 dtable::delete_archetype (fhandler_base *fh)
 {
@@ -222,10 +226,10 @@ dtable::delete_archetype (fhandler_base *fh)
 		      fh->dev ().get_major (), fh->dev ().get_minor ());
 	if (i < --farchetype)
 	  archetypes[i] = archetypes[farchetype];
+	if (fh->dec_refcnt () <= 0)
+	  delete fh;
 	break;
       }
-
-  delete fh;
 }
 
 int
@@ -696,8 +700,6 @@ fh_alloc (path_conv& pc)
     {
       fh = fhraw;
       fh->set_name (pc);
-      if (fh->use_archetype ())
-	fh->archetype = fh;
     }
   if (fh == fh_unset)
     fh = cnew (fhandler_nodevice);
@@ -729,25 +731,31 @@ build_fh_pc (path_conv& pc)
 
   if (!fh->use_archetype ())
     fh->set_name (pc);
-  else if ((fh->archetype = cygheap->fdtab.find_archetype (fh->dev ())))
-    {
-      debug_printf ("found an archetype for %s(%d/%d) io_handle %p", fh->get_name (), fh->dev ().get_major (), fh->dev ().get_minor (),
-		    fh->archetype->get_handle ());
-      if (!fh->get_name ())
-	fh->set_name (fh->archetype->dev ().name ());
-    }
-  else if (cygwin_finished_initializing && !pc.isopen ())
-    fh->set_name (pc);
   else
     {
-      if (!fh->get_name ())
-	fh->set_name (fh->dev ().native ());
-      fh->archetype = fh->clone ();
-      debug_printf ("created an archetype (%p) for %s(%d/%d)", fh->archetype, fh->get_name (), fh->dev ().get_major (), fh->dev ().get_minor ());
-      fh->archetype->archetype = NULL;
-      *cygheap->fdtab.add_archetype () = fh->archetype;
+      /* Another thread might be closing the device. */
+      cygheap->fdtab.lock ();
+      fh->archetype = cygheap->fdtab.find_archetype (fh->dev ());
+      if (fh->archetype)
+	{
+	  debug_printf ("found an archetype for %s(%d/%d) io_handle %p", fh->get_name (), fh->dev ().get_major (), fh->dev ().get_minor (),
+			fh->archetype->get_handle ());
+	  if (!fh->get_name ())
+	    fh->set_name (fh->archetype->dev ().name ());
+	}
+      else if (cygwin_finished_initializing && !pc.isopen ())
+	fh->set_name (pc);
+      else
+	{
+	  if (!fh->get_name ())
+	    fh->set_name (fh->dev ().native ());
+	  fh->archetype = fh->clone ();
+	  debug_printf ("created an archetype (%p) for %s(%d/%d)", fh->archetype.get (), fh->get_name (), fh->dev ().get_major (), fh->dev ().get_minor ());
+	  fh->archetype->archetype = NULL;
+	  cygheap->fdtab.add_archetype (fh->archetype);
+	}
+      cygheap->fdtab.unlock ();
     }
-
 
   /* Keep track of the last tty-like thing opened.  We could potentially want
      to open it if /dev/tty is referenced. */

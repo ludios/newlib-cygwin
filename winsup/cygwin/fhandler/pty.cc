@@ -1273,9 +1273,10 @@ err_no_msg:
 /* For each pty, how many times this process has masked the nat pipe to read from
    the slave, or to wait for its input in select(), and hasn't unmasked it yet.
    Meanwhile the event exists, and all processes check for that.  This isn't in
-   the archetype, because another thread might close the pty, which deletes the
-   archetype.  cleanup() unmasks then, and starts a new generation, so that the
-   threads which still use fhandlers of the old one leave the new one alone. */
+   the archetype, because there can be two of them:  The pty can be opened again
+   while threads still use fhandlers which were closed.  So when closing the
+   last one, cleanup() unmasks, and starts a new generation, so that these
+   threads leave the new one alone. */
 static NO_COPY struct
 {
   int num;
@@ -3785,7 +3786,7 @@ void
 fhandler_pty_master::fixup_after_fork (HANDLE parent)
 {
   DWORD wpid = GetCurrentProcessId ();
-  fhandler_pty_master *arch = (fhandler_pty_master *) archetype;
+  fhandler_pty_master *arch = (fhandler_pty_master *) archetype.get ();
   if (arch->dwProcessId != wpid)
     {
       tty& t = *get_ttyp ();

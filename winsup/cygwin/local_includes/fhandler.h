@@ -196,7 +196,18 @@ class fhandler_base
   HANDLE io_handle;
 
   ino_t ino;	/* file ID or hashed filename, depends on FS. */
-  LONG _refcnt;
+
+  /* How many pointers keep this fhandler alive.  Copying an fhandler to another
+     one doesn't change how many point to either. */
+  class refcnt_t
+  {
+    LONG n;
+   public:
+    refcnt_t () : n (0) {}
+    refcnt_t &operator = (const refcnt_t &) { return *this; }
+    LONG inc () { return InterlockedIncrement (&n); }
+    LONG dec () { return InterlockedDecrement (&n); }
+  } _refcnt;
  public:
   struct rabuf_t
   {
@@ -225,9 +236,33 @@ class fhandler_base
   HANDLE select_sem;
 
  public:
-  LONG inc_refcnt () {return InterlockedIncrement (&_refcnt);}
-  LONG dec_refcnt () {return InterlockedDecrement (&_refcnt);}
-  class fhandler_base *archetype;
+  LONG inc_refcnt () {return _refcnt.inc ();}
+  LONG dec_refcnt () {return _refcnt.dec ();}
+
+  /* Keeps the archetype alive.  Its last close() can come while another thread
+     still uses one of the fhandlers that point to it. */
+  class archetype_ptr
+  {
+    fhandler_base *fh;
+   public:
+    archetype_ptr () : fh (NULL) {}
+    archetype_ptr (const archetype_ptr &) = delete;
+    ~archetype_ptr () { *this = NULL; }
+    archetype_ptr &operator = (fhandler_base *x)
+    {
+      fhandler_base *old = fh;
+      if (x)
+	x->inc_refcnt ();
+      fh = x;
+      if (old && old->dec_refcnt () <= 0)
+	delete old;
+      return *this;
+    }
+    archetype_ptr &operator = (const archetype_ptr &x) { return *this = x.fh; }
+    fhandler_base *get () const { return fh; }
+    operator fhandler_base * () const { return fh; }
+    fhandler_base *operator -> () const { return fh; }
+  } archetype;
   int usecount;
 
   path_conv pc;
@@ -373,7 +408,7 @@ class fhandler_base
       return 0;
     archetype->usecount += n;
     if (strace.active ())
-      strace.prntf (_STRACE_ALL, fn, "line %d:  %s<%p> usecount + %d = %d", ln, get_name (), archetype, n, archetype->usecount);
+      strace.prntf (_STRACE_ALL, fn, "line %d:  %s<%p> usecount + %d = %d", ln, get_name (), archetype.get (), n, archetype->usecount);
     return archetype->usecount;
   }
 
@@ -507,7 +542,6 @@ public:
     ra.raixget = 0;
     ra.raixput = 0;
     ra.rabuflen = 0;
-    _refcnt = 0;
   }
 
  public:
@@ -2907,7 +2941,10 @@ class fhandler_dev_dsp: public fhandler_base
   int fragsize_;
  public:
   fhandler_dev_dsp ();
-  fhandler_dev_dsp *base () const {return (fhandler_dev_dsp *)archetype;}
+  fhandler_dev_dsp *base () const
+  {
+    return (fhandler_dev_dsp *) archetype.get ();
+  }
 
   int open (int, mode_t mode = 0);
   ssize_t write (const void *, size_t);

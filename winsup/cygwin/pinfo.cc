@@ -543,7 +543,7 @@ _pinfo::set_ctty (fhandler_termios *fh, int flags)
 	  if (cygheap->ctty != fh->archetype)
 	    {
 	      debug_printf ("cygheap->ctty %p, archetype %p",
-			    cygheap->ctty, fh->archetype);
+			    cygheap->ctty, fh->archetype.get ());
 	      if (!cygheap->ctty)
 		syscall_printf ("ctty was NULL");
 	      else
@@ -552,7 +552,7 @@ _pinfo::set_ctty (fhandler_termios *fh, int flags)
 				  cygheap->ctty->archetype_usecount (0));
 		  cygheap->ctty->close ();
 		}
-	      cygheap->ctty = (fhandler_termios *) fh->archetype;
+	      cygheap->ctty = (fhandler_termios *) fh->archetype.get ();
 	      if (cygheap->ctty)
 		{
 		  fh->archetype_usecount (1);
@@ -587,7 +587,7 @@ _pinfo::set_ctty (fhandler_termios *fh, int flags)
       if ((!tc.getpgid () || being_debugged ()) && pgid == pid)
 	tc.setpgid (pgid);
     }
-  debug_printf ("cygheap->ctty now %p, archetype %p", cygheap->ctty, fh ? fh->archetype : NULL);
+  debug_printf ("cygheap->ctty now %p, archetype %p", cygheap->ctty, fh ? fh->archetype.get () : NULL);
   return CTTY_IS_VALID (ctty);
 }
 

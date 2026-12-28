@@ -463,8 +463,9 @@ fhandler_base::open_with_arch (int flags, mode_t mode)
 	      name = (char *) alloca (strlen (get_name ()) + 1);
 	      strcpy (name, get_name ());
 	    }
-	  fhandler_base *arch = archetype;
-	  copy_from (archetype);
+	  archetype_ptr arch;
+	  arch = archetype;
+	  copy_from (arch);
 	  if (name)
 	    set_name (name);
 	  archetype = arch;
@@ -1280,41 +1281,35 @@ int
 fhandler_base::close_with_arch (int flag)
 {
   int res;
-  fhandler_base *fh;
+  fhandler_base *fh = this;
+  fhandler_base *arch = archetype;
   if (usecount)
     {
       /* This was the archetype itself. */
       if (--usecount)
 	{
-	  debug_printf ("not closing passed in archetype %p, usecount %d", archetype, usecount);
+	  debug_printf ("not closing passed in archetype %p, usecount %d", this, usecount);
 	  return 0;
 	}
-      debug_printf ("closing passed in archetype %p, usecount %d", archetype, usecount);
-      /* Set archetype temporarily so that it will eventually be deleted. */
-      archetype = fh = this;
+      debug_printf ("closing passed in archetype %p, usecount %d", this, usecount);
+      arch = this;
     }
-  else if (!archetype)
-    fh = this;
-  else if (archetype_usecount (-1) == 0)
+  else if (arch)
     {
+      if (archetype_usecount (-1) != 0)
+	{
+	  debug_printf ("not closing archetype");
+	  return 0;
+	}
       debug_printf ("closing archetype");
-      fh = archetype;
-    }
-  else
-    {
-      debug_printf ("not closing archetype");
-      return 0;
+      fh = arch;
     }
 
   cleanup ();
   res = fh->close (flag);
-  if (archetype)
-    {
-      /* This might be the archetype itself, so don't use it after deleting. */
-      fhandler_base *arch = archetype;
-      archetype = NULL;
-      cygheap->fdtab.delete_archetype (arch);
-    }
+  /* This might be the archetype itself, so don't use it after deleting. */
+  if (arch)
+    cygheap->fdtab.delete_archetype (arch);
   return res;
 }
 
@@ -1603,11 +1598,9 @@ fhandler_base::fhandler_base () :
   access (0),
   io_handle (NULL),
   ino (0),
-  _refcnt (0),
   openflags (0),
   unique_id (0),
   select_sem (NULL),
-  archetype (NULL),
   usecount (0)
 {
   ra.rabuf = NULL;

@@ -91,7 +91,7 @@ public:
   void get_debugger_info ();
   void set_file_pointers_for_exec ();
   fhandler_base *find_archetype (device& dev);
-  fhandler_base **add_archetype ();
+  void add_archetype (fhandler_base *);
   void delete_archetype (fhandler_base *);
   void fixup_before_exec (DWORD win_proc_id);
   void fixup_before_fork (DWORD win_proc_id);
