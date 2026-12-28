@@ -569,18 +569,6 @@ class cygheap_fdmanip
   }
   virtual void release () { cygheap->fdtab.release (fd); }
   operator int &() {return fd;}
-  operator fhandler_base* () {return cygheap->fdtab[fd];}
-  operator fhandler_socket* () const {return reinterpret_cast<fhandler_socket *> (cygheap->fdtab[fd]);}
-  operator fhandler_pipe* () const {return reinterpret_cast<fhandler_pipe *> (cygheap->fdtab[fd]);}
-  void operator = (fhandler_base *fh) {cygheap->fdtab.set_fhandler (fd, fh);}
-  fhandler_base *operator -> () const {return cygheap->fdtab[fd];}
-  bool isopen () const
-  {
-    if (cygheap->fdtab[fd])
-      return true;
-    set_errno (EBADF);
-    return false;
-  }
 };
 
 class cygheap_fdnew : public cygheap_fdmanip
@@ -610,10 +598,39 @@ class cygheap_fdnew : public cygheap_fdmanip
 /* Keeps the fhandler alive, and always uses that one instead of looking at the
    table again, because another thread might close the descriptor in the
    meantime, or make it refer to something else. */
-class cygheap_fdget : public cygheap_fdmanip
+class cygheap_fdref : public cygheap_fdmanip
 {
+ protected:
   fhandler_base *fh;
-public:
+  void put ()
+  {
+    if (fh && fh->dec_refcnt () <= 0)
+      {
+	debug_only_printf ("deleting fh %p", fh);
+	delete fh;
+      }
+    fh = NULL;
+  }
+ public:
+  cygheap_fdref (): fh (NULL) {}
+  ~cygheap_fdref () {put ();}
+  operator fhandler_base* () {return fh;}
+  operator fhandler_socket* () const {return reinterpret_cast<fhandler_socket *> (fh);}
+  operator fhandler_pipe* () const {return reinterpret_cast<fhandler_pipe *> (fh);}
+  fhandler_base *operator -> () const {return fh;}
+  /* Whether the descriptor still refers to the fhandler */
+  bool isopen () const
+  {
+    if (cygheap->fdtab[fd] == fh)
+      return true;
+    set_errno (EBADF);
+    return false;
+  }
+};
+
+class cygheap_fdget : public cygheap_fdref
+{
+ public:
   cygheap_fdget (int fd, bool lockit = false, bool do_set_errno = true)
   {
     if (lockit)
@@ -634,22 +651,10 @@ public:
 	locked = false;
       }
   }
-  ~cygheap_fdget ()
-  {
-    if (fh && fh->dec_refcnt () <= 0)
-      {
-	debug_only_printf ("deleting fh %p", fh);
-	delete fh;
-      }
-  }
   void release () { cygheap->fdtab.release (fd); }
-  operator fhandler_base* () {return fh;}
-  operator fhandler_socket* () const {return reinterpret_cast<fhandler_socket *> (fh);}
-  operator fhandler_pipe* () const {return reinterpret_cast<fhandler_pipe *> (fh);}
-  fhandler_base *operator -> () const {return fh;}
 };
 
-class cygheap_fdenum : public cygheap_fdmanip
+class cygheap_fdenum : public cygheap_fdref
 {
  public:
   cygheap_fdenum (bool lockit = false)
@@ -661,8 +666,9 @@ class cygheap_fdenum : public cygheap_fdmanip
   }
   int next ()
   {
+    put ();
     while (++fd < (int) cygheap->fdtab.size)
-      if (cygheap->fdtab[fd] != NULL)
+      if ((fh = cygheap->fdtab.get_ref (fd)))
 	return fd;
     return -1;
   }
