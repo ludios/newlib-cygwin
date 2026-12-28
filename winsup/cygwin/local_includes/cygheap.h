@@ -604,11 +604,6 @@ class cygheap_fdnew : public cygheap_fdmanip
 	locked = false;
       }
   }
-  ~cygheap_fdnew ()
-  {
-    if (cygheap->fdtab[fd])
-      cygheap->fdtab[fd]->inc_refcnt ();
-  }
   void operator = (fhandler_base *fh) {cygheap->fdtab.set_fhandler (fd, fh);}
 };
 

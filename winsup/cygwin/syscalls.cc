@@ -146,12 +146,7 @@ dup_finish (int oldfd, int newfd, int flags)
 {
   int res;
   if ((res = cygheap->fdtab.dup3 (oldfd, newfd, flags | O_EXCL)) == newfd)
-    {
-      cygheap_fdget cfd (newfd);
-      assert ((fhandler_base *) cfd);
-      cfd->inc_refcnt ();
-      cygheap->fdtab.unlock ();	/* dup3 exits with lock set on success */
-    }
+    cygheap->fdtab.unlock ();	/* dup3 exits with lock set on success */
   return res;
 }
 
@@ -1592,7 +1587,6 @@ open (const char *unix_path, int flags, ...)
 
       cygheap->fdtab.lock ();
       cygheap->fdtab.set_fhandler (fd, fh);
-      fh->inc_refcnt ();
       cygheap->fdtab.unlock ();
 
       if (fd <= 2)

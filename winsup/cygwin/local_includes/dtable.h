@@ -82,10 +82,7 @@ public:
   void init_std_file_from_handle (int fd, HANDLE handle);
   int dup3 (int oldfd, int newfd, int flags);
   void fixup_after_exec ();
-  inline void set_fhandler (int fd, fhandler_base *fh)
-  {
-    fds.set_fhandler (fd, fh);
-  }
+  void set_fhandler (int fd, fhandler_base *fh);
   inline fhandler_base *operator [](int fd) const { return fds[fd]; }
   operator fhandler_base **() {return fds;}
   void stdio_init ();

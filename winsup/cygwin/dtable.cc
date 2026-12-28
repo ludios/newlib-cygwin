@@ -123,7 +123,7 @@ dtable::get_debugger_info ()
 	    fhandler_base *fh = build_fh_name (std[i]);
 	    if (!fh)
 	      continue;
-	    fds.set_fhandler (i, fh);
+	    set_fhandler (i, fh);
 	    if (!fh->open ((i ? (i == 2 ? O_RDWR : O_WRONLY) : O_RDONLY)
 			   | O_BINARY, 0777))
 	      release (i);
@@ -244,14 +244,23 @@ out:
   return res;
 }
 
+/* Add a new fhandler to the table, which takes a reference to it. */
+void
+dtable::set_fhandler (int fd, fhandler_base *fh)
+{
+  fh->inc_refcnt ();
+  fds.set_fhandler (fd, fh);
+}
+
 void
 dtable::release (int fd)
 {
-  if (fds[fd]->need_fixup_before ())
+  fhandler_base *fh = fds[fd];
+  assert (fh);
+  if (fh->need_fixup_before ())
     dec_need_fixup_before ();
-  assert (fds[fd]);
-  fds[fd]->dec_refcnt ();
   fds.set_fhandler (fd, NULL);
+  fh->dec_refcnt ();
   if (fd <= 2)
     set_std_handle (fd);
 }
@@ -269,8 +278,6 @@ cygwin_attach_handle_to_fd (char *name, int fd, HANDLE handle, mode_t bin,
   else
     {
       cygheap->fdtab.set_fhandler (fd, fh);
-      assert (cygheap->fdtab[fd]);
-      cygheap->fdtab[fd]->inc_refcnt ();
       fh->init (handle, myaccess, bin ?: fh->pc_binmode ());
     }
   cygheap->fdtab.unlock ();
@@ -445,8 +452,6 @@ dtable::init_std_file_from_handle (int fd, HANDLE handle)
 	api_fatal ("open_setup failed, %E");
       fh->usecount = 0;
       cygheap->fdtab.set_fhandler (fd, fh);
-      assert (cygheap->fdtab[fd]);
-      cygheap->fdtab[fd]->inc_refcnt ();
       set_std_handle (fd);
       paranoid_printf ("fd %d, handle %p", fd, handle);
       fh->post_open_setup (fd);
@@ -752,9 +757,6 @@ dtable::dup_worker (fhandler_base *oldfh, int flags)
 	}
       else
 	{
-	  /* Don't increment refcnt here since we don't know if this is a
-	     allocated fd.  So we leave this chore to the caller. */
-
 	  newfh->usecount = 0;
 	  newfh->archetype_usecount (1);
 
@@ -824,7 +826,7 @@ dtable::dup3 (int oldfd, int newfd, int flags)
       set_errno (EBADF);
       goto done;
     }
-  fds.set_fhandler (newfd, newfh);
+  set_fhandler (newfd, newfh);
 
   if ((res = newfd) <= 2)
     set_std_handle (res);
