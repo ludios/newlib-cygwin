@@ -58,24 +58,25 @@ extern "C"
 const struct in6_addr in6addr_any = IN6ADDR_ANY_INIT;
 const struct in6_addr in6addr_loopback = IN6ADDR_LOOPBACK_INIT;
 
-static fhandler_socket *
-get (const int fd)
+/* The fhandler of a descriptor if it is a socket.  Otherwise it is NULL, and
+   errno is set.  Like cygheap_fdget, this keeps the fhandler alive. */
+class socket_fdget
 {
-  cygheap_fdget cfd (fd);
-
-  if (cfd < 0)
-    return NULL;
-
-  fhandler_socket *const fh = cfd->is_socket ();
-
-  if (!fh || (fh->get_flags () & O_PATH))
-    {
+  cygheap_fdget cfd;
+  fhandler_socket *fh;
+public:
+  socket_fdget (int fd) : cfd (fd), fh (NULL)
+  {
+    if (cfd < 0)
+      return;
+    if (!(cfd->get_flags () & O_PATH))
+      fh = cfd->is_socket ();
+    if (!fh)
       set_errno (ENOTSOCK);
-      return NULL;
-    }
-
-  return fh;
-}
+  }
+  operator fhandler_socket * () const {return fh;}
+  fhandler_socket *operator -> () const {return fh;}
+};
 
 /* exported as inet_ntoa: BSD 4.3 */
 extern "C" char *
@@ -592,7 +593,7 @@ cygwin_sendto (int fd, const void *buf, size_t len, int flags,
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (fh)
 	res = fh->sendto (buf, len, flags, to, tolen);
     }
@@ -614,7 +615,7 @@ cygwin_recvfrom (int fd, void *buf, size_t len, int flags,
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (fh)
 	/* Originally we shortcircuited here if res == 0.
 	   Allow 0 bytes buffer.  This is valid in POSIX and handled in
@@ -638,7 +639,7 @@ cygwin_setsockopt (int fd, int level, int optname, const void *optval,
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (fh)
 	ret = fh->setsockopt (level, optname, optval, optlen);
     }
@@ -658,7 +659,7 @@ cygwin_getsockopt (int fd, int level, int optname, void *optval,
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (fh)
 	ret = fh->getsockopt (level, optname, optval, optlen);
     }
@@ -693,7 +694,7 @@ sockatmark (int fd)
 extern "C" int
 getpeereid (int fd, uid_t *euid, gid_t *egid)
 {
-  fhandler_socket *fh = get (fd);
+  socket_fdget fh (fd);
   if (fh)
     return fh->getpeereid (NULL, euid, egid);
   return -1;
@@ -709,7 +710,7 @@ cygwin_connect (int fd, const struct sockaddr *name, socklen_t namelen)
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (fh)
 	res = fh->connect (name, namelen);
     }
@@ -1269,7 +1270,7 @@ cygwin_accept (int fd, struct sockaddr *peer, socklen_t *len)
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (fh)
 	res = fh->accept4 (peer, len,
 			   fh->is_nonblocking () ? SOCK_NONBLOCK : 0);
@@ -1290,7 +1291,7 @@ accept4 (int fd, struct sockaddr *peer, socklen_t *len, int flags)
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (!fh)
 	__leave;
       if ((flags & ~(SOCK_NONBLOCK | SOCK_CLOEXEC)) != 0)
@@ -1312,7 +1313,7 @@ cygwin_bind (int fd, const struct sockaddr *my_addr, socklen_t addrlen)
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (fh)
 	res = fh->bind (my_addr, addrlen);
     }
@@ -1330,7 +1331,7 @@ cygwin_getsockname (int fd, struct sockaddr *addr, socklen_t *namelen)
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (fh)
 	res = fh->getsockname (addr, namelen);
     }
@@ -1348,7 +1349,7 @@ cygwin_listen (int fd, int backlog)
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (fh)
 	res = fh->listen (backlog);
     }
@@ -1364,7 +1365,7 @@ cygwin_shutdown (int fd, int how)
 {
   int res = -1;
 
-  fhandler_socket *fh = get (fd);
+  socket_fdget fh (fd);
   if (fh)
     res = fh->shutdown (how);
   syscall_printf ("%R = shutdown(%d, %d)", res, fd, how);
@@ -1426,11 +1427,10 @@ extern "C" int
 cygwin_getpeername (int fd, struct sockaddr *name, socklen_t *len)
 {
   int res = -1;
-  fhandler_socket *fh = NULL;
 
   __try
     {
-      fh = get (fd);
+      socket_fdget fh (fd);
       if (fh)
 	res = fh->getpeername (name, len);
     }
@@ -1450,7 +1450,7 @@ cygwin_recv (int fd, void *buf, size_t len, int flags)
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (fh)
 	/* Originally we shortcircuited here if res == 0.
 	   Allow 0 bytes buffer.  This is valid in POSIX and handled in
@@ -1474,7 +1474,7 @@ cygwin_send (int fd, const void *buf, size_t len, int flags)
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (fh)
 	res = fh->sendto (buf, len, flags, NULL, 0);
     }
@@ -2199,7 +2199,7 @@ cygwin_bindresvport_sa (int fd, struct sockaddr *sa)
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (!fh)
 	__leave;
 
@@ -2382,7 +2382,7 @@ cygwin_recvmsg (int fd, struct msghdr *msg, int flags)
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (fh)
 	{
 	  res = check_iovec_for_read (msg->msg_iov, msg->msg_iovlen);
@@ -2413,7 +2413,7 @@ cygwin_sendmsg (int fd, const struct msghdr *msg, int flags)
 
   __try
     {
-      fhandler_socket *fh = get (fd);
+      socket_fdget fh (fd);
       if (fh)
 	{
 	  res = check_iovec_for_write (msg->msg_iov, msg->msg_iovlen);
