@@ -2465,6 +2465,7 @@ class fhandler_pty_common: public fhandler_termios
   {
     pc.file_attributes (FILE_ATTRIBUTE_NORMAL);
   }
+  ~fhandler_pty_common ();
   static const unsigned pipesize = 128 * 1024;
   HANDLE output_mutex, input_mutex, pipe_sw_mutex;
   HANDLE input_available_event;
@@ -2524,6 +2525,7 @@ class fhandler_pty_slave: public fhandler_pty_common
 
   /* Helper function for read. */
   DWORD read_wait (HANDLE h, DWORD ms, bool &masked, push_process_state &state);
+  HANDLE get_wait_handle () { return input_available_event; }
 
  public:
   pid_t tc_getpgid () { return _tc ? _tc->pgid : 0; }

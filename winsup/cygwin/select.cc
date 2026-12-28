@@ -1542,12 +1542,18 @@ thread_pty_slave (void *arg)
 	  polling = true;
 	if (!s->read_selected)
 	  continue;
-	if (num_w4 < MAXIMUM_WAIT_OBJECTS && s->is_open ()
+	if (num_w4 < MAXIMUM_WAIT_OBJECTS
 	    && DuplicateHandle (GetCurrentProcess (),
 				ptys->input_available_event,
 				GetCurrentProcess (), &w4[num_w4],
 				0, 0, DUPLICATE_SAME_ACCESS))
-	  ++num_w4;
+	  {
+	    /* If the pty isn't open anymore, this might be something else. */
+	    if (s->is_open ())
+	      ++num_w4;
+	    else
+	      CloseHandle (w4[num_w4]);
+	  }
 	else
 	  polling = true;
       }

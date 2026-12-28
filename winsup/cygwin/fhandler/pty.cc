@@ -204,6 +204,7 @@ extern "C" int sscanf (const char *, const char *, ...);
   do { \
     if (h && h != INVALID_HANDLE_VALUE) \
       CloseHandle (h); \
+    h = NULL; \
   } while (0)
 
 /* pty master control pipe messages */
@@ -1324,8 +1325,11 @@ fhandler_pty_slave::close (int flag)
   termios_printf ("closing last open %s handle", ttyname ());
   if (inuse && !CloseHandle (inuse))
     termios_printf ("CloseHandle (inuse), %E");
-  if (!ForceCloseHandle (input_available_event))
-    termios_printf ("CloseHandle (input_available_event<%p>), %E", input_available_event);
+  /* Clear the handle first, for waited_for_closed_handle(). */
+  HANDLE event = input_available_event;
+  input_available_event = NULL;
+  if (!ForceCloseHandle (event))
+    termios_printf ("CloseHandle (input_available_event<%p>), %E", event);
   if (!ForceCloseHandle (input_transferred_to_cyg))
     termios_printf ("CloseHandle (input_transferred_to_cyg<%p>), %E", input_transferred_to_cyg);
   if (!ForceCloseHandle (get_output_handle_nat ()))
@@ -1335,8 +1339,6 @@ fhandler_pty_slave::close (int flag)
     termios_printf ("CloseHandle (get_handle_nat ()<%p>), %E",
 	get_handle_nat ());
   fhandler_pty_common::close ();
-  if (!ForceCloseHandle (output_mutex))
-    termios_printf ("CloseHandle (output_mutex<%p>), %E", output_mutex);
   if (!get_ttyp ()->invisible_console_pid && myself->ctty == CTTY_RELEASED)
     FreeConsole();
   if (get_ttyp ()->invisible_console_pid
@@ -1758,8 +1760,18 @@ fhandler_pty_slave::read (void *ptr, size_t& len)
 wait_retry:
   while (len)
     {
-      switch (read_wait (input_available_event, time_to_wait, masked,
-			 process_state))
+      DWORD res = read_wait (get_wait_handle (), time_to_wait, masked,
+			     process_state);
+      if (waited_for_closed_handle (res))
+	{
+	  if (!totalread)
+	    {
+	      set_errno (EBADF);
+	      totalread = -1;
+	    }
+	  goto out;
+	}
+      switch (res)
 	{
 	case WAIT_OBJECT_0:
 	  break;
@@ -2289,6 +2301,7 @@ fhandler_pty_slave::fch_close_handles ()
   close_maybe (input_transferred_to_cyg);
   close_maybe (output_mutex);
   close_maybe (input_mutex);
+  close_maybe (pipe_sw_mutex);
   close_maybe (inuse);
 }
 
@@ -2403,15 +2416,25 @@ fhandler_pty_common::lseek (off_t, int)
   return -1;
 }
 
+fhandler_pty_common::~fhandler_pty_common ()
+{
+  /* The other fhandlers have copies of the archetype's handles.  close() is too
+     early for closing these, because another thread might own a mutex.  It
+     couldn't release that one anymore, and everybody else who uses the pty
+     would wait until the thread exits. */
+  if (!archetype)
+    {
+      close_maybe (input_mutex);
+      close_maybe (output_mutex);
+      close_maybe (pipe_sw_mutex);
+    }
+}
+
 int
 fhandler_pty_common::close (int flag)
 {
   termios_printf ("pty%d <%p,%p> closing",
 		  get_minor (), get_handle (), get_output_handle ());
-  if (!ForceCloseHandle (input_mutex))
-    termios_printf ("CloseHandle (input_mutex<%p>), %E", input_mutex);
-  if (!ForceCloseHandle (pipe_sw_mutex))
-    termios_printf ("CloseHandle (pipe_sw_mutex<%p>), %E", pipe_sw_mutex);
   if (!ForceCloseHandle1 (get_handle (), from_pty))
     termios_printf ("CloseHandle (get_handle ()<%p>), %E", get_handle ());
   if (!ForceCloseHandle1 (get_output_handle (), to_pty))
@@ -2561,8 +2584,6 @@ fhandler_pty_master::close (int flag)
 			  &obi, sizeof obi, NULL);
   fhandler_pty_common::close ();
   release_output_mutex ();
-  if (!ForceCloseHandle (output_mutex))
-    termios_printf ("CloseHandle (output_mutex<%p>), %E", output_mutex);
   if (!NT_SUCCESS (status))
     debug_printf ("NtQueryObject: %y", status);
   else if (obi.HandleCount == 1)
