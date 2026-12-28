@@ -1100,6 +1100,9 @@ fhandler_dev_dsp::ioctl (unsigned int cmd, void *buf)
 int
 fhandler_dev_dsp::fcntl (int cmd, intptr_t arg)
 {
+  /* The close-on-exec flag belongs to the descriptor. */
+  if (cmd == F_GETFD || cmd == F_SETFD)
+    return fhandler_base::fcntl (cmd, arg);
   return base ()->_fcntl (cmd, arg);
 }
 
@@ -1149,9 +1152,11 @@ fhandler_dev_dsp::open (int flags, mode_t mode)
   if (err)
     set_errno (err);
   else
-    ret = open_null (flags);
+    /* All descriptors share these handles, so let every new process inherit
+       them, and close them in fixup_after_exec() if needed. */
+    ret = open_null (flags & ~O_CLOEXEC);
 
-  select_sem = CreateSemaphore (sec_none_cloexec (mode), 0, INT32_MAX, NULL);
+  select_sem = CreateSemaphore (&sec_none, 0, INT32_MAX, NULL);
 
   debug_printf ("ACCMODE=%y audio_in=%d audio_out=%d, err=%d, ret=%d",
 		flags & O_ACCMODE, num_in, num_out, err, ret);
@@ -1576,13 +1581,9 @@ fhandler_dev_dsp::_fixup_after_fork (HANDLE parent)
 void
 fhandler_dev_dsp::_fixup_after_exec ()
 {
-  debug_printf ("audio_in=%p audio_out=%p, close_on_exec %d",
-		audio_in_, audio_out_, close_on_exec ());
-  if (!close_on_exec ())
-    {
-      audio_in_ = NULL;
-      audio_out_ = NULL;
-    }
+  debug_printf ("audio_in=%p audio_out=%p", audio_in_, audio_out_);
+  audio_in_ = NULL;
+  audio_out_ = NULL;
 }
 
 bool

@@ -2954,6 +2954,8 @@ class fhandler_dev_dsp: public fhandler_base
   void read (void *, size_t&);
   int ioctl (unsigned int, void *);
   int fcntl (int cmd, intptr_t);
+  /* Cygwin processes will handle this specially on exec. */
+  void set_close_on_exec (bool val) { close_on_exec (val); }
   int close (int flag = -1);
   void fixup_after_fork (HANDLE);
   void fixup_after_exec ();
