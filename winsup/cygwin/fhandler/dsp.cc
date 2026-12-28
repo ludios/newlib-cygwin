@@ -20,6 +20,7 @@ details. */
 #include "cygheap.h"
 #include "sigproc.h"
 #include "cygwait.h"
+#include "sync.h"
 
 /*------------------------------------------------------------------------
   Simple encapsulation of the win32 audio device.
@@ -44,9 +45,18 @@ details. */
      to the device fails with EBUSY.
      The structures are shared between duped handles, but not with
      children. They only inherit the settings from the parent.
+
+  3. A thread holds audio_lock while it uses the audio structures, because
+     another thread might free them.  The callbacks don't need it: Closing the
+     wave device waits for them.
  */
 
 enum { DEFAULT_BLOCKS = 12, MAX_BLOCKS = 256 };
+
+static NO_COPY muto audio_lock;
+#define AUDIO_LOCK() (audio_lock.init ("audio_lock")->acquire ())
+/* Does nothing if this thread doesn't own the lock. */
+#define AUDIO_UNLOCK() (audio_lock.release ())
 
 class fhandler_dev_dsp::Audio
 { // This class contains functionality common to Audio_in and Audio_out
@@ -89,6 +99,7 @@ class fhandler_dev_dsp::Audio::queue
   bool recv (WAVEHDR **); // retrieve an item, returns true if successful
   void reset ();
   int query (); // return number of items queued
+  bool isfull () { return query () == depth_; }
   inline void lock () { EnterCriticalSection (&lock_); }
   inline void unlock () { LeaveCriticalSection (&lock_); }
   inline void dellock () { debug_printf ("Deleting Critical Section"); DeleteCriticalSection (&lock_); }
@@ -123,7 +134,7 @@ class fhandler_dev_dsp::Audio_out: public Audio
 
  private:
   void init (unsigned blockSize);
-  void waitforallsent ();
+  bool allsent () { return Qisr2app_->isfull (); }
   bool waitforspace ();
   bool sendcurrent ();
 
@@ -425,7 +436,8 @@ fhandler_dev_dsp::Audio_out::stop (bool immediately)
       if (!immediately)
 	{
 	  sendcurrent ();	// force out last block whatever size..
-	  waitforallsent ();	// block till finished..
+	  while (!allsent ())	// block till finished..
+	    fhandler_dev_dsp::unlocked_wait (NULL, 1);
 	}
 
       rc = waveOutReset (dev_);
@@ -543,34 +555,23 @@ fhandler_dev_dsp::Audio_out::callback_sampledone (WAVEHDR *pHdr)
 bool
 fhandler_dev_dsp::Audio_out::waitforspace ()
 {
+  fhandler_dev_dsp *const my_fh = fh;
   WAVEHDR *pHdr;
   MMRESULT rc = WAVERR_STILLPLAYING;
 
-  if (pHdr_ != NULL)
-    return true;
-  while (!Qisr2app_->recv (&pHdr))
+  while (pHdr_ == NULL && !Qisr2app_->recv (&pHdr))
     {
-      if (fh->is_nonblocking ())
+      if (!my_fh->wait_for_callback ())
+	return false;
+      /* Another thread or a signal handler might have deleted this object. */
+      if (my_fh->audio_out_ != this || !dev_)
 	{
-	  set_errno (EAGAIN);
+	  set_errno (my_fh->being_closed ? EBADF : EINTR);
 	  return false;
 	}
-      switch (cygwait (fh->get_select_sem (), 10))
-	{
-	case WAIT_SIGNALED:
-	  if (!_my_tls.call_signal_handler ())
-	    {
-	      set_errno (EINTR);
-	      return false;
-	    }
-	  break;
-	case WAIT_CANCELED:
-	  pthread::static_cancel_self ();
-	  /*NOTREACHED*/
-	default:
-	  break;
-	}
     }
+  if (pHdr_ != NULL)
+    return true;
   if (pHdr->dwFlags)
     {
       /* Errors are ignored here. They will probbaly cause a failure
@@ -581,17 +582,6 @@ fhandler_dev_dsp::Audio_out::waitforspace ()
   pHdr_ = pHdr;
   bufferIndex_ = 0;
   return true;
-}
-
-void
-fhandler_dev_dsp::Audio_out::waitforallsent ()
-{
-  while (Qisr2app_->query () != fh->fragstotal_)
-    {
-      debug_printf ("%d blocks in Qisr2app", Qisr2app_->query ());
-      cygwait (1);
-      sendcurrent ();
-    }
 }
 
 // send the block described by pHdr_ and bufferIndex_ to wave device
@@ -921,34 +911,23 @@ fhandler_dev_dsp::Audio_in::read (char *pSampleData, int &nBytes)
 bool
 fhandler_dev_dsp::Audio_in::waitfordata ()
 {
+  fhandler_dev_dsp *const my_fh = fh;
   WAVEHDR *pHdr;
   MMRESULT rc;
 
-  if (pHdr_ != NULL)
-    return true;
-  while (!Qisr2app_->recv (&pHdr))
+  while (pHdr_ == NULL && !Qisr2app_->recv (&pHdr))
     {
-      if (fh->is_nonblocking ())
+      if (!my_fh->wait_for_callback ())
+	return false;
+      /* Another thread or a signal handler might have deleted this object. */
+      if (my_fh->audio_in_ != this || !dev_)
 	{
-	  set_errno (EAGAIN);
+	  set_errno (my_fh->being_closed ? EBADF : EINTR);
 	  return false;
 	}
-      switch (cygwait (fh->get_select_sem (), 10))
-	{
-	case WAIT_SIGNALED:
-	  if (!_my_tls.call_signal_handler ())
-	    {
-	      set_errno (EINTR);
-	      return false;
-	    }
-	  break;
-	case WAIT_CANCELED:
-	  pthread::static_cancel_self ();
-	  /*NOTREACHED*/
-	default:
-	  break;
-	}
     }
+  if (pHdr_ != NULL)
+    return true;
   if (pHdr->dwFlags) /* Zero if queued following error in queueblock */
     {
       /* Errors are ignored here. They will probbaly cause a failure
@@ -1023,22 +1002,96 @@ fhandler_dev_dsp::fhandler_dev_dsp ():
   dev ().parse (FH_OSS_DSP);
 }
 
+/* Like cygwait(), but release audio_lock meanwhile, because cygwait() might call
+   a signal handler.  That one might use /dev/dsp, too, and might never return.
+   Afterwards, the audio structures might be gone, unless nothing else points to
+   them. */
+DWORD
+fhandler_dev_dsp::unlocked_wait (HANDLE h, DWORD ms)
+{
+  AUDIO_UNLOCK ();
+  DWORD res = cygwait (h, ms);
+  AUDIO_LOCK ();
+  return res;
+}
+
+/* Wait until a callback has been called, or for 10 ms.  Return false and set
+   errno if the caller shouldn't wait again. */
+bool
+fhandler_dev_dsp::wait_for_callback ()
+{
+  if (is_nonblocking ())
+    {
+      set_errno (EAGAIN);
+      return false;
+    }
+  bool res = true;
+  AUDIO_UNLOCK ();
+  switch (cygwait (get_select_sem (), 10))
+    {
+    case WAIT_SIGNALED:
+      if (!_my_tls.call_signal_handler ())
+	{
+	  set_errno (EINTR);
+	  res = false;
+	}
+      break;
+    case WAIT_CANCELED:
+      pthread::static_cancel_self ();
+      /*NOTREACHED*/
+    default:
+      break;
+    }
+  AUDIO_LOCK ();
+  return res;
+}
+
 ssize_t
 fhandler_dev_dsp::write (const void *ptr, size_t len)
 {
-  return base ()->_write (ptr, len, this);
+  ssize_t res = -1;
+  AUDIO_LOCK ();
+  __try
+    {
+      res = base ()->_write (ptr, len, this);
+    }
+  __except (EFAULT) {}
+  __endtry
+  AUDIO_UNLOCK ();
+  return res;
 }
 
 void
 fhandler_dev_dsp::read (void *ptr, size_t& len)
 {
-  base ()->_read (ptr, len, this);
+  size_t res = len;
+  AUDIO_LOCK ();
+  __try
+    {
+      base ()->_read (ptr, res, this);
+    }
+  __except (EFAULT)
+    {
+      res = (size_t) -1;
+    }
+  __endtry
+  AUDIO_UNLOCK ();
+  len = res;
 }
 
 int
 fhandler_dev_dsp::ioctl (unsigned int cmd, void *buf)
 {
-  return base ()->_ioctl (cmd, buf, this);
+  int res = -1;
+  AUDIO_LOCK ();
+  __try
+    {
+      res = base ()->_ioctl (cmd, buf, this);
+    }
+  __except (EFAULT) {}
+  __endtry
+  AUDIO_UNLOCK ();
+  return res;
 }
 
 int
@@ -1171,6 +1224,13 @@ fhandler_dev_dsp::_read (void *ptr, size_t& len, fhandler_dev_dsp *fh)
 {
   debug_printf ("ptr=%p len=%ld", ptr, len);
 
+  if (being_closed)
+    {
+      len = (size_t)-1;
+      set_errno (EBADF);
+      return;
+    }
+
   if (audio_in_)
     /* nothing to do */;
   else if (IS_READ ())
@@ -1207,31 +1267,36 @@ fhandler_dev_dsp::_read (void *ptr, size_t& len, fhandler_dev_dsp *fh)
   len = (size_t)res;
 }
 
+/* These clear the pointer first, because another thread might get the lock during
+   stop(). */
 void
 fhandler_dev_dsp::close_audio_in ()
 {
-  if (audio_in_)
+  Audio_in *audio = audio_in_;
+  audio_in_ = NULL;
+  if (audio)
     {
-      audio_in_->stop ();
-      delete audio_in_;
-      audio_in_ = NULL;
+      audio->stop ();
+      delete audio;
     }
 }
 
 void
 fhandler_dev_dsp::close_audio_out (bool immediately)
 {
-  if (audio_out_)
+  Audio_out *audio = audio_out_;
+  audio_out_ = NULL;
+  if (audio)
     {
-      audio_out_->stop (immediately);
-      delete audio_out_;
-      audio_out_ = NULL;
+      audio->stop (immediately);
+      delete audio;
     }
 }
 
 int
 fhandler_dev_dsp::close (int flag)
 {
+  AUDIO_LOCK ();
   debug_printf ("audio_in=%p audio_out=%p", audio_in_, audio_out_);
   being_closed = true;
   close_audio_in ();
@@ -1239,7 +1304,9 @@ fhandler_dev_dsp::close (int flag)
   ReleaseSemaphore (select_sem, get_obj_handle_count (select_sem), NULL);
   CloseHandle (select_sem);
   select_sem = NULL;
-  return fhandler_base::close ();
+  int res = fhandler_base::close ();
+  AUDIO_UNLOCK ();
+  return res;
 }
 
 int
@@ -1463,10 +1530,16 @@ fhandler_dev_dsp::_ioctl (unsigned int cmd, void *buf, fhandler_dev_dsp *fh)
 	return 0;
 
       CASE (SNDCTL_DSP_SYNC)
-	if (audio_out_)
+	if (Audio_out *audio = audio_out_)
 	  {
-	    audio_out_->sendcurrent (); // force out last block whatever size..
-	    audio_out_->waitforallsent (); // block till finished..
+	    audio->sendcurrent (); // force out last block whatever size..
+	    /* block till finished, or till another thread closes the device.. */
+	    while (audio_out_ == audio && audio->dev_ && !audio->allsent ())
+	      {
+		unlocked_wait (NULL, 1);
+		if (audio_out_ == audio && audio->dev_)
+		  audio->sendcurrent ();
+	      }
 	  }
 	return 0;
 
@@ -1538,13 +1611,19 @@ fhandler_dev_dsp::_read_ready ()
 bool
 fhandler_dev_dsp::write_ready ()
 {
-  return base ()->_write_ready ();
+  AUDIO_LOCK ();
+  bool res = base ()->_write_ready ();
+  AUDIO_UNLOCK ();
+  return res;
 }
 
 bool
 fhandler_dev_dsp::read_ready ()
 {
-  return base ()->_read_ready ();
+  AUDIO_LOCK ();
+  bool res = base ()->_read_ready ();
+  AUDIO_UNLOCK ();
+  return res;
 }
 
 bool

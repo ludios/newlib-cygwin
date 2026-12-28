@@ -2968,6 +2968,9 @@ class fhandler_dev_dsp: public fhandler_base
   void close_audio_in ();
   void close_audio_out (bool = false);
 
+  static DWORD unlocked_wait (HANDLE, DWORD);
+  bool wait_for_callback ();
+
   bool _read_ready();
   bool _write_ready();
 
