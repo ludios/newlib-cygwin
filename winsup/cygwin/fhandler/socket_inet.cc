@@ -47,27 +47,21 @@
 #define ASYNC_MASK (FD_READ|FD_WRITE|FD_OOB|FD_ACCEPT|FD_CONNECT)
 #define EVENT_MASK (FD_READ|FD_WRITE|FD_OOB|FD_ACCEPT|FD_CONNECT|FD_CLOSE)
 
-#define LOCK_EVENTS	\
-  if (wsock_mtx && \
-      WaitForSingleObject (wsock_mtx, INFINITE) != WAIT_FAILED) \
-    {
-
-#define UNLOCK_EVENTS \
-      ReleaseMutex (wsock_mtx); \
-    }
-
 /* Maximum number of concurrently opened sockets from all Cygwin processes
    per session.  Note that shared sockets (through dup/fork/exec) are
    counted as one socket. */
 #define NUM_SOCKS       2048U
 
 #define LOCK_EVENTS	\
-  if (wsock_mtx && \
-      WaitForSingleObject (wsock_mtx, INFINITE) != WAIT_FAILED) \
-    {
+  if (hold_events ()) \
+    { \
+      if (WaitForSingleObject (wsock_mtx, INFINITE) != WAIT_FAILED) \
+	{
 
 #define UNLOCK_EVENTS \
-      ReleaseMutex (wsock_mtx); \
+	  ReleaseMutex (wsock_mtx); \
+	} \
+      drop_events (); \
     }
 
 static wsa_event wsa_events[NUM_SOCKS] __attribute__((section (".cygwin_dll_common"), shared));
@@ -187,6 +181,7 @@ fhandler_socket_wsock::fhandler_socket_wsock () :
   wsock_events (NULL),
   wsock_mtx (NULL),
   wsock_evt (NULL),
+  wsock_users (0),
   status (),
   prot_info_ptr (NULL)
 {
@@ -255,7 +250,33 @@ fhandler_socket_wsock::init_events ()
     }
   if (get_socket_type () == SOCK_DGRAM)
     wsock_events->events = FD_WRITE;
+  reset_users ();
   return true;
+}
+
+/* Keep wsock_mtx and wsock_evt open until drop_events(), even if another thread
+   closes the socket.  Otherwise, their values might belong to other objects
+   while this thread waits for them.  Return false if the socket is closed. */
+bool
+fhandler_socket_wsock::hold_events ()
+{
+  LONG users;
+
+  while (get_socket () != INVALID_SOCKET && (users = wsock_users) > 0)
+    if (InterlockedCompareExchange (&wsock_users, users + 1, users) == users)
+      return true;
+  return false;
+}
+
+void
+fhandler_socket_wsock::drop_events ()
+{
+  if (InterlockedDecrement (&wsock_users) == 0)
+    {
+      NtClose (wsock_evt);
+      NtClose (wsock_mtx);
+      wsock_evt = wsock_mtx = NULL;
+    }
 }
 
 int
@@ -263,10 +284,17 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 					const bool erase)
 {
   int ret = 0;
+  int err = SOCKET_ERROR;
   long events_now = 0;
 
+  events = 0;	/* Stays 0 if another thread has closed the socket. */
   WSANETWORKEVENTS evts = { 0 };
-  if (!(WSAEnumNetworkEvents (get_socket (), wsock_evt, &evts)))
+  if (hold_events ())
+    {
+      err = WSAEnumNetworkEvents (get_socket (), wsock_evt, &evts);
+      drop_events ();
+    }
+  if (!err)
     {
       if (evts.lNetworkEvents)
 	{
@@ -391,7 +419,7 @@ fhandler_socket_wsock::wait_for_events (const long event_mask,
   DWORD wfmo_timeout = 50;
   DWORD timeout;
 
-  WSAEVENT ev[3] = { wsock_evt, NULL, NULL };
+  WSAEVENT ev[3] = { NULL, NULL, NULL };
   wait_signal_arrived here (ev[1]);
   DWORD ev_cnt = 2;
   if ((ev[2] = pthread::get_cancel_event ()) != NULL)
@@ -417,7 +445,21 @@ fhandler_socket_wsock::wait_for_events (const long event_mask,
 
       if (timeout < wfmo_timeout)
 	wfmo_timeout = timeout;
-      switch (WSAWaitForMultipleEvents (ev_cnt, ev, FALSE, wfmo_timeout, FALSE))
+      if (!hold_events ())
+	{
+	  /* Another thread has closed the socket.  We're generating the same
+	     errno values as for sockets on which shutdown has been called. */
+	  WSASetLastError ((event_mask & FD_CONNECT) ? WSAECONNRESET
+						     : WSAEINVAL);
+	  return SOCKET_ERROR;
+	}
+      ev[0] = wsock_evt;
+      DWORD wait_ret = WSAWaitForMultipleEvents (ev_cnt, ev, FALSE,
+						 wfmo_timeout, FALSE);
+      /* Don't hold them any longer.  A signal handler might not return, and
+	 neither does static_cancel_self(). */
+      drop_events ();
+      switch (wait_ret)
 	{
 	  case WSA_WAIT_TIMEOUT:
 	  case WSA_WAIT_EVENT_0:
@@ -436,32 +478,11 @@ fhandler_socket_wsock::wait_for_events (const long event_mask,
 	    break;
 
 	  default:
-	    /* wsock_evt can be NULL.  We're generating the same errno values
-	       as for sockets on which shutdown has been called. */
-	    if (WSAGetLastError () != WSA_INVALID_HANDLE)
-	      WSASetLastError (WSAEFAULT);
-	    else
-	      WSASetLastError ((event_mask & FD_CONNECT) ? WSAECONNRESET
-							 : WSAEINVAL);
+	    WSASetLastError (WSAEFAULT);
 	    return SOCKET_ERROR;
 	}
     }
   return ret;
-}
-
-void
-fhandler_socket_wsock::release_events ()
-{
-  if (WaitForSingleObject (wsock_mtx, INFINITE) != WAIT_FAILED)
-    {
-      HANDLE evt = wsock_evt;
-      HANDLE mtx = wsock_mtx;
-
-      wsock_evt = wsock_mtx = NULL;
-      ReleaseMutex (mtx);
-      NtClose (evt);
-      NtClose (mtx);
-    }
 }
 
 void
@@ -505,6 +526,7 @@ fhandler_socket_wsock::fixup_after_fork (HANDLE parent)
 {
   fork_fixup (parent, wsock_mtx, "wsock_mtx");
   fork_fixup (parent, wsock_evt, "wsock_evt");
+  reset_users ();	/* The other threads of the parent don't exist here. */
 
   if (!need_fixup_before ())
     {
@@ -533,6 +555,7 @@ fhandler_socket_wsock::fixup_after_fork (HANDLE parent)
 void
 fhandler_socket_wsock::fixup_after_exec ()
 {
+  reset_users ();	/* See fixup_after_fork(). */
   if (need_fixup_before () && !close_on_exec ())
     fixup_after_fork (NULL);	/* No parent handle required. */
 }
@@ -558,6 +581,7 @@ fhandler_socket_wsock::dup (fhandler_base *child, int flags)
       NtClose (fhs->wsock_mtx);
       return -1;
     }
+  fhs->reset_users ();
   if (!need_fixup_before ())
     {
       int ret = fhandler_base::dup (child, flags);
@@ -1059,8 +1083,16 @@ fhandler_socket_wsock::close (int flag)
       wait_flags = cw_cancel | cw_sig | cw_sig_restart;
       break;
     }
-  release_events ();
-  while ((res = ::closesocket (get_socket ())) != 0)
+  /* Other threads might still use this fhandler, so don't let them use a
+     handle which might belong to another socket soon.  The last of them closes
+     the event and the mutex, which child processes shouldn't inherit until
+     then. */
+  SOCKET sock = get_socket ();
+  set_handle ((HANDLE) INVALID_SOCKET);
+  set_no_inheritance (wsock_mtx, true);
+  set_no_inheritance (wsock_evt, true);
+  drop_events ();
+  while ((res = ::closesocket (sock)) != 0)
     {
       if (WSAGetLastError () != WSAEWOULDBLOCK)
 	{

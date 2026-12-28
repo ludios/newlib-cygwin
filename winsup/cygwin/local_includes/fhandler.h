@@ -661,10 +661,16 @@ class fhandler_socket_wsock: public fhandler_socket
   wsa_event *wsock_events;
   HANDLE wsock_mtx;
   HANDLE wsock_evt;
+  LONG volatile wsock_users;	/* Users of wsock_mtx and wsock_evt, including
+				   the open socket itself.  The last one closes
+				   them. */
+  /* Call this if no other thread uses this (copy of an) fhandler. */
+  void reset_users () { wsock_users = 1; }
   bool init_events ();
   int wait_for_events (const long event_mask, const DWORD flags);
-  void release_events ();
  public:
+  bool hold_events ();
+  void drop_events ();
   const HANDLE wsock_event () const { return wsock_evt; }
   int evaluate_events (const long event_mask, long &events, const bool erase);
   const LONG serial_number () const { return wsock_events->serial_number; }
