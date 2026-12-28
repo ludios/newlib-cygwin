@@ -999,6 +999,7 @@ fhandler_dev_dsp::fhandler_dev_dsp ():
 {
   audio_in_ = NULL;
   audio_out_ = NULL;
+  need_fork_fixup (true);
   dev ().parse (FH_OSS_DSP);
 }
 
