@@ -351,7 +351,8 @@ check_idle (void)
 	  "million cycles per second");
 }
 
-/* Close the descriptor fds[1], and make it a duplicate of fds[0]. */
+/* Close the descriptor fds[1], and make it a duplicate of fds[0], which is
+   always readable. */
 static void *
 replace (void *fds)
 {
@@ -370,7 +371,8 @@ check_replace (void)
   openpty (&master, &fds[1], NULL, NULL, NULL);
   pthread_create (&thread, NULL, replace, fds);
   double begin = now ();
-  bool noticed = readable (fds[1], 3000); /* /dev/null always is */
+  struct pollfd p = { fds[1], POLLIN };
+  bool noticed = poll (&p, 1, 3000) > 0 && p.revents == POLLIN;
   double took = now () - begin;
   pthread_join (thread, NULL);
   close (master);

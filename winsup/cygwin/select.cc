@@ -207,8 +207,10 @@ select (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
 	  else if (!ret)
 	    wait_state = select_stuff::select_set_zero;
 	}
-      /* If a descriptor refers to something else now, start again with that. */
-      if (sel.replaced ())
+      /* If nothing is ready, but a descriptor refers to something else now,
+	 start again with that. */
+      bool replaced = ret <= 0 && sel.replaced ();
+      if (replaced)
 	wait_state = select_stuff::select_set_zero;
       /* Always clean up everything here.  If we're looping then build it
 	 all up again.  */
@@ -219,7 +221,9 @@ select (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
 	{
 	  select_printf ("recalculating us");
 	  LONGLONG now = get_clock (CLOCK_REALTIME)->usecs ();
-	  if (now >= (start_time + us))
+	  if (now >= (start_time + us) && replaced)
+	    us = 0;	/* Only look at it, without waiting. */
+	  else if (now >= (start_time + us))
 	    {
 	      select_printf ("timed out after verification");
 	      /* Set descriptor bits to zero per POSIX. */
