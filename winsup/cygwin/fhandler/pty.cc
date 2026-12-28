@@ -1653,37 +1653,40 @@ out:
   return ret;
 }
 
-/* Wait like cygwait (h, ms).  Neither the handler of a signal, which can call
-   siglongjmp(), nor cancelling the thread necessarily returns to read(), so undo
-   before both what read() has changed.  In particular, unmask the nat pipe if it
-   is masked.  Otherwise, Windows programs would get no more input. */
+/* Wait like cygwait (h, ms).  The handler of a signal can leave read() with
+   longjmp(), and cancelling the thread never returns, so undo before both what
+   read() has changed:  Clear the flag in state, and unmask the nat pipe if it is
+   masked.  Otherwise, Windows programs would get no more input.  Only redo that
+   if the handler wants to restart.  After WAIT_SIGNALED, masked is false. */
 DWORD
-fhandler_pty_slave::read_wait (HANDLE h, DWORD ms, bool masked,
+fhandler_pty_slave::read_wait (HANDLE h, DWORD ms, bool &masked,
 			       push_process_state &state)
 {
-  LARGE_INTEGER timeout = { .QuadPart = -10000LL * ms };
+  LONGLONG end = get_clock (CLOCK_MONOTONIC)->n100secs () + 10000LL * ms;
 
   while (1)
     {
+      /* A negative number is relative.  Time spent in handlers counts, too. */
+      LONGLONG now = get_clock (CLOCK_MONOTONIC)->n100secs ();
+      LARGE_INTEGER timeout = { .QuadPart = MIN (now - end, 0) };
       DWORD res = cygwait (h, ms == INFINITE ? cw_infinite : &timeout,
 			   cw_cancel | cw_sig_eintr);
       if (res != WAIT_SIGNALED && res != WAIT_CANCELED)
 	return res;
 
+      bool was_masked = masked;
       state.pop ();
       if (masked)
 	mask_switch_to_nat_pipe (false, false);
+      masked = false;
       if (res == WAIT_CANCELED)
 	pthread::static_cancel_self ();
-      bool restart = _my_tls.call_signal_handler ();
-      if (masked)
-	mask_switch_to_nat_pipe (true, true);
-      state.push ();
-      if (!restart)
+      if (!_my_tls.call_signal_handler ())
 	return res;
-      /* cygwait() has set this to the remaining time, but as a positive number,
-	 which would be an absolute time. */
-      timeout.QuadPart = -timeout.QuadPart;
+      state.push ();
+      if (was_masked)
+	mask_switch_to_nat_pipe (true, true);
+      masked = was_masked;
     }
 }
 
@@ -1719,8 +1722,12 @@ fhandler_pty_slave::read (void *ptr, size_t& len)
   while (get_ttyp ()->input_stopped)
     cygwait (10);
 
+  bool masked = false;
   if (ptr) /* Indicating not tcflush(). */
-    mask_switch_to_nat_pipe (true, true);
+    {
+      mask_switch_to_nat_pipe (true, true);
+      masked = true;
+    }
 
   if (is_nonblocking () || !ptr) /* Indicating tcflush(). */
     time_to_wait = 0;
@@ -1745,7 +1752,8 @@ fhandler_pty_slave::read (void *ptr, size_t& len)
 wait_retry:
   while (len)
     {
-      switch (read_wait (input_available_event, time_to_wait, ptr, process_state))
+      switch (read_wait (input_available_event, time_to_wait, masked,
+			 process_state))
 	{
 	case WAIT_OBJECT_0:
 	  break;
@@ -1776,7 +1784,7 @@ wait_retry:
 	}
       /* Now that we know that input is available we have to grab the
 	 input mutex. */
-      switch (read_wait (input_mutex, 1000, ptr, process_state))
+      switch (read_wait (input_mutex, 1000, masked, process_state))
 	{
 	case WAIT_OBJECT_0:
 	case WAIT_ABANDONED_0:
@@ -1935,8 +1943,8 @@ wait_retry:
 out:
   termios_printf ("%d = read(%p, %lu)", totalread, ptr, len);
   len = (size_t) totalread;
-  if (ptr0)
-    { /* Not tcflush() */
+  if (masked)
+    {
       bool saw_eol = totalread > 0 && strchr ("\r\n", ptr0[totalread -1]);
       mask_switch_to_nat_pipe (false, saw_eol || len == 0);
     }
