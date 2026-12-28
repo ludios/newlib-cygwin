@@ -172,6 +172,8 @@ private:
   bool waitfordata (); // blocks until we have a good pHdr_ unless O_NONBLOCK
 
   HWAVEIN dev_;
+
+  friend fhandler_dev_dsp;
 };
 
 /* --------------------------------------------------------------------
@@ -1600,7 +1602,8 @@ bool
 fhandler_dev_dsp::_read_ready ()
 {
   audio_buf_info info;
-  if (audio_in_)
+  /* A forked child has to open the device again, which only read() does. */
+  if (audio_in_ && audio_in_->dev_)
     {
       audio_in_->buf_info (&info, audiofreq_, audiobits_, audiochannels_);
       return info.bytes > 0;
