@@ -1,6 +1,24 @@
-# Cygwin with faster terminals
+A personal fork of [newlib-cygwin](https://sourceware.org/git/?p=newlib-cygwin.git), the source code of [Cygwin](https://cygwin.com/). It makes terminals faster, and fixes some hangs in them.
 
-The branch `prime` is Cygwin's development version (`main`) plus the fixes listed below. Only `cygwin1.dll` differs, so that is the only file that you build and install.
+The changes were written by an LLM, Claude Opus 5.6. Use at your own risk.
+
+The branch `prime` is upstream's development version (`main`) plus these changes. They are all in `cygwin1.dll`, so that is the only file that you build and install. It is for 64-bit Cygwin, not for MSYS2.
+
+Speed:
+
+- Programs that wait for keys with `select()` or `poll()`, such as bash and vim, notice a key after 0.1 ms on average instead of 14 ms.
+    - While they wait, they wake up once per second instead of 64 times, so idle shells use less CPU time.
+- Programs that run others in a pty, such as tmux, screen and sshd, notice output after ~1 ms instead of up to 15 ms.
+    - This only applies to output that comes within 24 ms after they started to wait, as the echo of a key does. After that, it is up to 15 ms, as in upstream.
+- Output goes through a pty at ~55 MB/s (if the terminal keeps up) instead of 5 MB/s.
+
+Bug fixes:
+
+- A terminal that is closed or killed during a flood of output, or after Ctrl+S, no longer hangs. In upstream, not even SIGKILL ends it.
+- Windows programs no longer lose their keyboard input after another program in the same terminal has waited for input on one descriptor and for output on another. In upstream, they get none until that program ends.
+- `select()` no longer uses freed memory if another thread closes the descriptor of a pty just after the call.
+
+The [commit messages](https://github.com/ludios/newlib-cygwin/commits/prime) have the details, and the [notes](ai-notes/Testing%20a%20DLL%20and%20known%20bugs.md) list the bugs that are left. None of this has been sent upstream.
 
 ## 1. Build it, on Linux
 
@@ -28,13 +46,3 @@ Close all Cygwin programs, then double-click `undo.cmd` in `dist/`. It puts back
 
 - **Cygwin's setup** installs an official DLL again whenever it updates the package `cygwin`. Double-click `install.cmd` again after that.
 - **To get the newest changes from Cygwin:** `git fetch && git rebase origin/main`, then build and install again. If the installer says that the installed Cygwin is newer than this DLL, do this first.
-
-## What is different
-
-- Programs that wait for keys with `select()` or `poll()`, such as bash and vim, notice a key after 0.1 ms on average instead of 14. While they wait, they wake up once per second instead of 64 times.
-- After a program had waited for input on one descriptor of a terminal and for output on another, Windows programs in that terminal got no keyboard input until the first program ended. Now they do.
-- Output goes through a pty at 55 MB/s instead of 5, if the terminal keeps up.
-- Programs that run others in a pty, such as tmux, screen and sshd, notice output within 1 ms instead of up to 15, if it comes within 24 ms after they started to wait, as the echo of a key does. After that, it is up to 15 ms as before.
-- A terminal that is closed or killed during a flood of output, or after Ctrl+S, doesn't hang anymore.
-
-`git log origin/main..prime` has the details.
