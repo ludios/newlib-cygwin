@@ -50,8 +50,8 @@ static const size_t DEV_REMOTE_LEN = WCLEN (DEV_REMOTE);
 static const WCHAR DEV_REMOTE1[] = L"\\Device\\WinDfs\\Root\\";
 static const size_t DEV_REMOTE1_LEN = WCLEN (DEV_REMOTE1);
 
-/* Held while an entry of the table changes, and while a thread looks one up and
-   takes a reference to the fhandler.  lock() would be too slow for that:
+/* Held while a fhandler is added, moved or removed, and while a thread looks one
+   up and takes a reference to it.  lock() would be too slow for that:
    close() holds it until the file is closed. */
 SRWLOCK NO_COPY dtable::ref_lock = SRWLOCK_INIT;
 
@@ -868,8 +868,10 @@ void
 dtable::move_fd (int from, int to)
 {
   // close (to); /* It is assumed that this is close-on-exec */
+  AcquireSRWLockExclusive (&ref_lock);
   fds.set_fhandler (to, fds[from]);
   fds.set_fhandler (from, NULL);
+  ReleaseSRWLockExclusive (&ref_lock);
 }
 
 void
