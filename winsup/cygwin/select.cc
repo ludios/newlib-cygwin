@@ -1947,7 +1947,8 @@ thread_socket (void *arg)
     {
       for (select_record *s = si->start; (s = s->next); )
 	if (s->startup == start_thread_socket)
-	  if (peek_socket (s, false))
+	  /* If it was closed, let select() find out what to do. */
+	  if (!s->is_open () || peek_socket (s, false))
 	    event = true;
       if (!event)
 	for (int i = 0; i < si->num_w4; i += MAXIMUM_WAIT_OBJECTS)
