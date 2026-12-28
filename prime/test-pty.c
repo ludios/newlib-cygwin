@@ -1,6 +1,6 @@
 /* test-pty.c: check what the commits on the branch prime fix (see README.md).
 
-   Run this in any Cygwin.  It takes about 13 seconds, prints a line for each
+   Run this in any Cygwin.  It takes about 14 seconds, prints a line for each
    check, and exits with status 0 if all of them passed.  With an official DLL,
    all of them fail. */
 
@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/select.h>
+#include <sys/socket.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <termios.h>
@@ -464,13 +465,13 @@ close_later (void *fd)
   return NULL;
 }
 
+/* Wait for closing[0], which another thread closes, and for an idle pipe. */
 static void
-check_close_one (void)
+check_close_one (int closing[2], const char *what)
 {
-  int closing[2], idle[2];
+  int idle[2];
   pthread_t thread;
 
-  pipe (closing);
   pipe (idle);
   struct pollfd p[2] = { { closing[0], POLLIN }, { idle[0], POLLIN } };
   pthread_create (&thread, NULL, close_later, &closing[0]);
@@ -481,14 +482,71 @@ check_close_one (void)
   close (closing[1]);
   close (idle[0]);
   close (idle[1]);
-  report (noticed, "poll() tells which descriptor another thread closed", took,
-	  "ms");
+  report (noticed && took < 2000, what, took, "ms");
+}
+
+/* What check_recv() and close_and_open() share */
+static struct
+{
+  int sockets[2];
+  volatile bool ended;
+} receiver;
+
+/* Close the socket that recv() waits for, and open other things, which get the
+   values of its handles.  Keep them until recv() has ended, or for 600 ms. */
+static void *
+close_and_open (void *unused)
+{
+  int pipes[10][2];
+
+  usleep (75000);	/* recv() looks around every 50 ms, so close it in between. */
+  close (receiver.sockets[0]);
+  for (int i = 0; i < 10; i++)
+    {
+      pipe (pipes[i]);
+    }
+  for (int i = 0; i < 60 && !receiver.ended; i++)
+    {
+      usleep (10000);
+    }
+  for (int i = 0; i < 10; i++)
+    {
+      close (pipes[i][0]);
+      close (pipes[i][1]);
+    }
+  return NULL;
+}
+
+static void
+check_recv (void)
+{
+  double longest = 0;
+
+  /* Without the fix, it ends in time once in a while. */
+  for (int i = 0; i < 3; i++)
+    {
+      pthread_t thread;
+      char c;
+      socketpair (AF_UNIX, SOCK_STREAM, 0, receiver.sockets);
+      receiver.ended = false;
+      pthread_create (&thread, NULL, close_and_open, NULL);
+      double begin = now ();
+      recv (receiver.sockets[0], &c, 1, 0);
+      double took = now () - begin;
+      receiver.ended = true;
+      longest = took > longest ? took : longest;
+      pthread_join (thread, NULL);
+      close (receiver.sockets[1]);
+    }
+  report (longest < 500, "recv() ends if another thread closes the socket",
+	  longest, "ms");
 }
 
 int
 main (void)
 {
   struct utsname u;
+  int fds[2];
   uname (&u);
   printf ("Testing Cygwin %s\n", u.release);
   check_key ();
@@ -504,6 +562,10 @@ main (void)
   check_close ();
   check_replace ();
   check_not_open ();
-  check_close_one ();
+  pipe (fds);
+  check_close_one (fds, "poll() tells which pipe another thread closed");
+  socketpair (AF_UNIX, SOCK_STREAM, 0, fds);
+  check_close_one (fds, "poll() tells which socket another thread closed");
+  check_recv ();
   return all_passed ? 0 : 1;
 }
