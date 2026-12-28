@@ -50,6 +50,11 @@ static const size_t DEV_REMOTE_LEN = WCLEN (DEV_REMOTE);
 static const WCHAR DEV_REMOTE1[] = L"\\Device\\WinDfs\\Root\\";
 static const size_t DEV_REMOTE1_LEN = WCLEN (DEV_REMOTE1);
 
+/* Held while an entry of the table changes, and while a thread looks one up and
+   takes a reference to the fhandler.  lock() would be too slow for that:
+   close() holds it until the file is closed. */
+SRWLOCK NO_COPY dtable::ref_lock = SRWLOCK_INIT;
+
 /* Set aside space for the table of fds */
 void
 dtable_init ()
@@ -93,6 +98,7 @@ dtable::extend (size_t howmuch, size_t min)
       set_errno (ENOMEM);
       return 0;
     }
+  AcquireSRWLockExclusive (&ref_lock);
   if (fds)
     {
       memcpy (newfds, fds, size * sizeof (fds[0]));
@@ -101,6 +107,7 @@ dtable::extend (size_t howmuch, size_t min)
 
   size = new_size;
   fds = newfds;
+  ReleaseSRWLockExclusive (&ref_lock);
   debug_printf ("size %ld, fds %p", size, fds);
   return 1;
 }
@@ -249,7 +256,22 @@ void
 dtable::set_fhandler (int fd, fhandler_base *fh)
 {
   fh->inc_refcnt ();
+  AcquireSRWLockExclusive (&ref_lock);
   fds.set_fhandler (fd, fh);
+  ReleaseSRWLockExclusive (&ref_lock);
+}
+
+/* Return the fhandler of a descriptor with a new reference, or NULL if the
+   descriptor isn't open. */
+fhandler_base *
+dtable::get_ref (int fd)
+{
+  AcquireSRWLockShared (&ref_lock);
+  fhandler_base *fh = fd >= 0 && fd < (int) size ? fds[fd] : NULL;
+  if (fh)
+    fh->inc_refcnt ();
+  ReleaseSRWLockShared (&ref_lock);
+  return fh;
 }
 
 void
@@ -259,7 +281,9 @@ dtable::release (int fd)
   assert (fh);
   if (fh->need_fixup_before ())
     dec_need_fixup_before ();
+  AcquireSRWLockExclusive (&ref_lock);
   fds.set_fhandler (fd, NULL);
+  ReleaseSRWLockExclusive (&ref_lock);
   fh->dec_refcnt ();
   if (fd <= 2)
     set_std_handle (fd);

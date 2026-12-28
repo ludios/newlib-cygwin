@@ -47,6 +47,7 @@ class dtable
   static const int initial_archetype_size = 8;
   size_t first_fd_for_open;
   int cnt_need_fixup_before;
+  static SRWLOCK ref_lock;
 public:
   size_t size;
 
@@ -83,6 +84,7 @@ public:
   int dup3 (int oldfd, int newfd, int flags);
   void fixup_after_exec ();
   void set_fhandler (int fd, fhandler_base *fh);
+  fhandler_base *get_ref (int fd);
   inline fhandler_base *operator [](int fd) const { return fds[fd]; }
   operator fhandler_base **() {return fds;}
   void stdio_init ();

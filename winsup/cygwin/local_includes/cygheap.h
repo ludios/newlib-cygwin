@@ -607,6 +607,9 @@ class cygheap_fdnew : public cygheap_fdmanip
   void operator = (fhandler_base *fh) {cygheap->fdtab.set_fhandler (fd, fh);}
 };
 
+/* Keeps the fhandler alive, and always uses that one instead of looking at the
+   table again, because another thread might close the descriptor in the
+   meantime, or make it refer to something else. */
 class cygheap_fdget : public cygheap_fdmanip
 {
   fhandler_base *fh;
@@ -615,12 +618,11 @@ public:
   {
     if (lockit)
       cygheap->fdtab.lock ();
-    if (fd >= 0 && fd < (int) cygheap->fdtab.size && cygheap->fdtab[fd] != NULL)
+    fh = cygheap->fdtab.get_ref (fd);
+    if (fh)
       {
 	this->fd = fd;
 	locked = lockit;
-	fh = cygheap->fdtab[fd];
-	fh->inc_refcnt ();
       }
     else
       {
@@ -630,7 +632,6 @@ public:
 	if (lockit)
 	  cygheap->fdtab.unlock ();
 	locked = false;
-	fh = NULL;
       }
   }
   ~cygheap_fdget ()
@@ -642,6 +643,10 @@ public:
       }
   }
   void release () { cygheap->fdtab.release (fd); }
+  operator fhandler_base* () {return fh;}
+  operator fhandler_socket* () const {return reinterpret_cast<fhandler_socket *> (fh);}
+  operator fhandler_pipe* () const {return reinterpret_cast<fhandler_pipe *> (fh);}
+  fhandler_base *operator -> () const {return fh;}
 };
 
 class cygheap_fdenum : public cygheap_fdmanip
