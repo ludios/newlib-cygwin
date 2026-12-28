@@ -5,9 +5,11 @@
    all of them fail. */
 
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <pthread.h>
 #include <pty.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -227,8 +229,21 @@ check_speed (void)
 	  speed, "MB/s");
 }
 
+/* Run a Windows program which reads a line, and wait until it ends. */
+static void
+run_native (void)
+{
+  if (fork () == 0)
+    {
+      execl (getenv ("COMSPEC"), "cmd.exe", "/v:on", "/c",
+	     "set /p x=ready: & echo got !x!", NULL);
+      _exit (1);
+    }
+  wait (NULL);
+}
+
 /* Wait for input on one descriptor of the terminal and for output on another,
-   then start a Windows program which reads a line, and wait until it ends. */
+   then start a Windows program. */
 static void
 select_and_run_native (void)
 {
@@ -240,24 +255,62 @@ select_and_run_native (void)
   FD_SET (0, &in);
   FD_SET (1, &out);
   select (2, &in, &out, NULL, &timeout);
-  if (fork () == 0)
-    {
-      execl (getenv ("COMSPEC"), "cmd.exe", "/v:on", "/c",
-	     "set /p x=ready: & echo got !x!", NULL);
-      _exit (1);
-    }
-  wait (NULL);
+  run_native ();
 }
 
+static void *
+read_key (void *unused)
+{
+  char c;
+  read (0, &c, 1);
+  return NULL;
+}
+
+/* Cancel a thread which waits for a key, then start a Windows program. */
 static void
-check_native (void)
+cancel_and_run_native (void)
+{
+  pthread_t thread;
+  pthread_create (&thread, NULL, read_key, NULL);
+  usleep (200000);
+  pthread_cancel (thread);
+  pthread_join (thread, NULL);
+  run_native ();
+}
+
+static sigjmp_buf prompt;
+
+static void
+jump_to_prompt (int signal)
+{
+  siglongjmp (prompt, 1);
+}
+
+/* Do what dash does after Ctrl+C:  Let the handler of a signal jump out of
+   read().  Then start a Windows program. */
+static void
+jump_and_run_native (void)
+{
+  signal (SIGALRM, jump_to_prompt);
+  if (sigsetjmp (prompt, 1) == 0)
+    {
+      ualarm (200000, 0);
+      read_key (NULL);
+    }
+  run_native ();
+}
+
+/* Check that the Windows program which program() runs gets keyboard input.
+   what: what should be true */
+static void
+check_native (void (*program) (void), const char *what)
 {
   char output[10000] = "";
   size_t length = 0;
   int master;
   bool typed = false;
   double begin = now ();
-  pid_t pid = start (select_and_run_native, &master);
+  pid_t pid = start (program, &master);
 
   while (!strstr (output, "got hello") && length < sizeof output - 1
 	 && readable (master, typed ? 3000 : 10000)) /* it starts slowly */
@@ -279,8 +332,7 @@ check_native (void)
   double took = now () - begin;
   bool passed = strstr (output, "got hello");
   finish (pid, master);
-  report (passed, "a Windows program gets keyboard input after select()",
-	  took, "ms");
+  report (passed, what, took, "ms");
 }
 
 /* Be a terminal which stops reading during a flood of output, then exits.
@@ -382,6 +434,57 @@ check_replace (void)
 	  "ms");
 }
 
+/* Wait for a descriptor that can't be open, and for one that never is ready. */
+static void
+check_not_open (void)
+{
+  int idle[2], status;
+  double begin = now ();
+
+  pipe (idle);
+  pid_t pid = fork ();
+  if (pid == 0)
+    {
+      struct pollfd p[2] = { { INT_MAX, POLLIN }, { idle[0], POLLIN } };
+      alarm (3);
+      _exit (poll (p, 2, -1) == 1 && p[0].revents == POLLNVAL ? 0 : 1);
+    }
+  waitpid (pid, &status, 0);
+  double took = now () - begin;
+  close (idle[0]);
+  close (idle[1]);
+  report (status == 0, "poll() returns if a descriptor isn't open", took, "ms");
+}
+
+static void *
+close_later (void *fd)
+{
+  usleep (50000);
+  close (*(int *) fd);
+  return NULL;
+}
+
+static void
+check_close_one (void)
+{
+  int closing[2], idle[2];
+  pthread_t thread;
+
+  pipe (closing);
+  pipe (idle);
+  struct pollfd p[2] = { { closing[0], POLLIN }, { idle[0], POLLIN } };
+  pthread_create (&thread, NULL, close_later, &closing[0]);
+  double begin = now ();
+  bool noticed = poll (p, 2, 3000) == 1 && p[0].revents == POLLNVAL;
+  double took = now () - begin;
+  pthread_join (thread, NULL);
+  close (closing[1]);
+  close (idle[0]);
+  close (idle[1]);
+  report (noticed, "poll() tells which descriptor another thread closed", took,
+	  "ms");
+}
+
 int
 main (void)
 {
@@ -392,8 +495,15 @@ main (void)
   check_idle ();
   check_reply ();
   check_speed ();
-  check_native ();
+  check_native (select_and_run_native,
+		"a Windows program gets keyboard input after select()");
+  check_native (cancel_and_run_native,
+		"a Windows program gets keyboard input after a cancelled read()");
+  check_native (jump_and_run_native,
+		"a Windows program gets keyboard input after siglongjmp()");
   check_close ();
   check_replace ();
+  check_not_open ();
+  check_close_one ();
   return all_passed ? 0 : 1;
 }
