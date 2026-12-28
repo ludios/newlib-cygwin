@@ -1634,10 +1634,11 @@ fhandler_socket_inet::sendmsg (const struct msghdr *in_msg, int flags)
 	      /* 16 bit unsigned, as on Linux */
 	      DWORD gso_size = *(uint16_t *) CMSG_DATA(cmsg);
 	      int size = sizeof old_gso_size;
+	      locked_socket sock = get_socket ();
 	      /* Save the old gso_size and set the requested one. */
-	      if (::getsockopt (get_socket (), IPPROTO_UDP, UDP_SEGMENT,
+	      if (::getsockopt (sock, IPPROTO_UDP, UDP_SEGMENT,
 				(char *) &old_gso_size, &size) == SOCKET_ERROR
-		  || ::setsockopt (get_socket (), IPPROTO_UDP, UDP_SEGMENT,
+		  || ::setsockopt (sock, IPPROTO_UDP, UDP_SEGMENT,
 				(char *) &gso_size, sizeof gso_size)
 		     == SOCKET_ERROR)
 		{

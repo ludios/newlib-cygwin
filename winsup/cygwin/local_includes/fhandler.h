@@ -726,7 +726,8 @@ class fhandler_socket_wsock: public fhandler_socket
      until the Winsock call returns that gets it as an argument.  Until then,
      close() waits in other threads.  Otherwise, the handle might belong to
      another socket by the time Winsock looks at it.  This doesn't take long,
-     because our sockets are nonblocking.  So don't wait in such an expression. */
+     because our sockets are nonblocking.  So don't wait in such an expression,
+     and don't call get_socket() twice in it, which hangs if close() waits. */
   class locked_socket
   {
     fhandler_socket_wsock *fh;
