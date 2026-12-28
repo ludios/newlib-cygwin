@@ -595,6 +595,8 @@ close_while_used (int (*reopen) (void))
   pthread_t threads[THREADS];
   double end = now () + MS;
   int fd = reopen ();
+  if (fd < 0)
+    _exit (1);
 
   for (int i = 0; i < THREADS; i++)
     {
