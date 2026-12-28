@@ -933,6 +933,8 @@ fhandler_fifo::open (int flags, mode_t)
 	  shared_fc_handler_updated (true);
 	  set_owner (me);
 	}
+      /* Create the name now, because the thread and we both need it. */
+      get_pipe_name ();
       new cygthread (fifo_reader_thread, this, "fifo_reader", thr_sync_evt);
       SetEvent (read_ready);
       nreaders_unlock ();
