@@ -1044,16 +1044,21 @@ fhandler_console::set_input_mode (tty::cons_mode m, const termios *t,
   SetConsoleMode (p->input_handle, flags);
   if (!(flags & ENABLE_PROCESSED_INPUT))
     con.is_processed_input = false;
-  if (!(oflags & ENABLE_VIRTUAL_TERMINAL_INPUT)
-      && (flags & ENABLE_VIRTUAL_TERMINAL_INPUT)
-      && con.cursor_key_app_mode)
-    { /* Restore DECCKM */
-      set_output_mode (tty::cygwin, t, p);
-      WriteConsoleW (p->output_handle, L"\033[?1h", 5, NULL, 0);
-    }
   detach_console (resume_pid, con.owner);
   release_attach_mutex ();
   ReleaseMutex (p->input_mutex);
+  if (!(oflags & ENABLE_VIRTUAL_TERMINAL_INPUT)
+      && (flags & ENABLE_VIRTUAL_TERMINAL_INPUT)
+      && con.cursor_key_app_mode)
+    { /* Restore DECCKM.  Other functions wait for attach_mutex while they own
+	 output_mutex, so set_output_mode() must not be called with the former. */
+      set_output_mode (tty::cygwin, t, p);
+      acquire_attach_mutex (mutex_timeout);
+      resume_pid = attach_console (con.owner);
+      WriteConsoleW (p->output_handle, L"\033[?1h", 5, NULL, 0);
+      detach_console (resume_pid, con.owner);
+      release_attach_mutex ();
+    }
 }
 
 void
