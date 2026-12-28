@@ -1053,22 +1053,17 @@ fhandler_socket_wsock::shutdown (int how)
   else
     {
       res = 0;
-      switch (how)
+      if (how == SHUT_WR || how == SHUT_RDWR)
+	saw_shutdown_write (true);
+      if (how == SHUT_RD || how == SHUT_RDWR)
 	{
-	case SHUT_RD:
 	  saw_shutdown_read (true);
-	  wsock_events->events |= FD_CLOSE;
-	  SetEvent (wsock_evt);
-	  break;
-	case SHUT_WR:
-	  saw_shutdown_write (true);
-	  break;
-	case SHUT_RDWR:
-	  saw_shutdown_read (true);
-	  saw_shutdown_write (true);
-	  wsock_events->events |= FD_CLOSE;
-	  SetEvent (wsock_evt);
-	  break;
+	  if (hold_events ())
+	    {
+	      wsock_events->events |= FD_CLOSE;
+	      SetEvent (wsock_evt);
+	      drop_events ();
+	    }
 	}
     }
   return res;
