@@ -351,7 +351,7 @@ check_idle (void)
 	  "million cycles per second");
 }
 
-/* Make the descriptor fds[1] refer to the same file as fds[0]. */
+/* Close the descriptor fds[1], and make it a duplicate of fds[0]. */
 static void *
 replace (void *fds)
 {
@@ -370,14 +370,13 @@ check_replace (void)
   openpty (&master, &fds[1], NULL, NULL, NULL);
   pthread_create (&thread, NULL, replace, fds);
   double begin = now ();
-  struct pollfd p = { fds[1], POLLIN };
-  bool failed = poll (&p, 1, 3000) < 0;
+  bool noticed = readable (fds[1], 3000); /* /dev/null always is */
   double took = now () - begin;
   pthread_join (thread, NULL);
   close (master);
   close (fds[0]);
   close (fds[1]);
-  report (failed, "poll() fails if another thread replaces the slave", took,
+  report (noticed, "poll() notices if another thread replaces a slave", took,
 	  "ms");
 }
 

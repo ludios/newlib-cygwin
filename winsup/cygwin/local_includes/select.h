@@ -124,6 +124,7 @@ public:
   bool test_and_set (int, fd_set *, fd_set *, fd_set *);
   int poll (fd_set *, fd_set *, fd_set *);
   wait_states wait (fd_set *, fd_set *, fd_set *, LONGLONG);
+  bool replaced ();
   void cleanup ();
   void destroy ();
 

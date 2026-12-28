@@ -207,6 +207,9 @@ select (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
 	  else if (!ret)
 	    wait_state = select_stuff::select_set_zero;
 	}
+      /* If a descriptor refers to something else now, start again with that. */
+      if (sel.replaced ())
+	wait_state = select_stuff::select_set_zero;
       /* Always clean up everything here.  If we're looping then build it
 	 all up again.  */
       sel.cleanup ();
@@ -279,10 +282,23 @@ select_stuff::~select_stuff ()
   destroy ();
 }
 
+/* Return whether another thread has closed one of the descriptors, but its
+   number is in use again. */
+bool
+select_stuff::replaced ()
+{
+  bool res = false;
+  cygheap->fdtab.lock ();
+  for (select_record *s = start.next; s && !res; s = s->next)
+    res = cygheap->fdtab[s->fd] && !s->is_open ();
+  cygheap->fdtab.unlock ();
+  return res;
+}
+
 /* Keep a reference to the fhandler of the descriptor, because another thread
    might close it during select().  If it isn't open, set errno and leave fh
    NULL. */
-select_record::select_record (int i): select_record ()
+select_record::select_record (int i) : select_record ()
 {
   fd = i;
   cygheap->fdtab.lock ();
@@ -299,7 +315,7 @@ select_record::~select_record ()
     delete fh;
 }
 
-/* Return whether the descriptor is still what select() was called with.  If
+/* Return whether the descriptor still refers to the fhandler of this record.  If
    another thread closed it, and something else has the same number now, that has
    another fhandler:  This record keeps the old one, so its address isn't used
    again. */
