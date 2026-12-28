@@ -65,11 +65,11 @@ fhandler_timerfd::settime (int flags, const struct itimerspec *new_value,
 			   struct itimerspec *old_value)
 {
   int ret = -1;
+  timerfd_user tfd (timerid);
 
   __try
     {
-      timerfd_tracker *tfd = (timerfd_tracker *) timerid;
-      ret = tfd->settime (flags, new_value, old_value);
+      ret = tfd ? tfd->settime (flags, new_value, old_value) : -EBADF;
       if (ret < 0)
 	{
 	  set_errno (-ret);
@@ -85,11 +85,11 @@ int
 fhandler_timerfd::gettime (struct itimerspec *ovalue)
 {
   int ret = -1;
+  timerfd_user tfd (timerid);
 
   __try
     {
-      timerfd_tracker *tfd = (timerfd_tracker *) timerid;
-      ret = tfd->gettime (ovalue);
+      ret = tfd ? tfd->gettime (ovalue) : -EBADF;
       if (ret < 0)
 	{
 	  set_errno (-ret);
@@ -124,10 +124,11 @@ fhandler_timerfd::read (void *ptr, size_t& len)
       return;
     }
 
+  timerfd_user tfd (timerid);
+
   __try
     {
-      timerfd_tracker *tfd = (timerfd_tracker *) timerid;
-      LONG64 ret = tfd->wait (is_nonblocking ());
+      LONG64 ret = tfd ? tfd->wait (is_nonblocking ()) : -EBADF;
       if (ret < 0)
 	{
 	  set_errno (-ret);
@@ -153,14 +154,9 @@ fhandler_timerfd::write (const void *, size_t)
 HANDLE
 fhandler_timerfd::get_timerfd_handle ()
 {
-  __try
-    {
-      timerfd_tracker *tfd = (timerfd_tracker *) timerid;
-      return tfd->get_timerfd_handle ();
-    }
-  __except (EFAULT) {}
-  __endtry
-  return NULL;
+  timerfd_user tfd (timerid);
+
+  return tfd ? tfd->get_timerfd_handle () : NULL;
 }
 
 int
@@ -188,16 +184,15 @@ fhandler_timerfd::ioctl (unsigned int cmd, void *p)
 {
   int ret = -1;
   uint64_t exp_cnt;
+  timerfd_user tfd (timerid);
 
   switch (cmd)
     {
     case TFD_IOC_SET_TICKS:
       __try
 	{
-	  timerfd_tracker *tfd = (timerfd_tracker *) timerid;
-
 	  exp_cnt = *(uint64_t *) p;
-	  ret = tfd->ioctl_set_ticks (exp_cnt);
+	  ret = tfd ? tfd->ioctl_set_ticks (exp_cnt) : -EBADF;
 	  if (ret < 0)
 	    set_errno (-ret);
 	}
@@ -232,7 +227,7 @@ fhandler_timerfd::fixup_after_exec ()
       timerfd_tracker *tfd = (timerfd_tracker *) timerid;
       tfd->init_fixup_after_fork_exec ();
       if (close_on_exec ())
-	timerfd_tracker::dtor (tfd);
+	timerfd_tracker::close (timerid);
       else
 	tfd->fixup_after_exec ();
     }
@@ -243,17 +238,8 @@ fhandler_timerfd::fixup_after_exec ()
 int
 fhandler_timerfd::close (int flag)
 {
-  int ret = -1;
-
-  __try
-    {
-      timerfd_tracker *tfd = (timerfd_tracker *) timerid;
-      timerfd_tracker::dtor (tfd);
-      ret = 0;
-    }
-  __except (EFAULT) {}
-  __endtry
-  return ret;
+  timerfd_tracker::close (timerid);
+  return 0;
 }
 
 extern "C" int

@@ -18,6 +18,8 @@ details. */
 
 #define TFD_CANCEL_FLAGS (TFD_TIMER_ABSTIME | TFD_TIMER_CANCEL_ON_SET)
 
+SRWLOCK NO_COPY timerfd_tracker::count_lock = SRWLOCK_INIT;
+
 /* Unfortunately MsgWaitForMultipleObjectsEx does not receive WM_TIMECHANGED
    messages without a window defined in this process.  Create a hidden window
    for that purpose. */
@@ -356,19 +358,12 @@ err:
   return ret;
 }
 
-/* Return true if this was the last instance of a timerfd, process-wide,
-   false otherwise.  Basically this is a destructor, but one which may
-   notify the caller NOT to deleted the object. */
-bool
+/* Cancel the timer thread and close everything.  Called when neither a
+   descriptor nor a thread of this process uses this timerfd anymore. */
+void
 timerfd_tracker::dtor ()
 {
-  if (!enter_critical_section ())
-    return false;
-  if (decrement_instances () > 0)
-    {
-      leave_critical_section ();
-      return false;
-    }
+  bool locked = enter_critical_section ();
   if (cancel_evt)
     SetEvent (cancel_evt);
   if (sync_thr)
@@ -376,7 +371,8 @@ timerfd_tracker::dtor ()
       WaitForSingleObject (sync_thr, INFINITE);
       NtClose (sync_thr);
     }
-  leave_critical_section ();
+  if (locked)
+    leave_critical_section ();
   if (tfd_shared)
     NtUnmapViewOfSection (NtCurrentProcess (), tfd_shared);
   if (cancel_evt)
@@ -387,14 +383,58 @@ timerfd_tracker::dtor ()
   NtClose (_disarm_evt);
   NtClose (_arm_evt);
   NtClose (_access_mtx);
-  return true;
 }
 
+/* Called when another descriptor refers to this timerfd. */
 void
-timerfd_tracker::dtor (timerfd_tracker *tfd)
+timerfd_tracker::dup ()
 {
-  if (tfd->dtor ())
-    cfree (tfd);
+  AcquireSRWLockExclusive (&count_lock);
+  ++instance_count;
+  ReleaseSRWLockExclusive (&count_lock);
+}
+
+/* Return the tracker of a descriptor, or NULL if another thread has closed the
+   descriptor.  The caller must call unuse() when it is done. */
+timerfd_tracker *
+timerfd_tracker::use (timer_t &timerid)
+{
+  AcquireSRWLockExclusive (&count_lock);
+  timerfd_tracker *tfd = (timerfd_tracker *) timerid;
+  if (tfd)
+    ++tfd->user_count;
+  ReleaseSRWLockExclusive (&count_lock);
+  return tfd;
+}
+
+/* Detach a descriptor from its tracker. */
+void
+timerfd_tracker::close (timer_t &timerid)
+{
+  AcquireSRWLockExclusive (&count_lock);
+  timerfd_tracker *tfd = (timerfd_tracker *) timerid;
+  timerid = 0;
+  ReleaseSRWLockExclusive (&count_lock);
+  if (tfd)
+    tfd->release (tfd->instance_count);
+}
+
+/* Decrement one of the counts.  Delete the tracker if both are 0. */
+void
+timerfd_tracker::release (LONG &count)
+{
+  AcquireSRWLockExclusive (&count_lock);
+  /* user_count is 0 already if a signal handler that ran inside of wait() has
+     called fork(), and this is the child. */
+  if (count > 0)
+    --count;
+  bool last = !instance_count && !user_count;
+  ReleaseSRWLockExclusive (&count_lock);
+  if (last)
+    {
+      dtor ();
+      cfree (this);
+    }
 }
 
 int
@@ -421,6 +461,8 @@ timerfd_tracker::init_fixup_after_fork_exec ()
   tfd_shared = NULL;
   cancel_evt = NULL;
   sync_thr = NULL;
+  /* The other threads of the parent don't exist here. */
+  user_count = 0;
 }
 
 void

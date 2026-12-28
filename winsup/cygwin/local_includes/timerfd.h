@@ -68,8 +68,11 @@ class timerfd_tracker		/* cygheap! */
   /* pointer to shared timerfd, misc */
   timerfd_shared *tfd_shared;	/* pointer to shared mem, needs
 				   NtMapViewOfSection in each new process. */
-  LONG instance_count;		/* each open fd increments this.
-				   If 0 -> cancel thread.  */
+  LONG instance_count;		/* each open fd increments this. */
+  LONG user_count;		/* threads in a system call which uses this.
+				   If both are 0 -> cancel thread. */
+  static SRWLOCK count_lock;	/* guards the counts, and the pointers of the
+				   fhandlers to their trackers. */
   DWORD winpid;			/* This is used @ fork/exec time to know if
 				   this tracker already has been fixed up. */
   HWND window;			/* window handle */
@@ -79,7 +82,7 @@ class timerfd_tracker		/* cygheap! */
   void delete_timechange_window ();
   void handle_timechange_window ();
 
-  bool dtor ();
+  void dtor ();
 
   bool enter_critical_section ()
     {
@@ -140,14 +143,14 @@ class timerfd_tracker		/* cygheap! */
   void set_tc_time (DWORD new_time) { tfd_shared->_tc_time = new_time; }
 
   void set_exp_ts (LONG64 ts) const { tfd_shared->set_exp_ts (ts); }
-  LONG decrement_instances () { return InterlockedDecrement (&instance_count); }
+  void release (LONG &count);
 
  public:
   void *operator new (size_t, void *p) __attribute__ ((nothrow)) {return p;}
   timerfd_tracker ()
   : tfd_shared_hdl (NULL), _access_mtx (NULL), _arm_evt (NULL),
     _disarm_evt (NULL), cancel_evt (NULL), sync_thr (NULL), tfd_shared (NULL),
-    instance_count (1), winpid (0), window (NULL), atom (0) {}
+    instance_count (1), user_count (0), winpid (0), window (NULL), atom (0) {}
 
   void init_fixup_after_fork_exec ();
   void fixup_after_fork_exec (bool);
@@ -158,7 +161,10 @@ class timerfd_tracker		/* cygheap! */
     }
   void fixup_after_exec () { fixup_after_fork_exec (true); }
 
-  void dup () { InterlockedIncrement (&instance_count); }
+  void dup ();
+  static timerfd_tracker *use (timer_t &);
+  void unuse () { release (user_count); }
+  static void close (timer_t &);
   HANDLE get_timerfd_handle () const { return expired_evt (); }
   LONG64 wait (bool);
   int ioctl_set_ticks (uint64_t);
@@ -167,8 +173,20 @@ class timerfd_tracker		/* cygheap! */
   int gettime (struct itimerspec *);
   int settime (int, const struct itimerspec *, struct itimerspec *);
 
-  static void dtor (timerfd_tracker *);
   DWORD thread_func ();
+};
+
+/* Keeps the tracker of a descriptor alive during a system call, because another
+   thread might close the descriptor.  Declare it outside of __try, which skips
+   destructors. */
+class timerfd_user
+{
+  timerfd_tracker *tfd;
+ public:
+  timerfd_user (timer_t &timerid) : tfd (timerfd_tracker::use (timerid)) {}
+  ~timerfd_user () { if (tfd) tfd->unuse (); }
+  operator bool () const { return tfd; }
+  timerfd_tracker *operator -> () const { return tfd; }
 };
 
 #endif /* __TIMERFD_H__ */
