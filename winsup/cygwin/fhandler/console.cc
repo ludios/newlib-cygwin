@@ -844,7 +844,7 @@ fhandler_console::~fhandler_console ()
      couldn't release that one anymore, and everybody else who uses the console
      would wait until the thread exits.  If the console wasn't opened, keep
      input_mutex, because it reserves the number of the console. */
-  if (!archetype && get_handle ())
+  if (!archetype && get_output_handle ())
     {
       CloseHandle (input_mutex);
       CloseHandle (output_mutex);
@@ -1439,7 +1439,13 @@ read_more:
 
       set_cursor_maybe (); /* to make cursor appear on the screen immediately */
 wait_retry:
-      switch (cygwait (get_handle (), timeout))
+      DWORD res = cygwait (get_handle (), timeout);
+      if (waited_for_closed_handle (res))
+	{
+	  set_errno (EBADF);
+	  goto err;
+	}
+      switch (res)
 	{
 	case WAIT_OBJECT_0:
 	  break;
@@ -2416,7 +2422,10 @@ fhandler_console::close (int flag)
       con.owner = 0;
     }
 
-  CloseHandle (get_handle ());
+  /* Clear the handle first, for waited_for_closed_handle(). */
+  HANDLE input_handle = get_handle ();
+  set_handle (NULL);
+  CloseHandle (input_handle);
   CloseHandle (get_output_handle ());
 
   /* Keep the buffer, because another thread might still be in read(). */

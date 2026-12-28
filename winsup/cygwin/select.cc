@@ -1227,7 +1227,8 @@ peek_console (select_record *me, bool)
       else
 	{
 	  fh->acquire_input_mutex (mutex_timeout);
-	  if (WaitForSingleObject (h, 0) != WAIT_OBJECT_0)
+	  DWORD res = WaitForSingleObject (h, 0);
+	  if (fh->waited_for_closed_handle (res) || res != WAIT_OBJECT_0)
 	    {
 	      fh->release_input_mutex ();
 	      break;

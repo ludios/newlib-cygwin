@@ -2013,8 +2013,11 @@ class fhandler_termios: public fhandler_base
 				       bool cygwin = false,
 				       bool stub_only = false,
 				       bool nat = false);
+  /* read() and select() wait for this handle. */
+  virtual HANDLE get_wait_handle () { return get_handle (); }
 
  public:
+  bool waited_for_closed_handle (DWORD);
   virtual pid_t tc_getpgid () { return 0; };
   tty_min*& tc () {return _tc;}
   fhandler_termios () :

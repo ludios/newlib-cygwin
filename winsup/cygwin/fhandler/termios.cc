@@ -30,6 +30,21 @@ DWORD NO_COPY mutex_timeout = INFINITE;
 
 /* Common functions shared by tty/console */
 
+/* Call this after waiting for get_wait_handle(), with the result.  Return true
+   if the wait succeeded, but another thread has closed the handle.  By then,
+   Windows might have given its value to one of the terminal's mutexes, so if the
+   wait took that, release it. */
+bool
+fhandler_termios::waited_for_closed_handle (DWORD res)
+{
+  fhandler_termios *arch = (fhandler_termios *) archetype.get ();
+  if ((res != WAIT_OBJECT_0 && res != WAIT_ABANDONED_0)
+      || !arch || arch->get_wait_handle () == get_wait_handle ())
+    return false;
+  ReleaseMutex (get_wait_handle ());
+  return true;
+}
+
 void
 fhandler_termios::tcinit (bool is_pty_master)
 {
