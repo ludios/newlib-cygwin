@@ -1719,10 +1719,16 @@ fhandler_pty_slave::read (void *ptr, size_t& len)
       len = (size_t) -1;
       return;
     }
-  while (get_ttyp ()->input_stopped)
-    cygwait (10);
 
   bool masked = false;
+  while (get_ttyp ()->input_stopped)
+    if (read_wait (NULL, 10, masked, process_state) == WAIT_SIGNALED)
+      {
+	set_sig_errno (EINTR);
+	len = (size_t) -1;
+	return;
+      }
+
   if (ptr) /* Indicating not tcflush(). */
     {
       mask_switch_to_nat_pipe (true, true);
