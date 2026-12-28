@@ -1122,7 +1122,7 @@ fhandler_dev_dsp::fixup_after_exec ()
 int
 fhandler_dev_dsp::open (int flags, mode_t mode)
 {
-  int ret = -1, err = 0;
+  int ret = 0, err = 0;
   UINT num_in = 0, num_out = 0;
   // Work out initial sample format & frequency, /dev/dsp defaults
   audioformat_ = AFMT_U8;
@@ -1156,12 +1156,13 @@ fhandler_dev_dsp::open (int flags, mode_t mode)
        them, and close them in fixup_after_exec() if needed. */
     ret = open_null (flags & ~O_CLOEXEC);
 
-  select_sem = CreateSemaphore (&sec_none, 0, INT32_MAX, NULL);
-
   debug_printf ("ACCMODE=%y audio_in=%d audio_out=%d, err=%d, ret=%d",
 		flags & O_ACCMODE, num_in, num_out, err, ret);
-  if (ret >= 0)
-    being_closed = false;
+  if (ret)
+    {
+      select_sem = CreateSemaphore (&sec_none, 0, INT32_MAX, NULL);
+      being_closed = false;
+    }
   return ret;
 }
 
