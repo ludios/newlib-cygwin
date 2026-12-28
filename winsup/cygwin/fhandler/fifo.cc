@@ -140,6 +140,16 @@ fhandler_fifo::fhandler_fifo ():
   need_fork_fixup (true);
 }
 
+fhandler_fifo::~fhandler_fifo ()
+{
+  if (pipe_name_buf)
+    cfree (pipe_name_buf);
+  /* close() leaves this to us, because another thread might still be in read()
+     or select(). */
+  if (isclosed () && shmem)
+    NtUnmapViewOfSection (NtCurrentProcess (), shmem);
+}
+
 PUNICODE_STRING
 fhandler_fifo::get_pipe_name ()
 {
@@ -1152,6 +1162,13 @@ fhandler_fifo::take_ownership (DWORD timeout)
   int ret = 0;
 
   owner_lock ();
+  if (isclosed ())
+    {
+      /* Another thread closed us.  Our fifo_reader_thread is gone, so the other
+	 readers would wait forever for us to take ownership. */
+      owner_unlock ();
+      return -1;
+    }
   if (get_owner () == me)
     {
       owner_unlock ();
@@ -1547,6 +1564,7 @@ fhandler_fifo::close (int flag)
 
       cancel_reader_thread ();
       nreaders_lock ();
+      owner_lock ();
       if (dec_nreaders () == 0)
 	{
 	  close_fc_ok = true;
@@ -1560,7 +1578,8 @@ fhandler_fifo::close (int flag)
 	}
       else
 	{
-	  owner_lock ();
+	  if (get_pending_owner () == me)
+	    set_pending_owner (null_fr_id);
 	  if (get_owner () != me)
 	    close_fc_ok = true;
 	  else
@@ -1570,8 +1589,8 @@ fhandler_fifo::close (int flag)
 	      if (!get_pending_owner ())
 		owner_needed ();
 	    }
-	  owner_unlock ();
 	}
+      owner_unlock ();
       nreaders_unlock ();
       while (!close_fc_ok)
 	{
@@ -1596,8 +1615,11 @@ fhandler_fifo::close (int flag)
 	    }
 	}
       close_all_handlers ();
-      if (fc_handler)
-	free (fc_handler);
+      fifo_client_lock ();
+      free (fc_handler);
+      fc_handler = NULL;
+      shandlers = 0;
+      fifo_client_unlock ();
       if (owner_needed_evt)
 	NtClose (owner_needed_evt);
       if (owner_found_evt)
@@ -1613,8 +1635,6 @@ fhandler_fifo::close (int flag)
       if (shared_fc_hdl)
 	NtClose (shared_fc_hdl);
     }
-  if (shmem)
-    NtUnmapViewOfSection (NtCurrentProcess (), shmem);
   if (shmem_handle)
     NtClose (shmem_handle);
   if (read_ready)

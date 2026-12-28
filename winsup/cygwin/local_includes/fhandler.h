@@ -1504,11 +1504,7 @@ class fhandler_fifo: public fhandler_pipe_fifo
 
 public:
   fhandler_fifo ();
-  ~fhandler_fifo ()
-  {
-    if (pipe_name_buf)
-      cfree (pipe_name_buf);
-  }
+  ~fhandler_fifo ();
   /* Called if we appear to be at EOF after polling fc_handlers. */
   bool hit_eof ()
   { return !nwriters () && !IsEventSignalled (writer_opening); }
