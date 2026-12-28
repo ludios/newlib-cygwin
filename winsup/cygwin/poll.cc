@@ -32,6 +32,8 @@ poll (struct pollfd *fds, nfds_t nfds, int timeout)
   for (unsigned int i = 0; i < nfds; ++i)
     if (fds[i].fd > max_fd)
       max_fd = fds[i].fd;
+  /* Larger ones are never open, so don't make space for them. */
+  max_fd = MIN (max_fd, OPEN_MAX - 1);
 
   size_t fds_size = howmany (max_fd + 1, NFDBITS) * sizeof (fd_mask);
 
