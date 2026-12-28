@@ -16,6 +16,7 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 - The pty pipes transfer messages. So a zero-byte `WriteFile` does wake up a thread that reads later, and `bytes_available()` returns the size of the first message only.
 - `read()` on a slave has always waited for `input_available_event` alone, and `peek_pty_slave()` only looks at that event. So `select()` can wait for it, too, except for writing. But it still looks once per second for changes that nothing signals. With an endless wait, a program would hang if another thread closed the descriptor, or if its process group became orphaned while it waited, and `bg_check()` wouldn't clean up after a Windows program that crashed.
 - The descriptor table holds a reference to each fhandler in it. So does each `cygheap_fdget`, `cygheap_fdenum` and `select_record`. Nothing does that for the archetype: closing the last descriptor of a terminal deletes it, unless that is the controlling terminal. So code that can run after another thread's `close()` must not use `archetype`.
+- `read()` might never return to its caller: `cygwait()` calls signal handlers itself (unless it gets `cw_sig_eintr`), and those of dash and less call `siglongjmp()`. A cancelled thread doesn't return either. So undo before both what must not stay, as `select()` and `fhandler_pty_slave::read_wait()` do.
 - To find uses of freed memory in the DLL, fill the data of each block with 0xdb in `_cfree()`, and check in `_cmalloc()` that it is unchanged. The check only finds writes. Reads show up as wrong results in Cygwin's test programs, e.g. a gid of -606348325, which is 0xdbdbdbdb. Without this, most of them have no visible effect.
 - `close()` on a master also runs after SIGKILL, so whatever makes it hang makes the process unkillable.
 - `PIPE_NOWAIT` can't be set on the master's reading end: the handle lacks the right for that.
@@ -31,9 +32,7 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 - If one thread opens a terminal while another closes its last descriptor, `open()` can use the freed archetype: `build_fh_pc()` finds it, but `open_with_arch()` only counts the use later. `set_switch_to_nat_pipe()` and `fhandler_termios::spawn_worker::setup()` also keep pointers to fhandlers without a reference.
 - `pipe()` doesn't check whether it got descriptors. If the table is full (3200), it writes to `fds[-1]` and returns 0, instead of failing with EMFILE.
 - If `dup2()` on a terminal fails, because another thread is just opening the target descriptor, it closes the handles that the terminal's other descriptors use.
-- If a thread is cancelled in `read()` on a slave, it never calls `mask_switch_to_nat_pipe (false, ...)`, so Windows programs in that terminal get no input until the process closes the terminal.
-- If another thread closes a pipe, pty or fifo during `poll()`, `poll()` fails with EBADF, instead of setting POLLNVAL for that descriptor only.
-- `poll()` allocates space on the stack for the largest descriptor number that it is given, even if that isn't open, so a huge number crashes it.
+- `fcntl (fd, F_DUPFD, ...)` fails with EBADF instead of EMFILE if the table is full. `dup3()` accepts the flag `O_EXCL`, because `dtable::dup3()` uses it internally.
 - With OPOST, one transfer can be one byte longer than `OUT_BUFFER_SIZE` (the buffer has space for it).
 - `select()` on a master still polls, about every 15 ms after the first 24 ms. An event would be better, but would need changes in all writers. mintty avoids it: it opens its end of the pipe with `FILE_FLAG_OVERLAPPED`, and keeps a read of 0 bytes pending (`src/ptypipe.c` there). The DLL could do the same for tmux, screen and sshd.
 
