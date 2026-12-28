@@ -556,19 +556,10 @@ timerfd_tracker::gettime (struct itimerspec *curr_value)
 {
   int ret = 0;
 
-  __try
-    {
-      if (!enter_critical_section ())
-	{
-	  ret = -EBADF;
-	  __leave;
-	}
-    }
-  __except (NO_ERROR)
-    {
-      return -EFAULT;
-    }
-  __endtry
+  /* Keep this outside of a __try block:  exception::myfault() always jumps to
+     the first __except of a function. */
+  if (!enter_critical_section ())
+    return -EBADF;
 
   __try
     {
@@ -678,7 +669,10 @@ timerfd_tracker::settime (int flags, const struct itimerspec *new_value,
 	  __leave;
 	}
       if (old_value && (ret = gettime (old_value)) < 0)
-	__leave;
+	{
+	  leave_critical_section ();
+	  __leave;
+	}
       if (new_value->it_value.tv_sec == 0 && new_value->it_value.tv_nsec == 0)
 	ret = disarm_timer ();
       else
