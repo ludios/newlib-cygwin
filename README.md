@@ -39,7 +39,11 @@ Other bug fixes:
 - `recv()` keeps to the timeout `SO_RCVTIMEO`. In upstream, it waits about a quarter longer.
 - `dup3()` with invalid flags no longer makes other threads hang when they open or close something.
 - Opening a FIFO for reading and writing no longer hangs. In upstream, that happens once in tens of thousands of times.
-- If a program plays or records sound with `/dev/dsp`, its child processes no longer hang when they exit or start another program.
+- If two threads call `posix_openpt()` at the same time, each gets a pty of its own. In upstream, they often get the same one.
+- Timers made with `timerfd_create()` also work in child processes. In upstream, `read()` fails there, unless the flag `TFD_CLOEXEC` is set.
+- If `timerfd_settime()` gets an invalid pointer for the old value, other threads and processes that use the timer no longer hang.
+- If a program plays or records sound with `/dev/dsp`, its child processes no longer hang when they exit or start another program. Neither does the program itself if a signal handler closes the device during `write()`.
+- `open()` on `/dev/dsp` fails if there is no sound device, and invalid pointers make its functions fail with EFAULT instead of crashing the program.
 
 The [commit messages](https://github.com/ludios/newlib-cygwin/commits/prime) have the details, and the [notes](ai-notes/Testing%20a%20DLL%20and%20known%20bugs.md) list the bugs that are left. None of this has been sent upstream.
 

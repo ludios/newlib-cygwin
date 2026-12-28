@@ -11,7 +11,6 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
     - Compile each with `-Ilibltp/include -D_GNU_SOURCE -w -std=gnu17`, and link it with a library made of `libltp/lib/*.c`, and with `-lntdll`. Run them with `TMPDIR=/tmp` and `PATH=/bin`: the inherited `PATH` contains the installed Cygwin's programs, which don't get any arguments from a program with another DLL.
     - CPython's tests are good for sockets: extract `Lib/test` of the same version into `SOMEWHERE/lib/python3.12`, and run e.g. `python3.12 -m unittest -v test.test_socket`. Compare each result with those of the DLL before the change, as 41 of 735 fail with both. asyncio's tests of Unix domain sockets hang with both.
     - pty-background-native also needs `/bin/pty-native-input.exe`: `zig cc -target x86_64-windows-gnu -o pty-native-input.exe winsup/testsuite/mingw/pty-native-input.c`.
-
     - For `/dev/dsp`, the VM needs a sound card. Add `-audiodev none,id=snd -device ich9-intel-hda -device hda-duplex,audiodev=snd` to the arguments of QEMU in `winvm.py`. Link the test devdsp with `-lwinmm`.
 - To find races with `close()`, let some threads use a descriptor in a loop while another one keeps closing and reopening it, together with some pipes, for 10 seconds or more. If this hangs, look for mutexes that nobody can release: `NtQueryMutant()` with class 1 (`MutantOwnerInformation`) tells which thread owns one.
 
@@ -29,6 +28,7 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 - As a socket's event and mutex can't wait for the last reference to the fhandler either, `hold_events()` counts their users itself, and each of them calls `drop_events()` before anything that might not return, such as a signal handler. `get_socket()` keeps `close()` waiting until the end of the expression.
 - Tests that open many sockets can use up the VM's TCP ports, as each `socketpair()` needs two of them for some minutes. Then `socketpair()` fails with EADDRINUSE, also in sshd, which closes all connections until ports are free again.
 - To find uses of freed memory in the DLL, fill the data of each block with 0xdb in `_cfree()`, and check in `_cmalloc()` that it is unchanged. The check only finds writes. Reads show up as wrong results in Cygwin's test programs, e.g. a gid of -606348325, which is 0xdbdbdbdb. Without this, most of them have no visible effect.
+- If a function has several `__try` blocks, a fault in any of them jumps to the first `__except`: `exception::myfault()` only looks at the first entry of the table. So don't take a lock between them. (`clock_nanosleep()`, `quotactl()` and `fhandler_disk_file::ioctl()` have several, too, but do no harm.)
 - `close()` on a master also runs after SIGKILL, so whatever makes it hang makes the process unkillable.
 - `PIPE_NOWAIT` can't be set on the master's reading end: the handle lacks the right for that.
 
@@ -50,7 +50,7 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 - `poll()` only looks once more after another thread has closed a descriptor. So it can still fail with EBADF if that happens twice during one call, and the first number was in use again at once.
 - `poll()` ignores a descriptor whose `events` are 0, and doesn't report POLLHUP for a pipe without writers, only POLLIN. `ppoll()` rounds down to milliseconds, so it doesn't wait at all if the timeout is shorter than that.
 - If a program passes an invalid pointer to `read()` on a slave, it fails with EFAULT, but keeps `input_mutex`. Then the terminal hangs as soon as it writes to the master.
-- If one thread opens a terminal while another closes its last descriptor, the new descriptor can get closed handles: `build_fh_pc()` finds the archetype, but `open_with_arch()` only counts the use later. `set_switch_to_nat_pipe()` and `fhandler_termios::spawn_worker::setup()` also keep pointers to fhandlers without a reference.
+- `set_switch_to_nat_pipe()` and `fhandler_termios::spawn_worker::setup()` keep pointers to fhandlers without a reference.
 - Each `open()` of a pty slave replaces the global `attach_mutex` without closing the old handle, unless the process has another descriptor of that pty. If a thread owns the mutex of another pty just then, it can't release it anymore.
 - `pipe()` doesn't check whether it got descriptors. If the table is full (3200), it writes to `fds[-1]` and returns 0, instead of failing with EMFILE.
 - If `dup2()` on a terminal fails, because another thread is just opening the target descriptor, it closes the handles that the terminal's other descriptors use.
