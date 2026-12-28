@@ -424,6 +424,7 @@ fhandler_socket_wsock::wait_for_events (const long event_mask,
   long events = 0;
   DWORD wfmo_timeout = 50;
   DWORD timeout;
+  LONGLONG end;
 
   WSAEVENT ev[3] = { NULL, NULL, NULL };
   wait_signal_arrived here (ev[1]);
@@ -439,6 +440,7 @@ fhandler_socket_wsock::wait_for_events (const long event_mask,
     timeout = sndtimeo ();
   else
     timeout = INFINITE;
+  end = get_clock (CLOCK_MONOTONIC)->msecs () + timeout;
 
   while (!(ret = evaluate_events (event_mask, events, !(flags & MSG_PEEK)))
 	 && !events)
@@ -470,7 +472,10 @@ fhandler_socket_wsock::wait_for_events (const long event_mask,
 	  case WSA_WAIT_TIMEOUT:
 	  case WSA_WAIT_EVENT_0:
 	    if (timeout != INFINITE)
-	      timeout -= wfmo_timeout;
+	      {
+		LONGLONG now = get_clock (CLOCK_MONOTONIC)->msecs ();
+		timeout = MAX (end - now, 0);
+	      }
 	    break;
 
 	  case WSA_WAIT_EVENT_0 + 1:
