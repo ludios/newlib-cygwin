@@ -274,6 +274,7 @@ select_stuff::destroy ()
       delete s;
     }
   start.next = NULL;
+  always_ready = windows_used = false;
 }
 
 select_stuff::~select_stuff ()
