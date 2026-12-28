@@ -21,8 +21,8 @@
 #include "sigproc.h"
 #include "select.h"
 
-extern "C" int
-poll (struct pollfd *fds, nfds_t nfds, int timeout)
+static int
+do_poll (struct pollfd *fds, nfds_t nfds, int timeout)
 {
   int max_fd = 0;
   int invalid_fds = 0;
@@ -140,6 +140,27 @@ poll (struct pollfd *fds, nfds_t nfds, int timeout)
     }
   /* Number of fds with event includes the invalid fds. */
   return ret + invalid_fds;
+}
+
+extern "C" int
+poll (struct pollfd *fds, nfds_t nfds, int timeout)
+{
+  LONGLONG start = get_clock (CLOCK_MONOTONIC)->usecs ();
+  int ret = do_poll (fds, nfds, timeout);
+
+  /* If another thread closes a descriptor meanwhile, select() fails, but poll()
+     shouldn't.  So look again, which sets POLLNVAL for that descriptor.  Do this
+     only once, so that it can't go on forever if the error has another cause. */
+  if (ret < 0 && get_errno () == EBADF)
+    {
+      if (timeout > 0)
+	{
+	  LONGLONG now = get_clock (CLOCK_MONOTONIC)->usecs ();
+	  timeout = MAX (timeout - (now - start) / 1000, 0);
+	}
+      ret = do_poll (fds, nfds, timeout);
+    }
+  return ret;
 }
 
 extern "C" int
