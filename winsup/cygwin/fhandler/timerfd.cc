@@ -226,7 +226,7 @@ fhandler_timerfd::fixup_after_exec ()
   __try
     {
       timerfd_tracker *tfd = (timerfd_tracker *) timerid;
-      tfd->init_fixup_after_fork_exec ();
+      tfd->init_fixup_after_fork_exec (true);
       if (close_on_exec ())
 	timerfd_tracker::close (timerid);
       else

@@ -152,11 +152,11 @@ class timerfd_tracker		/* cygheap! */
     _disarm_evt (NULL), cancel_evt (NULL), sync_thr (NULL), tfd_shared (NULL),
     instance_count (1), user_count (0), winpid (0), window (NULL), atom (0) {}
 
-  void init_fixup_after_fork_exec ();
+  void init_fixup_after_fork_exec (bool);
   void fixup_after_fork_exec (bool);
   void fixup_after_fork ()
     {
-      init_fixup_after_fork_exec ();
+      init_fixup_after_fork_exec (false);
       fixup_after_fork_exec (false);
     }
   void fixup_after_exec () { fixup_after_fork_exec (true); }

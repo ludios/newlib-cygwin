@@ -424,10 +424,7 @@ void
 timerfd_tracker::release (LONG &count)
 {
   AcquireSRWLockExclusive (&count_lock);
-  /* user_count is 0 already if a signal handler that ran inside of wait() has
-     called fork(), and this is the child. */
-  if (count > 0)
-    --count;
+  --count;
   bool last = !instance_count && !user_count;
   ReleaseSRWLockExclusive (&count_lock);
   if (last)
@@ -452,7 +449,7 @@ timerfd_tracker::ioctl_set_ticks (uint64_t new_exp_cnt)
 }
 
 void
-timerfd_tracker::init_fixup_after_fork_exec ()
+timerfd_tracker::init_fixup_after_fork_exec (bool execing)
 {
   /* Run this only if this is the first call, or all previous calls
      came from close_on_exec descriptors */
@@ -461,8 +458,12 @@ timerfd_tracker::init_fixup_after_fork_exec ()
   tfd_shared = NULL;
   cancel_evt = NULL;
   sync_thr = NULL;
-  /* The other threads of the parent don't exist here. */
-  user_count = 0;
+  /* No thread uses this after exec.  A forked child has to keep the count,
+     because the thread that called fork() might be in a signal handler that
+     interrupted wait().  If other threads of the parent used this, the child
+     never frees it. */
+  if (execing)
+    user_count = 0;
 }
 
 void
