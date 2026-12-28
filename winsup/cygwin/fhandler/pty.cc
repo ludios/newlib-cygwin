@@ -1570,16 +1570,21 @@ fhandler_pty_slave::mask_switch_to_nat_pipe (bool mask, bool xfer)
 
   /* This input_mutex guard works as expected only because every
      caller of transfer_input() holds input_mutex. This is a non-
-     local precondition. */
-  WaitForSingleObject (input_mutex, mutex_timeout);
+     local precondition.  Without a transfer, unmasking doesn't need it.
+     Don't wait for it then, because another process might hold it for long,
+     and because another thread might close the handle just now. */
+  bool need_mutex = mask || xfer;
+  if (need_mutex)
+    WaitForSingleObject (input_mutex, mutex_timeout);
   char name[MAX_PATH];
   shared_name (name, TTY_SLAVE_READING, get_minor ());
   HANDLE masked = OpenEvent (READ_CONTROL, FALSE, name);
   CloseHandle (masked);
 
   AcquireSRWLockExclusive (&slave_readers_lock);
-  if (generation != readers.generation)
-    ; /* closed just now */
+  bool closed = generation != readers.generation;
+  if (closed)
+    ;
   else if (mask)
     {
       if (++readers.num == 1)
@@ -1590,7 +1595,7 @@ fhandler_pty_slave::mask_switch_to_nat_pipe (bool mask, bool xfer)
     CloseHandle (readers.event);
   ReleaseSRWLockExclusive (&slave_readers_lock);
 
-  if (!!masked != mask && xfer && get_ttyp ()->switch_to_nat_pipe)
+  if (!closed && !!masked != mask && xfer && get_ttyp ()->switch_to_nat_pipe)
     {
       if (mask && get_ttyp ()->pty_input_state_eq (tty::to_nat))
 	{
@@ -1607,7 +1612,8 @@ fhandler_pty_slave::mask_switch_to_nat_pipe (bool mask, bool xfer)
 	  release_attach_mutex ();
 	}
     }
-  ReleaseMutex (input_mutex);
+  if (need_mutex)
+    ReleaseMutex (input_mutex);
 }
 
 /* Return true when the non-cygwin app is reading the input. */
