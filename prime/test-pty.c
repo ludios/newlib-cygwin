@@ -438,7 +438,7 @@ check_replace (void)
 static void
 check_not_open (void)
 {
-  int idle[2], status;
+  int idle[2], status = -1;
   double begin = now ();
 
   pipe (idle);
