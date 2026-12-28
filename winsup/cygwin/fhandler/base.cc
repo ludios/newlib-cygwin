@@ -1310,8 +1310,10 @@ fhandler_base::close_with_arch (int flag)
   res = fh->close (flag);
   if (archetype)
     {
-      cygheap->fdtab.delete_archetype (archetype);
+      /* This might be the archetype itself, so don't use it after deleting. */
+      fhandler_base *arch = archetype;
       archetype = NULL;
+      cygheap->fdtab.delete_archetype (arch);
     }
   return res;
 }
