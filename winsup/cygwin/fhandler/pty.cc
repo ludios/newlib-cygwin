@@ -3631,6 +3631,7 @@ wait_event:
 	}
       ReleaseMutex (p->output_mutex);
     }
+  CloseHandle (ov.hEvent);
   return 0;
 }
 
