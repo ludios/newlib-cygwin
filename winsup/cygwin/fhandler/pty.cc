@@ -2572,12 +2572,13 @@ fhandler_pty_master::wait_discarding_output (HANDLE object)
 	break;
 
       /* A process has one handle of each kind while the master is open, and a
-	 second one for echo_w while it closes the master.  Count these first,
-	 so that a process that is started meanwhile can't make it look as if
-	 all of them were closing. */
+	 second one for echo_w while it closes the master.  Another process can
+	 inherit or close them meanwhile.  So that this never looks as if all of
+	 them were closing it, count the master's handles before and after. */
+      ULONG before = handle_count (get_output_handle ());
       ULONG echoes = handle_count (echo_w);
-      ULONG masters = handle_count (get_output_handle ());
-      if (!masters || echoes < 2 * masters)
+      ULONG after = handle_count (get_output_handle ());
+      if (!before || !after || echoes < 2 * MAX (before, after))
 	continue;
       get_ttyp ()->output_stopped = 0;
       /* Discard at most what fits into the pipe before waiting again, as a
