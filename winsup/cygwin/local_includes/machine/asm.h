@@ -26,7 +26,9 @@
 #define __ENTRY(__sym)			 \
 		NATIVE_ENTRY(__sym)	 \
 		movq	%rsi,8(%rsp)	;\
-		movq	%rdi,16(%rsp)	;
+		.seh_savereg %rsi,8	;\
+		movq	%rdi,16(%rsp)	;\
+		.seh_savereg %rdi,16	;
 
 /* ENTRY1 for functions with 1 arg */
 #define ENTRY1(__sym)			 \
