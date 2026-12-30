@@ -5107,7 +5107,7 @@ fhandler_pty_common::attach_console_temporarily (DWORD target_pid, tty *ttyp)
   DWORD resume_pid = 0;
   acquire_attach_mutex (mutex_timeout);
   if (target_pid == GetCurrentProcessId ())
-    return { target_pid, NULL };
+    return { 0, NULL };		/* Nothing to go back from */
   HANDLE pty_mutex = lock_console_of_pty (ttyp);
   pinfo pinfo_resume (myself->ppid);
   if (pinfo_resume)
@@ -5128,12 +5128,6 @@ void
 fhandler_pty_common::resume_from_temporarily_attach (attach_state state)
 {
   DWORD resume_pid = state.resume_pid;
-  if (resume_pid == GetCurrentProcessId () && !state.pty_mutex)
-    {
-      /* It was the target, so there is nothing to go back from. */
-      release_attach_mutex ();
-      return;
-    }
   bool console_exists = (resume_pid != (DWORD) -1);
   if (!console_exists || resume_pid)
     {
