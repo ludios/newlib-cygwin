@@ -1082,7 +1082,8 @@ peek_fifo (select_record *s, bool from_select)
       if (fh->get_readahead_valid ())
 	{
 	  select_printf ("readahead");
-	  gotone = s->read_ready = true;
+	  if (s->read_selected)
+	    gotone = s->read_ready = true;
 	  goto out;
 	}
 
