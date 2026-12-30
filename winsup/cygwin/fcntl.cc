@@ -60,7 +60,8 @@ fcntl (int fd, int cmd, ...)
 	  if (arg >= 0 && arg < OPEN_MAX)
 	    {
 	      int flags = cmd == F_DUPFD_CLOEXEC ? O_CLOEXEC : 0;
-	      res = cygheap->fdtab.dup3 (fd, cygheap_fdnew ((arg) - 1), flags);
+	      cygheap_fdnew newfd (arg - 1);
+	      res = newfd < 0 ? -1 : cygheap->fdtab.dup3 (fd, newfd, flags);
 	    }
 	  else
 	    {
