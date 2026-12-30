@@ -41,6 +41,7 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 - `FreeConsole()` closes the standard handles, if Windows made them, i.e. if the process was started without `STARTF_USESTDHANDLES`. So nobody else may close them. `AttachConsole()` also works with a process that has ended, as long as somebody has a handle of it, and fails with error 6 if the process has no console. `ERROR_INVALID_FUNCTION` (1) means: try again.
 - If a process is alone in its console, it can't come back after attaching to another one, as nobody is left to attach to.
 - Winsock tells each network event only once, to whoever asks first, and that resets the event of the socket. So `evaluate_events()` records the events in shared memory and sets the event again. Nothing makes looking for events and starting to wait atomic, so whoever waits needs a timeout, too.
+- Winsock keeps a copy of a socket's state in each process, and children get that of an earlier time: for a new socket of the parent, they don't know that it is nonblocking. If a child connects it, `getpeername()` still fails in the parent. `connect_state` is per process, too. So use `wsa_event` for what others must know.
 - `wsa_event` is in memory that processes of all users share. So don't put secrets there.
 - Unix domain sockets are TCP sockets, and both sides send a secret first. `af_local_connect()` does the client's part without waiting; until it is finished, `evaluate_events()` hides the events of the socket. A blocking `connect()` still waits for `accept()`, unlike on Linux: otherwise the program could send data to a wrong server. A socket with O_ASYNC skips the handshake, as in upstream.
 - The writing side of a pipe sees the size of a pending `ReadFile()` as used space. `FH_PIPEW` has a workaround for this. FIFOs, masters and slaves don't need it, because their readers only read what is there.
@@ -55,6 +56,8 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 - If a socket with `SO_LINGER` has other descriptors (`dup()`, `fork()`), `close()` still waits, unlike on Linux, and if it gives up, `SO_LINGER` is off for these, too. Winsock has no other way.
 - `write()` on a master in canonical mode takes unlimited data without a newline. Linux drops what is longer than 4095 bytes.
 - `select()` on a master still polls, about every 15 ms after the first 24 ms. An event would be better, but would need changes in all writers. mintty avoids it: it opens its end of the pipe with `FILE_FLAG_OVERLAPPED`, and keeps a read of 0 bytes pending (`src/ptypipe.c` there). The DLL could do the same for tmux, screen and sshd.
+- After the peer has reset a connection, the first `recv()` fails with ECONNABORTED, not ECONNRESET, because `WSAEnumNetworkEvents()` says so. (The next one fails with ECONNRESET, while Linux returns 0.)
+- After a failed `connect()`, `poll()` only reports POLLOUT, not POLLERR and POLLHUP.
 
 ## Not sent upstream
 

@@ -49,6 +49,8 @@ Bug fixes for sockets:
     - A nonblocking `connect()` returns at once.
     - A client that connects to the socket's TCP port and sends nothing no longer makes other threads of the server hang in `open()` and `close()`. And if `accept()` rejects a client, it no longer leaves handles open.
 - `connect()` can be called again after it failed or was interrupted by a signal.
+- A child can call `connect()` on a socket that its parent has made. In upstream, that fails with Unix domain sockets, and with others, even a nonblocking `connect()` waits, for up to 21 seconds.
+- `recv()` fails at once if the socket isn't connected. In upstream, it waits forever, or fails with EAGAIN, so Python's `ssl` can't wrap a socket before it is connected.
 - `accept4()` respects `SOCK_NONBLOCK` and `SOCK_CLOEXEC`, also if the listening socket has other settings.
 
 Other bug fixes:
@@ -82,7 +84,7 @@ This needs Docker, and nothing else. It takes a few minutes the first time, and 
 
 The script finds your Cygwin by itself, whether it is in `C:\cygwin64`, `C:\cygwin`, or elsewhere. If it doesn't, give it the directory: `install.cmd D:\cygwin64`. It shows which programs still use Cygwin, if any, and can end them. It keeps the DLL that it replaces, and puts it back by itself if Cygwin programs don't start with the new one.
 
-To check that the fixes work, run `test/test-pty.exe` from `dist/` in a Cygwin terminal. It takes about 26 seconds; without the fixes, all 26 of its checks fail. The two checks of how fast output is also fail on Windows versions before 10 1803, and the one of keys typed while a Windows program starts fails before 10 1809.
+To check that the fixes work, run `test/test-pty.exe` from `dist/` in a Cygwin terminal. It takes about 26 seconds; without the fixes, all 27 of its checks fail. The two checks of how fast output is also fail on Windows versions before 10 1803, and the one of keys typed while a Windows program starts fails before 10 1809.
 
 To check which DLL you have, run `uname -r`. For this one, it prints something like `3.7.0-dev-704-g83e10cb734f4.x86_64`: the last part is the commit that it was built from.
 

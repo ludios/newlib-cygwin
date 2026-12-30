@@ -971,6 +971,26 @@ accepts_with_flags (void)
   return fd >= 0 && fcntl (fd, F_GETFL) & O_NONBLOCK;
 }
 
+static bool
+connects_in_child (void)
+{
+  char c;
+  int listener = listen_unix (), client = socket (AF_UNIX, SOCK_STREAM, 0);
+
+  /* It isn't connected yet. */
+  if (recv (client, &c, 1, MSG_DONTWAIT) >= 0 || errno != EINVAL)
+    return false;
+
+  if (!fork ())
+    {
+      connect_unix (&client);
+      _exit (0);
+    }
+  int fd = accept (listener, NULL, NULL);
+  unlink (server_name.sun_path);
+  return write (fd, "x", 1) == 1 && read (client, &c, 1) == 1;
+}
+
 static int shared[2];
 static volatile bool wanted;
 
@@ -1068,6 +1088,8 @@ main (void)
   run_check (connects_without_lock, 3000,
 	     "a socket can be used while connect() waits");
   run_check (accepts_with_flags, 3000, "accept4() doesn't ignore its flags");
+  run_check (connects_in_child, 3000,
+	     "a child can connect a socket of its parent");
   run_check (misses_nothing, 5000,
 	     "poll() notices data if another thread uses the socket");
   return all_passed ? 0 : 1;
