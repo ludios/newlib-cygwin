@@ -803,19 +803,22 @@ survives_invalid_pointer (void)
   return c == 'y' && written;
 }
 
-/* Replace one of two descriptors that share a lock.  Return whether the other
-   one still has it. */
+/* Close and replace duplicates of a descriptor that has a lock, while the
+   process has another kind of lock on the file, too. */
 static bool
 keeps_lock (void)
 {
+  struct flock whole_file = { F_RDLCK, SEEK_SET };
   char name[32];
   snprintf (name, sizeof name, "/tmp/test-pty-%d", (int) getpid ());
   int fd = open (name, O_RDWR | O_CREAT, 0600);
-  int copy = dup (fd), other = open (name, O_RDWR);
+  int copy = dup (fd), copy2 = dup (fd), other = open (name, O_RDWR);
   unlink (name);
-  flock (fd, LOCK_EX);
-  dup2 (other, copy);
-  return flock (other, LOCK_EX | LOCK_NB) < 0 && errno == EWOULDBLOCK;
+  return flock (fd, LOCK_SH) == 0
+	 && fcntl (other, F_SETLK, &whole_file) == 0
+	 && close (copy) == 0
+	 && dup2 (other, copy2) == copy2
+	 && flock (other, LOCK_EX | LOCK_NB) < 0 && errno == EWOULDBLOCK;
 }
 
 static volatile int target;
@@ -850,7 +853,7 @@ replaces_at_once (void)
 	  return false;
 	}
     }
-  return keeps_lock ();
+  return true;
 }
 
 /* Connect two TCP sockets with small buffers. */
@@ -961,6 +964,8 @@ connect_unix (void *client)
 
 static int shared[2];
 
+static volatile bool taking;
+
 /* Look for events of shared[0] all the time. */
 static void *
 take_events (void *unused)
@@ -969,6 +974,7 @@ take_events (void *unused)
   for (;;)
     {
       poll (&p, 1, 0);
+      taking = true;
     }
   return NULL;
 }
@@ -989,6 +995,10 @@ connects_without_lock (void)
   bool passed = now () - begin < 500;
 
   pthread_create (&unused, NULL, take_events, NULL);
+  while (!taking)
+    {
+      usleep (1000);
+    }
   accept (listener, NULL, NULL);
   pthread_join (thread, &failed);
   unlink (server_name.sun_path);
@@ -1004,8 +1014,8 @@ accepts_with_flags (void)
   pthread_create (&thread, NULL, connect_unix, &client);
   int fd = accept4 (listener, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
   unlink (server_name.sun_path);
-  return fd >= 0 && fcntl (fd, F_GETFL) & O_NONBLOCK
-	 && fcntl (fd, F_GETFD) & FD_CLOEXEC;
+  int flags = fcntl (fd, F_GETFL);
+  return flags > 0 && flags & O_NONBLOCK && fcntl (fd, F_GETFD) == FD_CLOEXEC;
 }
 
 static bool
@@ -1024,9 +1034,13 @@ connects_in_child (void)
       _exit (connect_unix (&client) != NULL);
     }
   int status, fd = accept (listener, NULL, NULL);
+  struct ucred server;
+  socklen_t size = sizeof server;
   write (fd, "x", 1);
   unlink (server_name.sun_path);
   return read (client, &c, 1) == 1 && c == 'x'
+	 && getsockopt (client, SOL_SOCKET, SO_PEERCRED, &server, &size) == 0
+	 && server.pid == getpid ()
 	 && waitpid (pid, &status, 0) == pid && status == 0;
 }
 
@@ -1108,6 +1122,7 @@ main (void)
 	     "an invalid pointer doesn't lock the terminal");
   run_check (replaces_at_once, 5000,
 	     "dup2() doesn't close the descriptor first");
+  run_check (keeps_lock, 3000, "close() and dup2() don't drop flock() locks");
   run_check (sends_in_order, 5000, "send() loses nothing after a timeout");
   run_check (lingers_as_told, 2000, "close() ends after SO_LINGER's time");
   run_check (connects_without_lock, 3000,
