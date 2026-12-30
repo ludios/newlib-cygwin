@@ -418,8 +418,11 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 	  wsock_events->events |= FD_WRITE;
 	  wsock_events->connect_errorcode = 0;
 	}
-      /* If there is an FD_CONNECT, too, that came first. */
-      if ((events & FD_CLOSE) && !(events & FD_CONNECT))
+      /* If there is an FD_CONNECT, too, that came first.  When called from
+	 connect, somebody else might have seen that already. */
+      if ((events & FD_CLOSE) && !(events & FD_CONNECT)
+	  && !(erase && (event_mask & FD_CONNECT)
+	       && connect_state () == connected))
 	{
 	  if (evts.iErrorCode[FD_CLOSE_BIT])
 	    {
@@ -438,8 +441,7 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 		  WSASetLastError (WSAEINVAL);
 		  ret = SOCKET_ERROR;
 		}
-	      /* Somebody else might have seen that it was connected before. */
-	      if ((event_mask & FD_CONNECT) && connect_state () != connected)
+	      if (event_mask & FD_CONNECT)
 		{
 		  WSASetLastError (WSAECONNRESET);
 		  ret = SOCKET_ERROR;
