@@ -2039,6 +2039,7 @@ class fhandler_termios: public fhandler_base
 			  for inferior of GDB. */
   };
   static bool process_alive (DWORD pid);
+  static BOOL attach_to_console_of (DWORD pid);
   static DWORD get_console_process_id (DWORD pid, bool match,
 				       bool cygwin = false,
 				       bool stub_only = false,

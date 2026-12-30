@@ -4082,7 +4082,7 @@ fhandler_pty_slave::setup_pseudoconsole ()
       CloseHandle (pcon_owner);
       acquire_attach_mutex (mutex_timeout);
       FreeConsole ();
-      AttachConsole (get_ttyp ()->nat_pipe_owner_pid);
+      attach_to_console_of (get_ttyp ()->nat_pipe_owner_pid);
       init_console_handler (false);
       release_attach_mutex ();
       goto skip_create;
@@ -4217,7 +4217,7 @@ fhandler_pty_slave::setup_pseudoconsole ()
       /* Attach to pseudo console */
       acquire_attach_mutex (mutex_timeout);
       FreeConsole ();
-      AttachConsole (pi.dwProcessId);
+      attach_to_console_of (pi.dwProcessId);
       init_console_handler (false);
       release_attach_mutex ();
 
@@ -4432,7 +4432,7 @@ fhandler_pty_slave::close_pseudoconsole (tty *ttyp, DWORD force_switch_to)
 	  acquire_attach_mutex (mutex_timeout);
 	  FreeConsole ();
 	  pinfo p (myself->ppid);
-	  if (!p || !AttachConsole (p->dwProcessId))
+	  if (!p || !attach_to_console_of (p->dwProcessId))
 	    AttachConsole (ATTACH_PARENT_PROCESS);
 	  init_console_handler (false);
 	  release_attach_mutex ();
@@ -4442,7 +4442,7 @@ fhandler_pty_slave::close_pseudoconsole (tty *ttyp, DWORD force_switch_to)
 	  acquire_attach_mutex (mutex_timeout);
 	  FreeConsole ();
 	  pinfo p (myself->ppid);
-	  if (!p || !AttachConsole (p->dwProcessId))
+	  if (!p || !attach_to_console_of (p->dwProcessId))
 	    AttachConsole (ATTACH_PARENT_PROCESS);
 	  init_console_handler (false);
 	  release_attach_mutex ();
@@ -4478,7 +4478,7 @@ fhandler_pty_slave::close_pseudoconsole (tty *ttyp, DWORD force_switch_to)
       acquire_attach_mutex (mutex_timeout);
       FreeConsole ();
       pinfo p (myself->ppid);
-      if (!p || !AttachConsole (p->dwProcessId))
+      if (!p || !attach_to_console_of (p->dwProcessId))
 	AttachConsole (ATTACH_PARENT_PROCESS);
       init_console_handler (false);
       release_attach_mutex ();
@@ -5095,7 +5095,7 @@ fhandler_pty_common::attach_console_temporarily (DWORD target_pid, tty *ttyp)
   if (!console_exists || resume_pid)
     {
       FreeConsole ();
-      AttachConsole (target_pid);
+      attach_to_console_of (target_pid);
       init_console_handler (false);
     }
   return { console_exists ? resume_pid : (DWORD) -1, pty_mutex };
@@ -5115,7 +5115,7 @@ fhandler_pty_common::resume_from_temporarily_attach (attach_state state)
     {
       FreeConsole ();
       if (console_exists)
-	if (!resume_pid || !AttachConsole (resume_pid))
+	if (!resume_pid || !attach_to_console_of (resume_pid))
 	  AttachConsole (ATTACH_PARENT_PROCESS);
       init_console_handler (false);
     }

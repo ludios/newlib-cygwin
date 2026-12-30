@@ -91,11 +91,11 @@ fhandler_console::attach_console (DWORD owner, bool *err)
       resume_pid =
 	get_console_process_id (GetCurrentProcessId (), false, false, false);
       FreeConsole ();
-      BOOL r = AttachConsole (owner);
+      BOOL r = attach_to_console_of (owner);
       if (!r)
 	{
 	  if (resume_pid)
-	    AttachConsole (resume_pid);
+	    attach_to_console_of (resume_pid);
 	  if (err)
 	    *err = true;
 	  return (DWORD) -1;
@@ -112,7 +112,7 @@ fhandler_console::detach_console (DWORD resume_pid, DWORD owner)
   if (resume_pid)
     {
       FreeConsole ();
-      AttachConsole (resume_pid);
+      attach_to_console_of (resume_pid);
     }
   else if (GetCurrentProcessId () != owner)
     FreeConsole ();
@@ -4963,7 +4963,7 @@ fhandler_console::create_invisible_console_workaround (bool force)
 	     returns and there is no easy way to determine if/when this happens
 	     in Windows.  So play it safe. */
 	  if (!x || (WaitForSingleObject (hello, 10000) != WAIT_OBJECT_0)
-	      || !AttachConsole (pi.dwProcessId))
+	      || !attach_to_console_of (pi.dwProcessId))
 	    AllocConsole ();	/* Oh well.  Watch the flash. */
 	}
 

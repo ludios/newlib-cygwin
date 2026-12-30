@@ -923,6 +923,17 @@ fhandler_termios::process_alive (DWORD pid)
   return false;
 }
 
+/* If a console is new or if many processes use it, AttachConsole() sometimes
+   fails with ERROR_INVALID_FUNCTION, but works a few ms later. */
+BOOL
+fhandler_termios::attach_to_console_of (DWORD pid)
+{
+  for (int tries = 20; !AttachConsole (pid); Sleep (1))
+    if (GetLastError () != ERROR_INVALID_FUNCTION || --tries == 0)
+      return FALSE;
+  return TRUE;
+}
+
 /* This functions looks for a process which attached to the same console
    with current process and is matched to given conditions:
      match: If true, return given pid if the process pid attaches to the
