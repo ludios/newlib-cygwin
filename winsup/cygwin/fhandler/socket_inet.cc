@@ -325,6 +325,14 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 		connect_state (connected);
 	    }
 	  UNLOCK_EVENTS;
+	  /* This was the only thread or process that got the events, and it has
+	     reset wsock_evt.  So if another one has just looked for events in
+	     vain, and is about to wait for wsock_evt, make it look again. */
+	  if (hold_events ())
+	    {
+	      SetEvent (wsock_evt);
+	      drop_events ();
+	    }
 	  if ((evts.lNetworkEvents & FD_OOB) && wsock_events->owner)
 	    kill (wsock_events->owner, SIGURG);
 	}

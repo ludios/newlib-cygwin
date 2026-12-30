@@ -2031,8 +2031,11 @@ static DWORD
 thread_socket (void *arg)
 {
   select_socket_info *si = (select_socket_info *) arg;
+  /* If other threads or processes use the sockets, too, they reset the events.
+     That usually isn't a problem, see evaluate_events(), but if it happens
+     twice just before we wait, we miss an event.  So look again sometimes. */
   DWORD timeout = (si->num_w4 <= MAXIMUM_WAIT_OBJECTS)
-		  ? INFINITE
+		  ? 1000
 		  : (64 / (roundup2 (si->num_w4, MAXIMUM_WAIT_OBJECTS)
 			   / MAXIMUM_WAIT_OBJECTS));
   bool event = false;
