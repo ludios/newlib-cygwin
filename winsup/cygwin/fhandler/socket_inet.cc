@@ -1519,7 +1519,9 @@ fhandler_socket_wsock::send_internal (struct _WSAMSG *wsamsg, int flags)
 	  if (get_socket_type () != SOCK_STREAM || ret < out_len)
 	    break;
 	}
-      else if (is_nonblocking () || WSAGetLastError() != WSAEWOULDBLOCK)
+      else
+	/* Never go on with the next piece if this one wasn't sent, even if the
+	   error is just that SO_SNDTIMEO or MSG_DONTWAIT ended the wait. */
 	break;
     }
 
