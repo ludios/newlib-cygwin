@@ -699,9 +699,10 @@ fhandler_socket_wsock::fixup_after_fork (HANDLE parent)
     {
       fork_fixup (parent, handshake_hdl, "handshake_hdl");
       /* If it has the same address as in the parent, it can't be in the way of
-	 anything that fork () has yet to copy. */
+	 anything that fork () has yet to copy.  This fails if another thread of
+	 the parent has just closed the socket. */
       if (!map_handshake (handshake))
-	api_fatal ("Can't map the state of a socket after fork, %E");
+	debug_printf ("Can't map the handshake, %E");
     }
   reset_users ();	/* The other threads of the parent don't exist here. */
 
@@ -739,7 +740,7 @@ fhandler_socket_wsock::fixup_after_exec ()
   if (need_fixup_before ())
     fixup_after_fork (NULL);	/* No parent handle required. */
   else if (handshake_hdl && !map_handshake ())
-    api_fatal ("Can't map the state of a socket after exec, %E");
+    debug_printf ("Can't map the handshake, %E");
 }
 
 int
@@ -1644,7 +1645,12 @@ fhandler_socket_wsock::send_internal (struct _WSAMSG *wsamsg, int flags)
     }
 
   /* Nothing may come before the handshake, or go to a server that it hasn't
-     checked yet. */
+     checked yet, or that doesn't know the secret. */
+  if (handshake && handshake->state == handshake_refused)
+    {
+      set_errno (ENOTCONN);
+      return SOCKET_ERROR;
+    }
   if ((handshake_pending () || connect_state () == connect_pending)
       && get_socket_type () == SOCK_STREAM
       && wait_for_events (FD_WRITE | FD_CLOSE, wait_flags))

@@ -550,6 +550,7 @@ fhandler_socket_local::af_local_connect ()
 {
   WSABUF buf;
   DWORD len, flags = 0;
+  unsigned received;
 
   if (handshake->state == handshake_connecting)
     return 1;
@@ -560,27 +561,36 @@ fhandler_socket_local::af_local_connect ()
 
   if (handshake->state == handshake_connected)
     {
+      /* If this process is killed meanwhile, nobody must send it again. */
+      handshake->state = handshake_sent;
       buf = { sizeof handshake->client, (char *) &handshake->client };
       /* Nothing has been sent yet, so there is enough space for it. */
       if (::WSASendTo (get_socket (), &buf, 1, &len, 0, NULL, 0, NULL, NULL)
 	  || len != sizeof handshake->client)
-	goto refused;
+	{
+	  if (WSAGetLastError () != WSAENOTSOCK)
+	    goto refused;
+	  /* Another thread has closed this descriptor, but not the others. */
+	  handshake->state = handshake_connected;
+	  return 1;
+	}
       debug_printf ("Sent af_local secret and credentials");
-      handshake->state = handshake_sent;
     }
-  while (handshake->received < sizeof handshake->server)
+  /* A child process might change handshake->received. */
+  while ((received = handshake->received) < sizeof handshake->server)
     {
-      buf = { (ULONG) sizeof handshake->server - handshake->received,
-	      (char *) &handshake->server + handshake->received };
+      buf = { (ULONG) sizeof handshake->server - received,
+	      (char *) &handshake->server + received };
       if (::WSARecv (get_socket (), &buf, 1, &len, &flags, NULL, NULL))
 	{
-	  if (WSAGetLastError () == WSAEWOULDBLOCK)
+	  if (WSAGetLastError () == WSAEWOULDBLOCK
+	      || WSAGetLastError () == WSAENOTSOCK)
 	    return 1;
 	  goto refused;
 	}
       if (!len)
 	goto refused;
-      handshake->received += len;
+      handshake->received = received + len;
     }
   if (!memcmp (handshake->server.secret, handshake->client.secret,
 	       sizeof handshake->client.secret))
@@ -588,12 +598,15 @@ fhandler_socket_local::af_local_connect ()
       debug_printf ("Received eid credentials: pid: %d, uid: %d, gid: %d",
 		    handshake->server.cred.pid, handshake->server.cred.uid,
 		    handshake->server.cred.gid);
+      sec_peer_pid = handshake->server.cred.pid;
+      sec_peer_uid = handshake->server.cred.uid;
+      sec_peer_gid = handshake->server.cred.gid;
       handshake->state = handshake_done;
       return 0;
     }
 
 refused:
-  debug_printf ("Handshake with the server failed, %u", WSAGetLastError ());
+  debug_printf ("Handshake with the server failed");
   ::shutdown (get_socket (), SD_BOTH);
   handshake->state = handshake_refused;
   WSASetLastError (WSAECONNREFUSED);
@@ -1511,24 +1524,27 @@ fhandler_socket_local::getpeereid (pid_t *pid, uid_t *euid, gid_t *egid)
       set_errno (ENOTSUP);
       return -1;
     }
-  if (connect_state () != connected
-      || (handshake && handshake->state != handshake_done))
+  if (!sec_peer_pid && handshake && handshake->state == handshake_done)
+    {
+      /* Another descriptor or process has got them from the server. */
+      sec_peer_uid = handshake->server.cred.uid;
+      sec_peer_gid = handshake->server.cred.gid;
+      sec_peer_pid = handshake->server.cred.pid;
+    }
+  if (connect_state () != connected || !sec_peer_pid)
     {
       set_errno (ENOTCONN);
       return -1;
     }
 
-  struct ucred peer = { sec_peer_pid, sec_peer_uid, sec_peer_gid };
-  if (handshake)	/* This is the client. */
-    peer = handshake->server.cred;
   __try
     {
       if (pid)
-	*pid = peer.pid;
+	*pid = sec_peer_pid;
       if (euid)
-	*euid = peer.uid;
+	*euid = sec_peer_uid;
       if (egid)
-	*egid = peer.gid;
+	*egid = sec_peer_gid;
       return 0;
     }
   __except (EFAULT) {}
