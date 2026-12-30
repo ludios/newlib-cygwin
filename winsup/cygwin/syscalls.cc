@@ -5119,12 +5119,37 @@ unlinkat (int dirfd, const char *pathname, int flags)
 static int
 pipe_worker (int filedes[2], unsigned int psize, int mode)
 {
+  cygheap_fdnew fdin;
+  if (fdin < 0)
+    return -1;
+  cygheap_fdnew fdout (fdin, false);
+  if (fdout < 0)
+    return -1;
+
   fhandler_pipe *fhs[2];
   int res = fhandler_pipe::create (fhs, psize, mode);
-  if (!res)
+  if (res)
+    return res;
+
+  __try
     {
-      cygheap_fdnew fdin;
-      cygheap_fdnew fdout (fdin, false);
+      filedes[0] = fdin;
+      filedes[1] = fdout;
+    }
+  __except (EFAULT)
+    {
+      res = -1;
+    }
+  __endtry
+
+  if (res)
+    for (int i = 0; i < 2; ++i)
+      {
+	fhs[i]->close ();
+	delete fhs[i];
+      }
+  else
+    {
       char buf[sizeof ("pipe:[9223372036854775807]")];
       __small_sprintf (buf, "pipe:[%D]", fhs[0]->get_plain_ino ());
       fhs[0]->pc.set_posix (buf);
@@ -5132,8 +5157,6 @@ pipe_worker (int filedes[2], unsigned int psize, int mode)
       fhs[1]->pc.set_posix (buf);
       fdin = fhs[0];
       fdout = fhs[1];
-      filedes[0] = fdin;
-      filedes[1] = fdout;
     }
   return res;
 }
