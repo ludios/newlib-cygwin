@@ -318,61 +318,39 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 					const bool erase)
 {
   int ret = 0;
-  int err = SOCKET_ERROR;
   long events_now = 0;
   long hidden = 0;
 
   events = 0;	/* Stays 0 if another thread has closed the socket. */
   WSANETWORKEVENTS evts = { 0 };
-  if (hold_events ())
-    {
-      err = WSAEnumNetworkEvents (get_socket (), wsock_evt, &evts);
-      drop_events ();
-    }
-  if (!err)
-    {
-      if (evts.lNetworkEvents)
-	{
-	  LOCK_EVENTS;
-	  wsock_events->events |= evts.lNetworkEvents;
-	  events_now = (wsock_events->events & event_mask);
-	  if (evts.lNetworkEvents & FD_CONNECT)
-	    {
-	      wsock_events->connect_errorcode = evts.iErrorCode[FD_CONNECT_BIT];
-
-	      /* Something weird occurs in Winsock: If you fork off and call
-		 recv/send on the duplicated, already connected socket, another
-		 FD_CONNECT event is generated in the child process.  So only
-		 set connect_state if it is connect_pending, and only start the
-		 AF_LOCAL handshake once. */
-	      if (wsock_events->connect_errorcode)
-		{
-		  if (connect_state () == connect_pending)
-		    connect_state (connect_failed);
-		}
-	      else if (!handshake_pending ())
-		{
-		  if (connect_state () == connect_pending)
-		    connect_state (connected);
-		}
-	      else if (handshake->state == handshake_connecting)
-		handshake->state = handshake_connected;
-	    }
-	  UNLOCK_EVENTS;
-	  /* This was the only thread or process that got the events, and it has
-	     reset wsock_evt.  So if another one has just looked for events in
-	     vain, and is about to wait for wsock_evt, make it look again. */
-	  if (hold_events ())
-	    {
-	      SetEvent (wsock_evt);
-	      drop_events ();
-	    }
-	  if ((evts.lNetworkEvents & FD_OOB) && wsock_events->owner)
-	    kill (wsock_events->owner, SIGURG);
-	}
-    }
-
   LOCK_EVENTS;
+  /* This is the only thread or process that gets these events, and it resets
+     wsock_evt.  So keep the lock until they are recorded, even if another
+     thread closes this descriptor meanwhile. */
+  if (!WSAEnumNetworkEvents (get_socket (), wsock_evt, &evts)
+      && evts.lNetworkEvents)
+    {
+      wsock_events->events |= evts.lNetworkEvents;
+      events_now = (wsock_events->events & event_mask);
+      if (evts.lNetworkEvents & FD_CONNECT)
+	{
+	  wsock_events->connect_errorcode = evts.iErrorCode[FD_CONNECT_BIT];
+
+	  /* Something weird occurs in Winsock: If you fork off and call
+	     recv/send on the duplicated, already connected socket, another
+	     FD_CONNECT event is generated in the child process.  So only
+	     set connect_state if it is connect_pending, and only start the
+	     AF_LOCAL handshake once. */
+	  bool failed = wsock_events->connect_errorcode;
+	  if (handshake && handshake->state == handshake_connecting)
+	    handshake->state = failed ? handshake_none : handshake_connected;
+	  if (connect_state () == connect_pending && !handshake_pending ())
+	    wsock_events->connect_state = failed ? connect_failed : connected;
+	}
+      /* If another one has just looked for events in vain, and is about to wait
+	 for wsock_evt, make it look again. */
+      SetEvent (wsock_evt);
+    }
   /* Setting the connect_state and calling the AF_LOCAL handshake here allows
      to handle this stuff from a single point.  This is independent of
      FD_CONNECT being requested.  Consider a server calling connect(2) and then
@@ -400,7 +378,7 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 	      wsock_events->events &= ~FD_READ;
 	      hidden = FD_READ;
 	    }
-	  connect_state (res ? connect_failed : connected);
+	  wsock_events->connect_state = res ? connect_failed : connected;
 	  /* The events were hidden from others, which might be waiting now. */
 	  SetEvent (wsock_evt);
 	}
@@ -473,6 +451,12 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
     }
   UNLOCK_EVENTS;
 
+  if ((evts.lNetworkEvents & FD_OOB) && wsock_events->owner)
+    {
+      int err = WSAGetLastError ();
+      kill (wsock_events->owner, SIGURG);
+      WSASetLastError (err);
+    }
   return ret;
 }
 
