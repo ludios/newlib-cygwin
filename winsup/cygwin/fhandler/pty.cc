@@ -284,6 +284,17 @@ unlock_console_of_pty (HANDLE h)
     }
 }
 
+/* Return how many bytes fit into the pipe with the write end H, or -1. */
+static ssize_t
+space_in_pipe (HANDLE h)
+{
+  IO_STATUS_BLOCK iosb = {{0}, 0};
+  FILE_PIPE_LOCAL_INFORMATION fpli = {0};
+  NTSTATUS status = NtQueryInformationFile (h, &iosb, &fpli, sizeof (fpli),
+					    FilePipeLocalInformation);
+  return NT_SUCCESS (status) ? (ssize_t) fpli.WriteQuotaAvailable : -1;
+}
+
 static bool isHybrid; /* Set true if the active pipe is set to nat pipe
 			 owned by myself even though the current process
 			 is a cygwin process. */
@@ -2937,7 +2948,26 @@ fhandler_pty_master::write (const void *ptr, size_t len)
   /* The code path reaches here when pseudo console is not activated
      or cygwin process is foreground even though pseudo console is
      activated. */
-  line_edit_status status = line_edit (p, len, ti, &ret);
+  size_t n = len;
+  if (!(ti.c_lflag & ICANON) && get_ttyp ()->pty_input_state == tty::to_cyg)
+    {
+      /* Don't take more than fits into the pipe.  line_edit() would keep the
+	 rest and say that it was written. */
+      if (get_readahead_valid ())
+	accept_input ();
+      ssize_t space = space_in_pipe (get_output_handle ());
+      if (space == 0 && is_nonblocking ())
+	{
+	  ReleaseMutex (input_mutex);
+	  if (len < orig_len)
+	    return orig_len - len;
+	  set_errno (EAGAIN);
+	  return -1;
+	}
+      if (space > 0 && n > (size_t) space)
+	n = space;
+    }
+  line_edit_status status = line_edit (p, n, ti, &ret);
   ReleaseMutex (input_mutex);
 
   if (status > line_edit_signalled && status != line_edit_pipe_full)
@@ -3897,20 +3927,16 @@ fhandler_pty_common::process_opost_output (HANDLE h, const void *ptr,
       ssize_t space = towrite;
       if (!is_echo)
 	{
-	  IO_STATUS_BLOCK iosb = {{0}, 0};
-	  FILE_PIPE_LOCAL_INFORMATION fpli = {0};
-	  NTSTATUS status;
-
-	  status = NtQueryInformationFile (h, &iosb, &fpli, sizeof (fpli),
-					   FilePipeLocalInformation);
-	  if (!NT_SUCCESS (status))
+	  space = space_in_pipe (h);
+	  if (space < 0)
 	    {
 	      if (towrite < len)
 		break;
 	      len = -1;
 	      return FALSE;
 	    }
-	  if (ttyp->output_stopped && is_nonblocking)
+	  bool must_wait = ttyp->output_stopped || space == 0;
+	  if (must_wait && is_nonblocking)
 	    {
 	      if (towrite < len)
 		break;
@@ -3921,7 +3947,7 @@ fhandler_pty_common::process_opost_output (HANDLE h, const void *ptr,
 		  return TRUE;
 		}
 	    }
-	  if (ttyp->output_stopped || fpli.WriteQuotaAvailable == 0)
+	  if (must_wait)
 	    {
 	      /* Usually, the master makes space within a few ms.  If it takes
 		 longer, stop using precise waits to save CPU time. */
@@ -3929,7 +3955,6 @@ fhandler_pty_common::process_opost_output (HANDLE h, const void *ptr,
 	      continue;
 	    }
 	  waits = 0;
-	  space = fpli.WriteQuotaAvailable;
 	}
 
       if (!(ttyp->ti.c_oflag & OPOST))	// raw output mode
