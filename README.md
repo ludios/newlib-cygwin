@@ -47,10 +47,10 @@ Bug fixes for sockets:
 - Unix domain sockets:
     - While one thread waits in `connect()`, others can use the socket. In upstream, `poll()` waits, too, whatever its timeout is. And if threads of one process connect to each other all the time, they can hang forever.
     - A client that connects to the socket's TCP port and sends nothing no longer makes other threads of the server hang in `open()` and `close()`. And if `accept()` rejects a client, it no longer leaves handles open.
-- `connect()` can be called again after it failed or was interrupted by a signal. And it returns if another thread polls the same socket. In upstream, it can wait forever then, or return 0 although it failed.
+- `connect()` can be called again after it failed or was interrupted by a signal. And it returns if another thread polls the same socket. In upstream, it can wait forever then, or return the wrong result.
 - A child can call `connect()` on a socket that its parent has made. In upstream, that fails with Unix domain sockets, and with others, even a nonblocking `connect()` waits, for up to 21 seconds.
 - `recv()` fails at once if a TCP or Unix stream socket isn't connected. In upstream, it waits forever, or fails with EAGAIN, so the `ssl` module of Python 3.12 can't wrap a socket before it is connected.
-- `recv()` no longer hangs, unkillably, after `shutdown()`, if that was called before `connect()`.
+- After `shutdown()` with SHUT_RD, `connect()` still works, and `recv()` returns 0 at once, as on Linux. In upstream, `connect()` fails, and `recv()` can hang then, and not even SIGKILL ends it.
 - `accept4()` respects `SOCK_NONBLOCK` and `SOCK_CLOEXEC`, also if the listening socket has other settings.
 
 Other bug fixes:
@@ -61,6 +61,7 @@ Other bug fixes:
 - `poll()` and `select()` only report a pipe or a FIFO as writable if 4096 bytes fit, or if it is empty, as on Linux. In upstream, programs that write shorter records need a whole CPU core while the pipe is almost full.
 - `pipe()`, `popen()` and `fcntl()` with `F_DUPFD` fail with EMFILE if there are no descriptors left. In upstream, `pipe()` and `popen()` write outside of an array then.
 - `poll()` returns at once, with POLLNVAL, if a descriptor isn't open. In upstream, if it has no timeout, it waits until another descriptor is ready, maybe forever. And it crashes if the number of the descriptor is huge.
+- Closing one of two descriptors that share a `flock()` lock no longer drops the lock. In upstream, it does if the process also has an `fcntl()` lock on the file.
 - `recv()` keeps to the timeout `SO_RCVTIMEO`. In upstream, it waits about a quarter longer.
 - `dup3()` with invalid flags no longer makes other threads hang when they open or close something. Neither do `accept()` with an invalid pointer, and `pthread_cancel()` during `dup2()`.
 - After `mmap()` beyond the end of a file, later anonymous mappings no longer fail with ENODEV.
@@ -88,7 +89,7 @@ This needs Docker, and nothing else. It takes a few minutes the first time, and 
 
 The script finds your Cygwin by itself, whether it is in `C:\cygwin64`, `C:\cygwin`, or elsewhere. If it doesn't, give it the directory: `install.cmd D:\cygwin64`. It shows which programs still use Cygwin, if any, and can end them. It keeps the DLL that it replaces, and puts it back by itself if Cygwin programs don't start with the new one.
 
-To check that the fixes work, run `test/test-pty.exe` from `dist/` in a Cygwin terminal. It takes about 26 seconds; without the fixes, all 27 of its checks fail. The two checks of how fast output is also fail on Windows versions before 10 1803, and the one of keys typed while a Windows program starts fails before 10 1809.
+To check that the fixes work, run `test/test-pty.exe` from `dist/` in a Cygwin terminal. It takes about 26 seconds; without the fixes, all 28 of its checks fail. The two checks of how fast output is also fail on Windows versions before 10 1803, and the one of keys typed while a Windows program starts fails before 10 1809.
 
 To check which DLL you have, run `uname -r`. For this one, it prints something like `3.7.0-dev-704-g83e10cb734f4.x86_64`: the last part is the commit that it was built from.
 
