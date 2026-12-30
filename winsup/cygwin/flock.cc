@@ -482,6 +482,8 @@ fixup_lockf_after_exec (bool exec)
 		    delete lock;
 		  }
 	      }
+	    else
+	      prev = &lock->lf_next;
 	  node->UNLOCK ();
 	}
     }
