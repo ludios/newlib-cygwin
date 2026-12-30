@@ -288,8 +288,8 @@ class mmap_record
     DWORD page_map[0];
 
   public:
-    mmap_record (int nfd, HANDLE h, DWORD of, int p, int f, off_t o, SIZE_T l,
-		 caddr_t b) :
+    mmap_record (int nfd, dev_t d, HANDLE h, DWORD of, int p, int f, off_t o,
+		 SIZE_T l, caddr_t b) :
        mapping_hdl (h),
        len (l),
        base_address (b),
@@ -297,14 +297,9 @@ class mmap_record
        fd (nfd),
        openflags (of),
        prot (p),
-       flags (f)
-      {
-	dev = 0;
-	if (fd >= 0 && !cygheap->fdtab.not_open (fd))
-	  dev = cygheap->fdtab[fd]->dev ();
-	else if (fd == -1)
-	  dev = FH_ZERO;
-      }
+       flags (f),
+       dev (d)
+      {}
 
     int get_fd () const { return fd; }
     HANDLE get_handle () const { return mapping_hdl; }
@@ -823,7 +818,8 @@ mmap_worker (mmap_list *map_list, fhandler_base *fh, caddr_t base, size_t len,
       fh->munmap (h, base, len);
       return NULL;
     }
-  mmap_record mmap_rec (fd, h, fh->get_access (), prot, flags, off, len, base);
+  mmap_record mmap_rec (fd, fd == -1 ? (dev_t) FH_ZERO : (dev_t) fh->dev (), h,
+			fh->get_access (), prot, flags, off, len, base);
   mmap_record *rec = map_list->add_record (mmap_rec);
   if (!rec)
     {
@@ -849,6 +845,9 @@ mmap (void *addr, size_t len, int prot, int flags, int fd, off_t off)
   struct stat st;
 
   const size_t pagesize = wincap.allocation_granularity ();
+
+  /* Don't let another thread close fd until we have a handle of our own. */
+  cygheap_fdget cfd (anonymous (flags) ? -1 : fd, true, false);
 
   fh_anonymous.set_handle (INVALID_HANDLE_VALUE);
   fh_anonymous.set_access (GENERIC_READ | GENERIC_WRITE | GENERIC_EXECUTE);
@@ -879,10 +878,7 @@ mmap (void *addr, size_t len, int prot, int flags, int fd, off_t off)
       FILE_STANDARD_INFORMATION fsi;
 
       /* Ensure that fd is open */
-      cygheap_fdget cfd (fd);
-      if (cfd < 0)
-	goto out;
-      if (cfd->get_flags () & O_PATH)
+      if (cfd < 0 || (cfd->get_flags () & O_PATH))
 	{
 	  set_errno (EBADF);
 	  goto out;
@@ -958,31 +954,40 @@ mmap (void *addr, size_t len, int prot, int flags, int fd, off_t off)
       NTSTATUS status;
       HANDLE h;
       IO_STATUS_BLOCK io;
+      DWORD access = fh->get_access () | GENERIC_EXECUTE;
 
       InitializeObjectAttributes (&attr, &ro_u_empty, fh->pc.objcaseinsensitive (),
 				  fh->get_handle (), NULL);
-      status = NtOpenFile (&h,
-			   fh->get_access () | GENERIC_EXECUTE | SYNCHRONIZE,
+      status = NtOpenFile (&h, access | SYNCHRONIZE,
 			   &attr, &io, FILE_SHARE_VALID_FLAGS,
 			   FILE_SYNCHRONOUS_IO_NONALERT
 			   | FILE_OPEN_FOR_BACKUP_INTENT);
-      if (NT_SUCCESS (status))
+      if (!NT_SUCCESS (status))
 	{
-	  fh_disk_file = new (ccalloc (HEAP_FHANDLER, 1, sizeof *fh_disk_file))
-			     fhandler_disk_file;
-	  fh_disk_file->set_name (fh->pc);
-	  fh_disk_file->set_handle (h);
-	  fh_disk_file->set_access (fh->get_access () | GENERIC_EXECUTE);
-	  fh = fh_disk_file;
+	  if (prot & PROT_EXEC)
+	    {
+	      /* TODO: To be or not to be... I'm opting for refusing this
+		 mmap request rather than faking it, but that might break
+		 some non-portable code. */
+	      set_errno (EACCES);
+	      goto out;
+	    }
+	  access = fh->get_access ();
+	  if (!DuplicateHandle (GetCurrentProcess (), fh->get_handle (),
+				GetCurrentProcess (), &h,
+				0, FALSE, DUPLICATE_SAME_ACCESS))
+	    {
+	      __seterrno ();
+	      goto out;
+	    }
 	}
-      else if (prot & PROT_EXEC)
-	{
-	  /* TODO: To be or not to be... I'm opting for refusing this
-	     mmap request rather than faking it, but that might break
-	     some non-portable code. */
-	  set_errno (EACCES);
-	  goto out;
-	}
+      fh_disk_file = new (ccalloc (HEAP_FHANDLER, 1, sizeof *fh_disk_file))
+			 fhandler_disk_file;
+      fh_disk_file->set_name (fh->pc);
+      fh_disk_file->set_handle (h);
+      fh_disk_file->set_access (access);
+      fh = fh_disk_file;
+      cfd.unlock ();
 
       if (fh->fstat_fs (&st))
 	{
