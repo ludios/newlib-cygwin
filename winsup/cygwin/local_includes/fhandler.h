@@ -399,8 +399,13 @@ class fhandler_base
   void set_unique_id (int64_t u) { unique_id = u; }
   void set_unique_id () { NtAllocateLocallyUniqueId ((PLUID) &unique_id); }
 
-  int close_with_arch (int flag = -1);
-  virtual int close (int flag = -1);
+  /* The flag is that of posix_close (), or CLOSE_NO_LINGER if the caller won't
+     call linger () afterwards, without holding the lock of the descriptor
+     table. */
+  enum { CLOSE_NO_LINGER = -1 };
+  int close_with_arch (int flag = CLOSE_NO_LINGER);
+  virtual int close (int flag = CLOSE_NO_LINGER);
+  virtual void linger () {}
   virtual void cleanup ();
   int _archetype_usecount (const char *fn, int ln, int n)
   {
@@ -699,6 +704,7 @@ class fhandler_socket_wsock: public fhandler_socket
 				   the open socket itself.  The last one closes
 				   them. */
   SRWLOCK sock_lock;		/* See class locked_socket. */
+  HANDLE lingering_sock;	/* What linger () waits for after close () */
   /* Call this if no other thread uses this (copy of an) fhandler. */
   void reset_users ()
   {
@@ -796,6 +802,7 @@ class fhandler_socket_wsock: public fhandler_socket
   ssize_t writev (const struct iovec *, int iovcnt, ssize_t tot = -1);
   int shutdown (int how);
   int close (int flag = -1);
+  void linger ();
 
   int ioctl (unsigned int cmd, void *);
   int fcntl (int cmd, intptr_t);

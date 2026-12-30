@@ -1703,22 +1703,10 @@ lseek (int fd, off_t pos, int dir)
   return res;
 }
 
-/* Takes three flag values:
-
-   -1: default behaviour, called from close(2).
-
-    0: called via posix_close (0), i.e., the call shall not return -1 with
-       errno set to [EINTR], which implies that fildes will always be closed
-       (except for [EBADF], where fildes was invalid).
-
-    POSIX_CLOSE_RESTART: called via posix_close (POSIX_CLOSE_RESTART), i. e.
-       if the call is interrupted by a signal that is to be caught, the call
-       may return -1 with errno set to [EINTR], in which case fildes
-       shall be left open; however, it is unspecified whether fildes can
-       subsequently be passed to any function except close() or posix_close()
-       without error.
-
-     Note that POSIX_CLOSE_RESTART means the opposite of SA_RESTART! */
+/* The flag is that of posix_close (): with 0, it must not fail with EINTR, and
+   always close fd, except for EBADF.  With POSIX_CLOSE_RESTART, it could also
+   fail with EINTR and leave fd open.  Like Linux, we never do that: a signal
+   only ends the wait for a socket with SO_LINGER. */
 static inline int
 __close (int fd, int flag)
 {
@@ -1732,8 +1720,10 @@ __close (int fd, int flag)
   else
     {
       res = cfd->close_with_arch (flag);
-      if (res != EINTR)
-	cfd.release ();
+      cfd.release ();
+      /* Other threads can go on while this one waits. */
+      cfd.unlock ();
+      cfd->linger ();
     }
 
   return res;
@@ -1743,7 +1733,7 @@ extern "C" int
 close (int fd)
 {
   syscall_printf ("close(%d)", fd);
-  int ret =  __close (fd, -1);
+  int ret =  __close (fd, 0);
   syscall_printf ("%R = close(%d)", ret, fd);
   return ret;
 }

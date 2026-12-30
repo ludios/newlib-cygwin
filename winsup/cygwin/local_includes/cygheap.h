@@ -562,12 +562,14 @@ class cygheap_fdmanip
   bool locked;
  public:
   cygheap_fdmanip (): fd (-1), locked (false) {}
-  virtual ~cygheap_fdmanip ()
+  virtual ~cygheap_fdmanip () { unlock (); }
+  virtual void release () { cygheap->fdtab.release (fd); }
+  void unlock ()
   {
     if (locked)
       cygheap->fdtab.unlock ();
+    locked = false;
   }
-  virtual void release () { cygheap->fdtab.release (fd); }
   operator int &() {return fd;}
 };
 

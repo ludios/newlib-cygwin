@@ -183,6 +183,7 @@ fhandler_socket_wsock::fhandler_socket_wsock () :
   wsock_evt (NULL),
   wsock_users (0),
   sock_lock (SRWLOCK_INIT),
+  lingering_sock (NULL),
   status (),
   prot_info_ptr (NULL)
 {
@@ -1069,26 +1070,19 @@ fhandler_socket_wsock::shutdown (int how)
   return res;
 }
 
+/* Close the socket without waiting.  Windows sends the rest of the data. */
+static void
+close_in_background (SOCKET sock)
+{
+  struct linger lg = { 0, 0 };
+
+  ::setsockopt (sock, SOL_SOCKET, SO_LINGER, (const char *) &lg, sizeof lg);
+  ::closesocket (sock);
+}
+
 int
 fhandler_socket_wsock::close (int flag)
 {
-  int res = 0;
-  unsigned wait_flags;
-
-  switch (flag)
-    {
-    /* See comment preceeding close() functions in syscalls.cc.  Given
-       WSAEWOULDBLOCK leaves the socket open, the default behaviour is
-       equivalent to posix_close w/ POSIX_CLOSE_RESTART. */
-    case -1:
-    case POSIX_CLOSE_RESTART:
-      wait_flags = cw_cancel | cw_sig;
-      break;
-    case 0:
-    default:	/* shouldn't happen, already handled in syscall.cc:__close() */
-      wait_flags = cw_cancel | cw_sig | cw_sig_restart;
-      break;
-    }
   /* Other threads might still use this fhandler, so don't let them use a
      handle which might belong to another socket soon.  The last of them closes
      the event and the mutex, which child processes shouldn't inherit until
@@ -1104,23 +1098,47 @@ fhandler_socket_wsock::close (int flag)
   if (wsock_users > 1)
     SetEvent (wsock_evt);
   drop_events ();
-  while ((res = ::closesocket (sock)) != 0)
+  if (::closesocket (sock) == 0)
+    return 0;
+  if (WSAGetLastError () != WSAEWOULDBLOCK)
     {
-      if (WSAGetLastError () != WSAEWOULDBLOCK)
-	{
-	  set_winsock_errno ();
-	  res = -1;
-	  break;
-	}
-      if (cygwait (NULL, 10, wait_flags) == WAIT_SIGNALED)
-	{
-	  set_errno (EINTR);
-	  res = -1;
-	  break;
-	}
-      WSASetLastError (0);
+      set_winsock_errno ();
+      return -1;
     }
-  return res;
+  /* SO_LINGER is set, and the peer hasn't got all data yet.  The descriptor
+     table is locked now, so only wait for it if the caller calls linger ()
+     after unlocking the table. */
+  if (flag == CLOSE_NO_LINGER)
+    close_in_background (sock);
+  else
+    {
+      lingering_sock = (HANDLE) sock;
+      set_no_inheritance (lingering_sock, true);
+    }
+  return 0;
+}
+
+/* Wait until the peer has got all data, or until the time set with SO_LINGER
+   is over.  As on Linux, a signal ends the wait, too, and either way, the rest
+   of the data is sent in the background, so there is no error to return. */
+void
+fhandler_socket_wsock::linger ()
+{
+  if (!lingering_sock)
+    return;
+
+  SOCKET sock = (SOCKET) lingering_sock;
+  struct linger lg = { 0, 0 };
+  int len = sizeof lg;
+
+  lingering_sock = NULL;
+  ::getsockopt (sock, SOL_SOCKET, SO_LINGER, (char *) &lg, &len);
+  LONGLONG end = get_clock (CLOCK_MONOTONIC)->msecs () + lg.l_linger * 1000LL;
+  while (get_clock (CLOCK_MONOTONIC)->msecs () < end
+	 && cygwait (NULL, 10, cw_cancel | cw_sig_eintr) == WAIT_TIMEOUT)
+    if (::closesocket (sock) == 0 || WSAGetLastError () != WSAEWOULDBLOCK)
+      return;
+  close_in_background (sock);
 }
 
 ssize_t
