@@ -710,7 +710,7 @@ fhandler_socket_local::close (int flag)
   if (get_flags () & O_PATH)
     return fhandler_base::close ();
   else
-    return fhandler_socket_wsock::close ();
+    return fhandler_socket_wsock::close ();	/* SO_LINGER has no effect. */
 }
 
 int
