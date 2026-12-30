@@ -446,7 +446,8 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 		  WSASetLastError (WSAEINVAL);
 		  ret = SOCKET_ERROR;
 		}
-	      if (event_mask & FD_CONNECT)
+	      /* Somebody else might have seen that it was connected before. */
+	      if ((event_mask & FD_CONNECT) && connect_state () != connected)
 		{
 		  WSASetLastError (WSAECONNRESET);
 		  ret = SOCKET_ERROR;
