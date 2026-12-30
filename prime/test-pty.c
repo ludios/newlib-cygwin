@@ -1018,11 +1018,14 @@ accepts_with_flags (void)
   return flags > 0 && flags & O_NONBLOCK && fcntl (fd, F_GETFD) == FD_CLOEXEC;
 }
 
+/* Let a child call connect(), and end before the server accepts. */
 static bool
 connects_in_child (void)
 {
   char c;
-  int listener = listen_unix (), client = socket (AF_UNIX, SOCK_STREAM, 0);
+  int status;
+  int listener = listen_unix (), socket0 = socket (AF_UNIX, SOCK_STREAM, 0);
+  int client = dup (socket0);
 
   /* It isn't connected yet. */
   if (recv (client, &c, 1, MSG_DONTWAIT) >= 0 || errno != EINVAL)
@@ -1031,17 +1034,20 @@ connects_in_child (void)
   pid_t pid = fork ();
   if (!pid)
     {
-      _exit (connect_unix (&client) != NULL);
+      fcntl (socket0, F_SETFL, O_NONBLOCK);
+      _exit (connect_unix (&socket0) == NULL || errno != EINPROGRESS);
     }
-  int status, fd = accept (listener, NULL, NULL);
+  if (waitpid (pid, &status, 0) != pid || status != 0)
+    return false;
+  close (socket0);
+  int fd = accept (listener, NULL, NULL);
   struct ucred server;
   socklen_t size = sizeof server;
   write (fd, "x", 1);
   unlink (server_name.sun_path);
   return read (client, &c, 1) == 1 && c == 'x'
 	 && getsockopt (client, SOL_SOCKET, SO_PEERCRED, &server, &size) == 0
-	 && server.pid == getpid ()
-	 && waitpid (pid, &status, 0) == pid && status == 0;
+	 && server.pid == getpid () && server.uid == geteuid ();
 }
 
 static volatile bool wanted;
