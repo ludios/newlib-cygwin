@@ -1109,7 +1109,7 @@ out:
   if (fh_disk_file)
     {
       NtClose (fh_disk_file->get_handle ());
-      delete fh;
+      delete fh_disk_file;
     }
 
   syscall_printf ("%p = mmap() ", ret);
