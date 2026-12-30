@@ -1285,6 +1285,10 @@ fhandler_socket_inet::recv_internal (LPWSAMSG wsamsg, bool use_recvmsg)
       return SOCKET_ERROR;
     }
 
+  /* Winsock doesn't know about a shutdown () before connect (). */
+  if (saw_shutdown_read () && get_socket_type () == SOCK_STREAM)
+    return 0;
+
   DWORD wait_flags = wsamsg->dwFlags;
   bool waitall = !!(wait_flags & MSG_WAITALL);
   wsamsg->dwFlags &= (MSG_OOB | MSG_PEEK | MSG_DONTROUTE);
@@ -1423,7 +1427,7 @@ fhandler_socket_inet::recv_internal (LPWSAMSG wsamsg, bool use_recvmsg)
 	break;
       else if (saw_shutdown_read ())
 	{
-	  /* Winsock doesn't know about a shutdown () before connect (). */
+	  /* Winsock didn't know the peer of this datagram socket. */
 	  WSASetLastError (WSAESHUTDOWN);
 	  break;
 	}
