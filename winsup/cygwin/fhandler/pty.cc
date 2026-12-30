@@ -1527,6 +1527,8 @@ fhandler_pty_slave::write (const void *ptr, size_t len)
 {
   ssize_t towrite = len;
 
+  touch_user_memory (ptr, len);
+
   bg_check_types bg = bg_check (SIGTTOU);
   if (bg <= bg_eof)
     return (ssize_t) bg;
@@ -1898,17 +1900,8 @@ wait_retry:
 		  totalread = -1;
 		  goto out;
 		}
-	      if (n)
-		{
-		  if (!(!ptr && len == UINT_MAX)) /* not tcflush() */
-		    len -= n;
-		  totalread += n;
-		  if (ptr)
-		    {
-		      memcpy (ptr, buf, n);
-		      ptr = (char *) ptr + n;
-		    }
-		}
+	      if (n && !(!ptr && len == UINT_MAX)) /* not tcflush() */
+		len -= n;
 	    }
 	}
 
@@ -1917,12 +1910,21 @@ wait_retry:
 
       ReleaseMutex (input_mutex);
 
+      if (ptr && !copy_to_user (ptr, buf, n))
+	{
+	  if (!totalread)
+	    totalread = -1;
+	  goto out;
+	}
+      totalread += n;
+
       if (!ptr)
 	{
 	  if (!bytes_in_pipe)
 	    break;
 	  continue;
 	}
+      ptr = (char *) ptr + n;
 
       if (get_ttyp ()->read_retval < 0)	// read error
 	{
@@ -2659,6 +2661,8 @@ fhandler_pty_master::write (const void *ptr, size_t len)
   ssize_t ret;
   char *p = (char *) ptr;
   termios &ti = tc ()->ti;
+
+  touch_user_memory (ptr, len);
 
   bg_check_types bg = bg_check (SIGTTOU);
   if (bg <= bg_eof)

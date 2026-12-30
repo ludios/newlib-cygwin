@@ -83,6 +83,36 @@ check_iovec (const struct iovec *iov, int iovcnt, bool forwrite)
   return -1;
 }
 
+/* If the program passes an invalid pointer to a system call, the fault goes
+   straight to the __except of the system call.  The functions in between don't
+   get a chance to release their mutexes.  These two help to avoid that. */
+
+/* Fault here, if at all, and not later when reading from ptr. */
+void
+touch_user_memory (const void *ptr, size_t len)
+{
+  const volatile char *p = (const volatile char *) ptr;
+
+  for (size_t i = 0; i < len; i += wincap.page_size ())
+    p[i];
+  if (len)
+    p[len - 1];
+}
+
+/* Return false and set errno if dst is invalid. */
+bool __attribute__ ((noinline))
+copy_to_user (void *dst, const void *src, size_t len)
+{
+  __try
+    {
+      memcpy (dst, src, len);
+      return true;
+    }
+  __except (EFAULT) {}
+  __endtry
+  return false;
+}
+
 /* Try hard to schedule another thread.
    Remember not to call this in a lock condition or you'll potentially
    suffer starvation.  */

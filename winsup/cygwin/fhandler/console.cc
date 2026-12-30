@@ -1536,18 +1536,29 @@ wait_retry:
 	}
     }
 
-  /* Check console read-ahead buffer filled from terminal requests */
-  while (con.cons_rapoi && *con.cons_rapoi && buflen > copied_chars)
-    buf[copied_chars++] = *con.cons_rapoi++;
+  {
+    /* Only copy to buf after releasing the mutex, as it might be invalid. */
+    tmp_pathbuf tp;
+    char *tmp = tp.c_get ();
+    size_t max = MIN (buflen - copied_chars, NT_MAX_PATH);
+    size_t n = 0;
 
-  copied_chars +=
-    get_readahead_into_buffer (buf + copied_chars, buflen - copied_chars);
+    /* Check console read-ahead buffer filled from terminal requests */
+    while (con.cons_rapoi && *con.cons_rapoi && n < max)
+      tmp[n++] = *con.cons_rapoi++;
 
-  if (!con_ra.ralen)
-    ::input_ready = false;
-  release_input_mutex ();
+    n += get_readahead_into_buffer (tmp + n, max - n);
 
-  fix_input_mode_if_necessary (); /* for win32_input_mode */
+    if (!con_ra.ralen)
+      ::input_ready = false;
+    release_input_mutex ();
+
+    fix_input_mode_if_necessary (); /* for win32_input_mode */
+
+    if (!copy_to_user (buf + copied_chars, tmp, n))
+      goto err;
+    copied_chars += n;
+  }
 
   if (buflen > copied_chars && !(get_ttyp ()->ti.c_lflag & ICANON)
       && copied_chars < get_ttyp ()->ti.c_cc[VMIN])
@@ -4238,6 +4249,8 @@ do_print:
 ssize_t
 fhandler_console::write (const void *vsrc, size_t len)
 {
+  touch_user_memory (vsrc, len);
+
   bg_check_types bg = bg_check (SIGTTOU);
   if (bg <= bg_eof)
     return (ssize_t) bg;
