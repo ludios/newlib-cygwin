@@ -974,7 +974,8 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
 
   if (reset)
     set_peer_sun_path (NULL);
-  else
+  else if (get_socket_type () == SOCK_DGRAM || connect_state () == unconnected
+	   || connect_state () == connect_failed)
     set_peer_sun_path (name->sa_data);
 
   bool with_handshake = get_socket_type () == SOCK_STREAM && !no_getpeereid ();
