@@ -1228,10 +1228,6 @@ fhandler_socket_local::recv_internal (LPWSAMSG wsamsg, bool use_recvmsg)
       return SOCKET_ERROR;
     }
 
-  /* Winsock doesn't know about a shutdown () before connect (). */
-  if (saw_shutdown_read () && get_socket_type () == SOCK_STREAM)
-    return 0;
-
   DWORD wait_flags = wsamsg->dwFlags;
   bool waitall = !!(wait_flags & MSG_WAITALL);
 
@@ -1270,10 +1266,18 @@ fhandler_socket_local::recv_internal (LPWSAMSG wsamsg, bool use_recvmsg)
 	waitall = false;
     }
 
+  /* Winsock doesn't know about a shutdown () before connect ().  What arrives
+     after that might be the server's part of the handshake.  On Linux, the
+     server couldn't send anything. */
+  if (saw_shutdown_read () && get_socket_type () == SOCK_STREAM)
+    {
+      WSASetLastError (WSAESHUTDOWN);
+      res = SOCKET_ERROR;
+    }
   /* Note: Don't call WSARecvFrom(MSG_PEEK) without actually having data
      waiting in the buffers, otherwise the event handling gets messed up
      for some reason. */
-  while (!(res = wait_for_events (evt_mask | FD_CLOSE, wait_flags))
+  else while (!(res = wait_for_events (evt_mask | FD_CLOSE, wait_flags))
 	 || saw_shutdown_read ())
     {
       DWORD dwFlags = wsamsg->dwFlags;
@@ -1331,7 +1335,7 @@ fhandler_socket_local::recv_internal (LPWSAMSG wsamsg, bool use_recvmsg)
 	break;
       else if (saw_shutdown_read ())
 	{
-	  /* Winsock didn't know the peer of this datagram socket. */
+	  /* Nothing is there. */
 	  WSASetLastError (WSAESHUTDOWN);
 	  break;
 	}
