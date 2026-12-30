@@ -616,6 +616,15 @@ class cygheap_fdref : public cygheap_fdmanip
  public:
   cygheap_fdref (): fh (NULL) {}
   ~cygheap_fdref () {put ();}
+  /* Also refer to the fhandler of REF, so that it can be used after REF. */
+  void operator = (const cygheap_fdref &ref)
+  {
+    if (ref.fh)
+      ref.fh->inc_refcnt ();
+    put ();
+    fh = ref.fh;
+    fd = ref.fd;
+  }
   operator fhandler_base* () {return fh;}
   operator fhandler_socket* () const {return reinterpret_cast<fhandler_socket *> (fh);}
   operator fhandler_pipe* () const {return reinterpret_cast<fhandler_pipe *> (fh);}

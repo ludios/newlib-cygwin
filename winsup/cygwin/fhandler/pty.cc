@@ -305,35 +305,34 @@ set_switch_to_nat_pipe (HANDLE *in, HANDLE *out, HANDLE *err)
 {
   cygheap_fdenum cfd (false);
   int fd;
-  fhandler_base *replace_in = NULL, *replace_out = NULL, *replace_err = NULL;
-  fhandler_pty_slave *ptys = NULL;
+  cygheap_fdref replace_in, replace_out, replace_err, ptys;
   while ((fd = cfd.next ()) >= 0)
     {
       if (*in == cfd->get_handle () ||
 	  (fd == 0 && *in == GetStdHandle (STD_INPUT_HANDLE)))
-	replace_in = (fhandler_base *) cfd;
+	replace_in = cfd;
       if (*out == cfd->get_output_handle () ||
 	  (fd == 1 && *out == GetStdHandle (STD_OUTPUT_HANDLE)))
-	replace_out = (fhandler_base *) cfd;
+	replace_out = cfd;
       if (*err == cfd->get_output_handle () ||
 	  (fd == 2 && *err == GetStdHandle (STD_ERROR_HANDLE)))
-	replace_err = (fhandler_base *) cfd;
+	replace_err = cfd;
       if (cfd->get_device () == (dev_t) myself->ctty)
 	{
 	  fhandler_base *fh = cfd;
 	  if (*in == fh->get_handle ()
 	      || *out == fh->get_output_handle ()
 	      || *err == fh->get_output_handle ())
-	    ptys = (fhandler_pty_slave *) fh;
+	    ptys = cfd;
 	}
     }
-  if (ptys)
-    ptys->set_switch_to_nat_pipe ();
-  if (replace_in)
+  if (ptys >= 0)
+    ((fhandler_pty_slave *) (fhandler_base *) ptys)->set_switch_to_nat_pipe ();
+  if (replace_in >= 0)
     *in = replace_in->get_handle_nat ();
-  if (replace_out)
+  if (replace_out >= 0)
     *out = replace_out->get_output_handle_nat ();
-  if (replace_err)
+  if (replace_err >= 0)
     *err = replace_err->get_output_handle_nat ();
 }
 

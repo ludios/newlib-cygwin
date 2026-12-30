@@ -801,8 +801,8 @@ fhandler_termios::spawn_worker::setup (bool iscygwin, HANDLE h_stdin,
 				       bool reset_sendsig,
 				       const WCHAR *envblock)
 {
-  fhandler_pty_slave *ptys_primary = NULL;
-  fhandler_console *cons_native = NULL;
+  /* Keep the fhandlers alive, as other threads might close them. */
+  cygheap_fdref ptys_ref, cons_ref;
 
   /* This may resolve an app execution alias, which allocates cygheap memory.
      Do it before child_info_spawn::worker() acquires the cygheap lock. */
@@ -812,13 +812,19 @@ fhandler_termios::spawn_worker::setup (bool iscygwin, HANDLE h_stdin,
     {
       const int chk_order[] = {1, 0, 2};
       int fd = chk_order[i];
-      fhandler_base *fh = ::cygheap->fdtab[fd];
-      if (fh && fh->get_major () == DEV_PTYS_MAJOR && ptys_primary == NULL)
-	ptys_primary = (fhandler_pty_slave *) fh;
-      else if (fh && fh->get_major () == DEV_CONS_MAJOR
-	       && !iscygwin && cons_native == NULL)
-	cons_native = (fhandler_console *) fh;
+      cygheap_fdget cfd (fd, false, false);
+      if (cfd < 0)
+	continue;
+      if (cfd->get_major () == DEV_PTYS_MAJOR && ptys_ref < 0)
+	ptys_ref = cfd;
+      else if (cfd->get_major () == DEV_CONS_MAJOR
+	       && !iscygwin && cons_ref < 0)
+	cons_ref = cfd;
     }
+  fhandler_pty_slave *ptys_primary
+    = (fhandler_pty_slave *) (fhandler_base *) ptys_ref;
+  fhandler_console *cons_native
+    = (fhandler_console *) (fhandler_base *) cons_ref;
   if (cons_native)
     {
       cons_native->setup_for_non_cygwin_app ();
