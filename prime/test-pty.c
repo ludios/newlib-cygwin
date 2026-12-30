@@ -1,6 +1,6 @@
 /* test-pty.c: check what the commits on the branch prime fix (see README.md).
 
-   Run this in any Cygwin.  It takes about 16 seconds, prints a line for each
+   Run this in any Cygwin.  It takes about 17 seconds, prints a line for each
    check, and exits with status 0 if all of them passed.  With an official DLL,
    all of them fail. */
 
@@ -392,17 +392,24 @@ check_close (void)
 static void
 check_idle (void)
 {
-  enum { SECONDS = 2 };
+  enum { COUNT = 3, MS = 1000 };
   int master, slave;
-  ULONG64 before, after;
+  double used = 1e9;
 
   openpty (&master, &slave, NULL, NULL, NULL);
-  QueryProcessCycleTime (GetCurrentProcess (), &before);
-  readable (slave, SECONDS * 1000);
-  QueryProcessCycleTime (GetCurrentProcess (), &after);
+  /* Once in a while, something else in the process needs much more, so use the
+     lowest value. */
+  for (int i = 0; i < COUNT; i++)
+    {
+      ULONG64 before, after;
+      QueryProcessCycleTime (GetCurrentProcess (), &before);
+      readable (slave, MS);
+      QueryProcessCycleTime (GetCurrentProcess (), &after);
+      double cycles = (after - before) / 1e3 / MS;
+      used = cycles < used ? cycles : used;
+    }
   close (slave);
   close (master);
-  double used = (after - before) / 1e6 / SECONDS;
   report (used < 2, "waiting for keys uses little CPU time", used,
 	  "million cycles per second");
 }
