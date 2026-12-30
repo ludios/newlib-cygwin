@@ -454,6 +454,11 @@ fhandler_socket_wsock::start_connect (handshake_state handshake)
   wsock_events->handshake_received = 0;
   UNLOCK_EVENTS;
   connect_state (connect_pending);
+
+  /* If this is a new socket that the parent has made, Winsock doesn't know in
+     this process that WSAEventSelect () has made it nonblocking. */
+  u_long nonblocking = 1;
+  ::ioctlsocket (get_socket (), FIONBIO, &nonblocking);
 }
 
 int
