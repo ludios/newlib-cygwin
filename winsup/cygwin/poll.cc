@@ -153,22 +153,23 @@ poll_worker (struct pollfd *fds, nfds_t nfds, LONGLONG us)
   __try
     {
       LONGLONG start = get_clock (CLOCK_MONOTONIC)->usecs ();
-      int ret = do_poll (fds, nfds, us);
+      LONGLONG left = us;
 
       /* If another thread closes a descriptor meanwhile, select() fails, but
 	 poll() shouldn't.  So look again, which sets POLLNVAL for that
-	 descriptor.  Do this only once, so that it can't go on forever if the
+	 descriptor, unless it's open again.  Don't do this forever, in case the
 	 error has another cause. */
-      if (ret < 0 && get_errno () == EBADF)
+      for (int tries = 1; ; ++tries)
 	{
+	  int ret = do_poll (fds, nfds, left);
+	  if (ret >= 0 || get_errno () != EBADF || tries >= 100)
+	    return ret;
 	  if (us > 0)
 	    {
 	      LONGLONG now = get_clock (CLOCK_MONOTONIC)->usecs ();
-	      us = MAX (us - (now - start), 0);
+	      left = MAX (us - (now - start), 0);
 	    }
-	  ret = do_poll (fds, nfds, us);
 	}
-      return ret;
     }
   __except (EFAULT) {}
   __endtry
