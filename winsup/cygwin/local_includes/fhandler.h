@@ -714,6 +714,7 @@ class fhandler_socket_wsock: public fhandler_socket
   }
   bool init_events ();
   int wait_for_events (const long event_mask, const DWORD flags);
+  void start_connect ();
  public:
   bool hold_events ();
   void drop_events ();

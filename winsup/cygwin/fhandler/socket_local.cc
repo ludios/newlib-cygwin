@@ -934,12 +934,9 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
 
      Check for either unconnected or connect_failed since in both cases it's
      allowed to retry connecting the socket.  It's also ok (albeit ugly) to
-     call connect to check if a previous non-blocking connect finished.
-
-     Set connect_state before calling connect, otherwise a race condition with
-     an already running select or poll might occur. */
+     call connect to check if a previous non-blocking connect finished. */
   if (connect_state () == unconnected || connect_state () == connect_failed)
-    connect_state (connect_pending);
+    start_connect ();
 
   int res = ::connect (get_socket (), (struct sockaddr *) &sst, namelen);
   if (!res)
@@ -949,9 +946,11 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
       else
 	connect_state (connected);
     }
+  /* WSAEALREADY means that a signal interrupted an earlier connect (). */
   else if (!is_nonblocking ()
       && res == SOCKET_ERROR
-      && WSAGetLastError () == WSAEWOULDBLOCK)
+      && (WSAGetLastError () == WSAEWOULDBLOCK
+	  || WSAGetLastError () == WSAEALREADY))
     res = wait_for_events (FD_CONNECT | FD_CLOSE, 0);
 
   if (res)
@@ -972,8 +971,10 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
 	 Convert to POSIX/Linux compliant EISCONN. */
       else if (err == WSAEINVAL && connect_state () == listener)
 	WSASetLastError (WSAEISCONN);
-      /* Any other error except WSAEALREADY means the connect failed. */
-      else if (connect_state () == connect_pending && err != WSAEALREADY)
+      /* Any other error except WSAEALREADY means the connect failed.  After
+	 WSAEINTR it goes on, and select () etc. can wait for it. */
+      else if (connect_state () == connect_pending && err != WSAEALREADY
+	       && err != WSAEINTR)
 	connect_state (connect_failed);
       set_winsock_errno ();
     }
