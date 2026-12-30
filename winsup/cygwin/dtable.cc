@@ -878,15 +878,21 @@ dtable::dup3 (int oldfd, int newfd, int flags)
   debug_printf ("newfh->io_handle %p, oldfh->io_handle %p, new win32_name %p, old win32_name %p",
 		newfh->get_handle (), fds[oldfd]->get_handle (), newfh->get_win32_name (), fds[oldfd]->get_win32_name ());
 
-  if (!not_open (newfd))
-    {
-      /* Don't call close (), where pthread_cancel () might end this thread, and
-	 nobody could unlock the table anymore. */
-      cygheap_fdget cfd (newfd);
-      cfd->close_with_arch ();
-      cfd.release ();
-    }
-  set_fhandler (newfd, newfh);
+  {
+    /* Replace it before closing the old file, because other threads might be
+       using newfd, and it must always be open for them. */
+    cygheap_fdget old (newfd, false, false);
+    set_fhandler (newfd, newfh);
+    if (old >= 0)
+      {
+	/* Don't call close (), where pthread_cancel () might end this thread,
+	   and nobody could unlock the table anymore. */
+	old->close_with_arch ();
+	if (old->need_fixup_before ())
+	  dec_need_fixup_before ();
+	old->dec_refcnt ();	/* The table doesn't refer to it anymore. */
+      }
+  }
 
   if ((res = newfd) <= 2)
     set_std_handle (res);
