@@ -557,7 +557,6 @@ fhandler_socket_local::af_local_accept ()
     {
       debug_printf ("connect from unauthorized client");
       ::shutdown (get_socket (), SD_BOTH);
-      ::closesocket (get_socket ());
       WSASetLastError (WSAECONNABORTED);
       return -1;
     }
@@ -1049,55 +1048,61 @@ fhandler_socket_local::accept4 (struct sockaddr *peer, int *len, int flags)
     set_winsock_errno ();
   else
     {
+      fhandler_socket_local *sock = (fhandler_socket_local *)
+				    build_fh_dev (dev ());
+      if (!sock || sock->set_socket_handle (res, get_addr_family (),
+					    get_socket_type (), flags) != 0)
+	{
+	  delete sock;
+	  ::closesocket (res);
+	  return -1;
+	}
+      sock->async_io (false); /* set_socket_handle disables async. */
+      sock->set_sun_path (get_sun_path ());
+      sock->set_peer_sun_path (get_peer_sun_path ());
+      if (get_socket_type () == SOCK_STREAM)
+	{
+	  /* Don't forget to copy credentials from accepting socket to
+	     accepted socket and start transaction on accepted socket!
+	     This waits for the client, so don't lock the descriptor table
+	     yet, but don't let a child inherit the socket meanwhile. */
+	  af_local_copy (sock);
+	  sock->set_close_on_exec (true);
+	  if (sock->af_local_accept () == -1)
+	    {
+	      set_winsock_errno ();
+	      sock->close ();
+	      delete sock;
+	      return -1;
+	    }
+	}
+
       cygheap_fdnew fd;
 
-      if (fd >= 0)
+      if (fd < 0)
 	{
-	  fhandler_socket_local *sock = (fhandler_socket_local *)
-					build_fh_dev (dev ());
-	  if (sock && sock->set_socket_handle (res, get_addr_family (),
-					       get_socket_type (), flags) == 0)
-	    {
-	      sock->async_io (false); /* set_socket_handle disables async. */
-	      sock->set_sun_path (get_sun_path ());
-	      sock->set_peer_sun_path (get_peer_sun_path ());
-	      if (get_socket_type () == SOCK_STREAM)
-		{
-		  /* Don't forget to copy credentials from accepting
-		     socket to accepted socket and start transaction
-		     on accepted socket! */
-		  af_local_copy (sock);
-		  ret = sock->af_local_accept ();
-		  if (ret == -1)
-		    {
-		      delete sock;
-		      set_winsock_errno ();
-		      return -1;
-		    }
-		}
-	      /* No locking necessary at this point. */
-	      sock->wsock_events->events = wsock_events->events | FD_WRITE;
-	      sock->wsock_events->owner = wsock_events->owner;
-	      sock->connect_state (connected);
-	      fd = sock;
-	      if (fd <= 2)
-		set_std_handle (fd);
-	      ret = fd;
-	      if (peer)
-		{
-		  /* FIXME: Right now we have no way to determine the
-		     bound socket name of the peer's socket.  For now
-		     we just fake an unbound socket on the other side. */
-		  static struct sockaddr_un un = { AF_LOCAL, "" };
-		  memcpy (peer, &un, MIN (*len, (int) sizeof (un.sun_family)));
-		  *len = (int) sizeof (un.sun_family);
-		}
-	    }
-	  else
-	    delete sock;
+	  sock->close ();
+	  delete sock;
+	  return -1;
 	}
-      if (ret == -1)
-	::closesocket (res);
+      sock->set_close_on_exec (!!(flags & SOCK_CLOEXEC));
+      /* No locking necessary at this point. */
+      sock->wsock_events->events = wsock_events->events | FD_WRITE;
+      sock->wsock_events->owner = wsock_events->owner;
+      sock->connect_state (connected);
+      fd = sock;
+      if (fd <= 2)
+	set_std_handle (fd);
+      ret = fd;
+      if (peer)
+	{
+	  /* FIXME: Right now we have no way to determine the bound socket
+	     name of the peer's socket.  For now we just fake an unbound
+	     socket on the other side. */
+	  static struct sockaddr_un un = { AF_LOCAL, "" };
+	  memcpy (peer, &un, MIN (*len, (int) sizeof (un.sun_family)));
+	  *len = (int) sizeof (un.sun_family);
+	}
     }
   return ret;
 }
