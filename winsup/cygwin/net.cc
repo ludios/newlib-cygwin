@@ -1260,6 +1260,38 @@ gethostbyname2 (const char *name, int af)
   return res;
 }
 
+/* Don't pass the pointers of the program to the fhandler: if they are invalid,
+   the fault would skip unlocking the descriptor table there. */
+static int __attribute__ ((noinline))
+accept_worker (fhandler_socket *fh, struct sockaddr *peer, socklen_t *len,
+	       int flags)
+{
+  struct sockaddr_storage ss;
+  int ss_len = sizeof ss;
+  int res = fh->accept4 (peer ? (struct sockaddr *) &ss : NULL, &ss_len, flags);
+
+  if (res >= 0 && peer)
+    {
+      bool ok = false;
+
+      __try
+	{
+	  memcpy (peer, &ss, MIN (*len, (socklen_t) ss_len));
+	  *len = ss_len;
+	  ok = true;
+	}
+      __except (NO_ERROR) {}
+      __endtry
+      if (!ok)
+	{
+	  close (res);
+	  set_errno (EFAULT);
+	  res = -1;
+	}
+    }
+  return res;
+}
+
 /* exported as accept: POSIX.1-2001,  POSIX.1-2008,  SVr4,  4.4BSD */
 extern "C" int
 cygwin_accept (int fd, struct sockaddr *peer, socklen_t *len)
@@ -1272,8 +1304,8 @@ cygwin_accept (int fd, struct sockaddr *peer, socklen_t *len)
     {
       socket_fdget fh (fd);
       if (fh)
-	res = fh->accept4 (peer, len,
-			   fh->is_nonblocking () ? SOCK_NONBLOCK : 0);
+	res = accept_worker (fh, peer, len,
+			     fh->is_nonblocking () ? SOCK_NONBLOCK : 0);
     }
   __except (EFAULT) {}
   __endtry
@@ -1297,7 +1329,7 @@ accept4 (int fd, struct sockaddr *peer, socklen_t *len, int flags)
       if ((flags & ~(SOCK_NONBLOCK | SOCK_CLOEXEC)) != 0)
 	  set_errno (EINVAL);
       else
-	res = fh->accept4 (peer, len, flags);
+	res = accept_worker (fh, peer, len, flags);
     }
   __except (EFAULT) {}
   __endtry
