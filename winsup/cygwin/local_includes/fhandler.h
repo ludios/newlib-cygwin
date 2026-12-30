@@ -603,7 +603,7 @@ struct wsa_event
   handshake_state handshake;
   unsigned handshake_received;	/* Number of bytes */
   struct ucred peer_cred;	/* Valid if handshake == handshake_done */
-  bool connect_called;		/* By any process, successfully or not */
+  conn_state connect_state;
 };
 
 class fhandler_socket: public fhandler_base
@@ -733,7 +733,8 @@ class fhandler_socket_wsock: public fhandler_socket
   bool init_events ();
   int wait_for_events (const long event_mask, const DWORD flags);
   bool never_readable ();
-  void start_connect (handshake_state handshake);
+  void start_connect (handshake_state);
+  int try_connect (const struct sockaddr *, int, handshake_state);
  public:
   bool hold_events ();
   void drop_events ();
@@ -748,11 +749,12 @@ class fhandler_socket_wsock: public fhandler_socket
     unsigned saw_shutdown_read     : 1; /* Socket saw a SHUT_RD */
     unsigned saw_shutdown_write    : 1; /* Socket saw a SHUT_WR */
     unsigned saw_reuseaddr	   : 1; /* Socket saw SO_REUSEADDR call */
-    unsigned connect_state	   : 3;
+    unsigned handshake_pending	   : 1; /* This or the duplicated descriptor
+					   does the AF_LOCAL handshake */
    public:
     status_flags () :
       async_io (0), saw_shutdown_read (0), saw_shutdown_write (0),
-      saw_reuseaddr (0), connect_state (unconnected)
+      saw_reuseaddr (0), handshake_pending (0)
       {}
   } status;
  public:
@@ -760,7 +762,12 @@ class fhandler_socket_wsock: public fhandler_socket
   IMPLEMENT_STATUS_FLAG (bool, saw_shutdown_read)
   IMPLEMENT_STATUS_FLAG (bool, saw_shutdown_write)
   IMPLEMENT_STATUS_FLAG (bool, saw_reuseaddr)
-  IMPLEMENT_STATUS_FLAG (conn_state, connect_state)
+  IMPLEMENT_STATUS_FLAG (bool, handshake_pending)
+  conn_state connect_state () const
+  {
+    return wsock_events ? wsock_events->connect_state : unconnected;
+  }
+  void connect_state (conn_state);
 
  protected:
   struct _WSAPROTOCOL_INFOW *prot_info_ptr;

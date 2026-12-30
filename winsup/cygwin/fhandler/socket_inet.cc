@@ -281,6 +281,18 @@ fhandler_socket_wsock::drop_events ()
     }
 }
 
+/* All processes and descriptors that share the socket share its state.  Winsock
+   doesn't tell them: in the others, getpeername () fails after connect (). */
+void
+fhandler_socket_wsock::connect_state (conn_state state)
+{
+  if (hold_events ())	/* Otherwise it might belong to another socket. */
+    {
+      wsock_events->connect_state = state;
+      drop_events ();
+    }
+}
+
 int
 fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 					const bool erase)
@@ -344,17 +356,26 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
      FD_CONNECT being requested.  Consider a server calling connect(2) and then
      immediately poll(2) with only polling for POLLIN (example: postfix), or
      select(2) just asking for descriptors ready to read. */
-  if (connect_state () == connect_pending
-      && wsock_events->handshake > handshake_connecting)
+  if (handshake_pending ()
+      || (connect_state () == connect_pending
+	  && wsock_events->handshake > handshake_connecting))
     {
       bool was_done = wsock_events->handshake == handshake_done;
-      int res = af_local_connect ();
+      int res = handshake_pending () ? af_local_connect () : 1;
       if (res > 0)
-	/* It has to wait for the server.  Until then, the program must not know
-	   that the socket is connected, or that something has arrived. */
-	hidden = FD_CONNECT | FD_READ | FD_WRITE | FD_CLOSE;
+	{
+	  /* It has to wait for the server.  Until then, the program must not
+	     know that the socket is connected, or that something has arrived.
+	     If the server closes the socket, af_local_connect () notices it,
+	     but a process that doesn't take part in the handshake must not
+	     read what the server has sent before. */
+	  hidden = FD_CONNECT | FD_READ | FD_WRITE;
+	  if (!handshake_pending ())
+	    hidden |= FD_CLOSE;
+	}
       else
 	{
+	  handshake_pending (false);
 	  if (res)
 	    {
 	      wsock_events->connect_errorcode = WSAGetLastError ();
@@ -452,9 +473,9 @@ fhandler_socket_wsock::start_connect (handshake_state handshake)
   wsock_events->connect_errorcode = 0;
   wsock_events->handshake = handshake;
   wsock_events->handshake_received = 0;
-  wsock_events->connect_called = true;
+  wsock_events->connect_state = connect_pending;
   UNLOCK_EVENTS;
-  connect_state (connect_pending);
+  handshake_pending (handshake != handshake_none);
 
   /* If this is a new socket that the parent has made, Winsock doesn't know in
      this process that WSAEventSelect () has made it nonblocking. */
@@ -462,18 +483,44 @@ fhandler_socket_wsock::start_connect (handshake_state handshake)
   ::ioctlsocket (get_socket (), FIONBIO, &nonblocking);
 }
 
-/* Is this a stream socket that isn't connected, so that waiting for something
-   to read makes no sense?  Winsock never signals an event for it then.
+/* Call Winsock's connect (), but only if nobody has done that before, in any
+   process.  Otherwise, see how it is going, so that connect () can be called
+   again after a signal, or to wait for a nonblocking one. */
+int
+fhandler_socket_wsock::try_connect (const struct sockaddr *addr, int len,
+				    handshake_state handshake)
+{
+  conn_state state = connect_state ();
 
-   If another process, such as a child, has connected the socket, neither the
-   connect_state nor Winsock's getpeername () know about it, but connect_called
-   is set.  If something other than Cygwin has connected the socket before this
-   process got it, only getpeername () knows. */
+  if (state == unconnected || state == connect_failed)
+    start_connect (handshake);
+  else if (get_socket_type () == SOCK_STREAM && state == connect_pending)
+    {
+      int res = wait_for_events (FD_CONNECT | FD_CLOSE, 0);
+      if (res && WSAGetLastError () == WSAEWOULDBLOCK)
+	WSASetLastError (WSAEALREADY);
+      return res;
+    }
+  else if (get_socket_type () == SOCK_STREAM)
+    {
+      WSASetLastError (WSAEISCONN);
+      return SOCKET_ERROR;
+    }
+
+  int res = ::connect (get_socket (), addr, len);
+  if (!res)
+    connect_state (connected);
+  return res;
+}
+
+/* Is this a stream socket that isn't connected, so that waiting for something
+   to read makes no sense?  Winsock never signals an event for it then.  Only
+   getpeername () knows if something other than Cygwin has connected it. */
 bool
 fhandler_socket_wsock::never_readable ()
 {
   if (get_socket_type () != SOCK_STREAM || connect_state () == connected
-      || (wsock_events->connect_called && connect_state () != connect_failed))
+      || connect_state () == connect_pending)
     return false;
 
   struct sockaddr_storage peer;
@@ -514,6 +561,19 @@ fhandler_socket_wsock::wait_for_events (const long event_mask,
   while (!(ret = evaluate_events (event_mask, events, !(flags & MSG_PEEK)))
 	 && !events)
     {
+      /* evaluate_events () tells only one thread or process that connect ()
+	 has succeeded.  This one might be waiting for that, too. */
+      if ((event_mask & FD_CONNECT) && connect_state () == connected
+	  && !handshake_pending ())
+	return 0;
+      /* If it has failed, there will never be another event. */
+      if (connect_state () == connect_failed
+	  && get_socket_type () == SOCK_STREAM)
+	{
+	  WSASetLastError (WSAENOTCONN);
+	  return SOCKET_ERROR;
+	}
+
       if (timeout == 0)
 	{
 	  WSASetLastError (WSAEWOULDBLOCK);
@@ -561,6 +621,15 @@ fhandler_socket_wsock::wait_for_events (const long event_mask,
 	    WSASetLastError (WSAEFAULT);
 	    return SOCKET_ERROR;
 	}
+    }
+
+  /* If it has failed, FD_CONNECT stays set, but the error is gone. */
+  if (!ret && (events & FD_CONNECT) && connect_state () == connect_failed)
+    {
+      int err = 0, len = sizeof err;
+      ::getsockopt (get_socket (), SOL_SOCKET, SO_ERROR, (char *) &err, &len);
+      WSASetLastError (err ?: WSAECONNREFUSED);
+      ret = SOCKET_ERROR;
     }
   return ret;
 }
@@ -891,42 +960,26 @@ fhandler_socket_inet::connect (const struct sockaddr *name, int namelen)
      Check for either unconnected or connect_failed since in both cases it's
      allowed to retry connecting the socket.  It's also ok (albeit ugly) to
      call connect to check if a previous non-blocking connect finished. */
-  if (connect_state () == unconnected || connect_state () == connect_failed)
-    start_connect (handshake_none);
-
-  int res = ::connect (get_socket (), (struct sockaddr *) &sst, namelen);
+  int res = try_connect ((struct sockaddr *) &sst, namelen, handshake_none);
   if (!res)
     {
       if (reset)
 	connect_state (unconnected);
-      else
-	connect_state (connected);
     }
-  /* WSAEALREADY means that a signal interrupted an earlier connect (). */
-  else if (!is_nonblocking ()
-      && res == SOCKET_ERROR
-      && (WSAGetLastError () == WSAEWOULDBLOCK
-	  || WSAGetLastError () == WSAEALREADY))
+  else if (!is_nonblocking () && WSAGetLastError () == WSAEWOULDBLOCK)
     res = wait_for_events (FD_CONNECT | FD_CLOSE, 0);
 
   if (res)
     {
       DWORD err = WSAGetLastError ();
 
-      /* Some applications use the ugly technique to check if a non-blocking
-         connect succeeded by calling connect again, until it returns EISCONN.
-	 This circumvents the event handling and connect_state is never set.
-	 Thus we check for this situation here. */
-      if (err == WSAEISCONN)
+      /* Something other than Cygwin has connected it. */
+      if (err == WSAEISCONN && connect_state () == connect_pending)
 	connect_state (connected);
       /* Winsock returns WSAEWOULDBLOCK if the non-blocking socket cannot be
          conected immediately.  Convert to POSIX/Linux compliant EINPROGRESS. */
       else if (is_nonblocking () && err == WSAEWOULDBLOCK)
 	WSASetLastError (WSAEINPROGRESS);
-      /* Winsock returns WSAEINVAL if the socket is already a listener.
-	 Convert to POSIX/Linux compliant EISCONN. */
-      else if (err == WSAEINVAL && connect_state () == listener)
-	WSASetLastError (WSAEISCONN);
       /* Any other error except WSAEALREADY means the connect failed.  After
 	 WSAEINTR it goes on, and select () etc. can wait for it. */
       else if (connect_state () == connect_pending && err != WSAEALREADY
@@ -1531,6 +1584,16 @@ fhandler_socket_wsock::send_internal (struct _WSAMSG *wsamsg, int flags)
   if (flags & MSG_EOR)
     {
       set_errno (EOPNOTSUPP);
+      return SOCKET_ERROR;
+    }
+
+  /* Nothing may come before the handshake, or go to a server that it hasn't
+     checked yet. */
+  if ((handshake_pending () || connect_state () == connect_pending)
+      && get_socket_type () == SOCK_STREAM
+      && wait_for_events (FD_WRITE | FD_CLOSE, wait_flags))
+    {
+      set_winsock_errno ();
       return SOCKET_ERROR;
     }
 

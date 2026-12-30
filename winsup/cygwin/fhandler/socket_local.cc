@@ -364,8 +364,6 @@ fhandler_socket_local::socketpair (int af, int type, int protocol, int flags,
   sock = INVALID_SOCKET;
 
   /* postprocessing */
-  connect_state (connected);
-  fh_out->connect_state (connected);
   if (af == AF_LOCAL && type == SOCK_STREAM)
     {
       af_local_set_sockpair_cred ();
@@ -374,6 +372,8 @@ fhandler_socket_local::socketpair (int af, int type, int protocol, int flags,
   if (set_socket_handle (insock, af, type, flags) < 0
       || fh_out->set_socket_handle (outsock, af, type, flags) < 0)
     goto err;
+  connect_state (connected);
+  fh_out->connect_state (connected);
 
   return 0;
 
@@ -548,8 +548,16 @@ fhandler_socket_local::af_local_connect ()
   WSABUF buf = { sizeof part, (char *) &part };
   DWORD len, flags = 0;
 
+  if (connect_state () == connect_failed)
+    {
+      WSASetLastError (wsock_events->connect_errorcode ?: WSAECONNREFUSED);
+      return -1;
+    }
+
   switch (wsock_events->handshake)
     {
+    case handshake_connecting:
+      return 1;
     case handshake_connected:
       memcpy (part.secret, connect_secret, sizeof part.secret);
       part.cred = { sec_pid, sec_uid, sec_gid };
@@ -982,80 +990,54 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
      Check for either unconnected or connect_failed since in both cases it's
      allowed to retry connecting the socket.  It's also ok (albeit ugly) to
      call connect to check if a previous non-blocking connect finished. */
-  int res = 0;
-  if (connect_state () == unconnected || connect_state () == connect_failed)
+  int res;
+  if (wsock_events->handshake == handshake_refused)
+    {
+      /* Winsock can't connect it again. */
+      WSASetLastError (WSAECONNREFUSED);
+      res = SOCKET_ERROR;
+    }
+  else
     {
       /* Don't move af_local_set_cred into af_local_connect which may be called
 	 via select, possibly running under another identity. */
-      if (get_socket_type () == SOCK_STREAM)
+      if (get_socket_type () == SOCK_STREAM
+	  && (connect_state () == unconnected
+	      || connect_state () == connect_failed))
 	af_local_set_cred ();
-      if (wsock_events->handshake != handshake_refused)
-	start_connect (handshake ? handshake_connecting : handshake_none);
-      else
-	{
-	  /* Winsock can't connect it again. */
-	  WSASetLastError (WSAECONNREFUSED);
-	  res = SOCKET_ERROR;
-	}
+      res = try_connect ((struct sockaddr *) &sst, namelen,
+			 handshake ? handshake_connecting : handshake_none);
     }
-  else if (connect_state () == connect_pending
-	   && wsock_events->handshake > handshake_connecting)
-    {
-      /* For Winsock, it's connected already. */
-      WSASetLastError (WSAEALREADY);
-      res = SOCKET_ERROR;
-    }
-
-  if (!res)
-    res = ::connect (get_socket (), (struct sockaddr *) &sst, namelen);
   if (!res)
     {
       if (reset)
 	connect_state (unconnected);
-      else
-	connect_state (connected);
     }
-  /* WSAEALREADY means that a signal interrupted an earlier connect (). */
-  else if (!is_nonblocking ()
-      && res == SOCKET_ERROR
-      && (WSAGetLastError () == WSAEWOULDBLOCK
-	  || WSAGetLastError () == WSAEALREADY))
-    res = wait_for_events (FD_CONNECT | FD_CLOSE, 0);
-  else if (handshake && (WSAGetLastError () == WSAEWOULDBLOCK
-			 || WSAGetLastError () == WSAEALREADY))
+  else if (WSAGetLastError () == WSAEWOULDBLOCK)
     {
       /* The server's accept () waits for the client's part of the handshake.
-	 So try to send that right now, instead of when the program calls
-	 select () etc.  It's usually connected in less than 1 ms. */
-      DWORD err = WSAGetLastError ();
-      long events;
-      if (err == WSAEWOULDBLOCK && hold_events ())
+	 So if this doesn't wait for the server, try to send that right now,
+	 instead of when the program calls select () etc.  It's usually
+	 connected in less than 1 ms. */
+      if (is_nonblocking () && handshake && hold_events ())
 	{
 	  WaitForSingleObject (wsock_evt, 10);
 	  drop_events ();
 	}
-      evaluate_events (0, events, false);
-      WSASetLastError (err);
+      res = wait_for_events (FD_CONNECT | FD_CLOSE, 0);
     }
 
   if (res)
     {
       DWORD err = WSAGetLastError ();
 
-      /* Some applications use the ugly technique to check if a non-blocking
-         connect succeeded by calling connect again, until it returns EISCONN.
-	 This circumvents the event handling and connect_state is never set.
-	 Thus we check for this situation here. */
-      if (err == WSAEISCONN)
+      /* Something other than Cygwin has connected it. */
+      if (err == WSAEISCONN && connect_state () == connect_pending)
 	connect_state (connected);
       /* Winsock returns WSAEWOULDBLOCK if the non-blocking socket cannot be
          conected immediately.  Convert to POSIX/Linux compliant EINPROGRESS. */
       else if (is_nonblocking () && err == WSAEWOULDBLOCK)
 	WSASetLastError (WSAEINPROGRESS);
-      /* Winsock returns WSAEINVAL if the socket is already a listener.
-	 Convert to POSIX/Linux compliant EISCONN. */
-      else if (err == WSAEINVAL && connect_state () == listener)
-	WSASetLastError (WSAEISCONN);
       /* Any other error except WSAEALREADY means the connect failed.  After
 	 WSAEINTR it goes on, and select () etc. can wait for it. */
       else if (connect_state () == connect_pending && err != WSAEALREADY
