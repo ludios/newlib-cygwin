@@ -2533,11 +2533,25 @@ fhandler_pty_master::cleanup ()
   fhandler_base::cleanup ();
 }
 
-/* Wait for OBJECT while closing the master.  If nobody else has the master open,
-   discard the output of the slaves meanwhile:  A slave keeps output_mutex, and
-   master_fwd_thread keeps running, until there is space for all of their output
-   in the pipe, and nobody else would make space anymore.  Neither would anybody
-   else continue output that was stopped, e.g. by Ctrl-S. */
+/* Return how many handles refer to the same object as H, in all processes. */
+static ULONG
+handle_count (HANDLE h)
+{
+  OBJECT_BASIC_INFORMATION obi;
+  NTSTATUS status = NtQueryObject (h, ObjectBasicInformation, &obi, sizeof obi,
+				   NULL);
+  if (NT_SUCCESS (status))
+    return obi.HandleCount;
+  debug_printf ("NtQueryObject: %y", status);
+  return 0;
+}
+
+/* Wait for OBJECT while closing the master.  If all processes which have the
+   master open are closing it, discard the output of the slaves meanwhile:  A
+   slave keeps output_mutex, and master_fwd_thread keeps running, until there is
+   space for all of their output in the pipe, and nobody else would make space
+   anymore.  Neither would anybody else continue output that was stopped, e.g.
+   by Ctrl-S. */
 void
 fhandler_pty_master::wait_discarding_output (HANDLE object)
 {
@@ -2557,11 +2571,10 @@ fhandler_pty_master::wait_discarding_output (HANDLE object)
       if (res != WAIT_OBJECT_0 + 1 && res != WAIT_TIMEOUT)
 	break;
 
-      OBJECT_BASIC_INFORMATION obi;
-      NTSTATUS status = NtQueryObject (get_output_handle (),
-				       ObjectBasicInformation, &obi,
-				       sizeof obi, NULL);
-      if (!NT_SUCCESS (status) || obi.HandleCount != 1)
+      /* A process has one handle of each kind while the master is open, and a
+	 second one for echo_w while it closes the master. */
+      ULONG masters = handle_count (get_output_handle ());
+      if (!masters || handle_count (echo_w) < 2 * masters)
 	continue;
       get_ttyp ()->output_stopped = 0;
       /* Discard at most what fits into the pipe before waiting again, as a
@@ -2577,12 +2590,16 @@ fhandler_pty_master::wait_discarding_output (HANDLE object)
 int
 fhandler_pty_master::close (int flag)
 {
-  OBJECT_BASIC_INFORMATION obi;
-  NTSTATUS status;
-
   termios_printf ("closing from_master_nat(%p)/from_master(%p)/to_master_nat(%p)/to_master(%p) since we own them(%u)",
 		  from_master_nat, from_master,
 		  to_master_nat, to_master, dwProcessId);
+
+  /* Tell wait_discarding_output () in other processes that this one doesn't
+     read anymore. */
+  HANDLE closing = NULL;
+  DuplicateHandle (GetCurrentProcess (), echo_w, GetCurrentProcess (),
+		   &closing, 0, FALSE, DUPLICATE_SAME_ACCESS);
+
   if (cygwin_finished_initializing)
     {
       if (master_ctl && get_ttyp ()->master_pid == myself->pid)
@@ -2624,13 +2641,16 @@ fhandler_pty_master::close (int flag)
   /* Check if the last master handle has been closed.  If so, set
      input_available_event to wake up potentially waiting slaves. */
   wait_discarding_output (output_mutex);
-  status = NtQueryObject (get_output_handle (), ObjectBasicInformation,
-			  &obi, sizeof obi, NULL);
+  ULONG masters = handle_count (get_output_handle ());
+  /* Close the handles for echo_w first, lest others count too many. */
+  if (closing)
+    CloseHandle (closing);
+  ForceCloseHandle (echo_w);
+  ForceCloseHandle (echo_r);
+  echo_r = echo_w = NULL;
   fhandler_pty_common::close ();
   release_output_mutex ();
-  if (!NT_SUCCESS (status))
-    debug_printf ("NtQueryObject: %y", status);
-  else if (obi.HandleCount == 1)
+  if (masters == 1)
     {
       termios_printf ("Closing last master of pty%d", get_minor ());
       if (get_ttyp ()->getsid () > 0)
@@ -2649,9 +2669,6 @@ fhandler_pty_master::close (int flag)
   if (!ForceCloseHandle (to_master))
     termios_printf ("error closing to_master %p, %E", to_master);
   to_master = NULL;
-  ForceCloseHandle (echo_r);
-  ForceCloseHandle (echo_w);
-  echo_r = echo_w = NULL;
   if (to_slave_nat)
     ForceCloseHandle (to_slave_nat);
   to_slave_nat = NULL;
