@@ -592,8 +592,9 @@ enum handshake_state
   handshake_refused
 };
 
-/* This is shared by all processes which use the socket.  Other users might be
-   able to read it, too, so don't put secrets here. */
+/* This is shared by all processes which use the socket.  But all other users
+   can read it and write to it, too, so don't put secrets here, and don't trust
+   it more than necessary. */
 struct wsa_event
 {
   LONG serial_number;
@@ -602,7 +603,8 @@ struct wsa_event
   pid_t owner;
   handshake_state handshake;
   unsigned handshake_received;	/* Number of bytes */
-  struct ucred peer_cred;	/* Valid if handshake == handshake_done */
+  int handshake_proof[4];	/* The client's handshake_key, to prove that
+				   handshake == handshake_done is true */
   conn_state connect_state;
 };
 
@@ -916,6 +918,16 @@ class fhandler_socket_local: public fhandler_socket_wsock
   pid_t sec_peer_pid;
   uid_t sec_peer_uid;
   gid_t sec_peer_gid;
+
+  /* What one side of a stream socket sends to the other first */
+  struct handshake_part
+  {
+    int secret[4];
+    struct ucred cred;
+  } server_part;
+  unsigned handshake_received;	/* Number of bytes in server_part */
+  int handshake_key[4];		/* Known to all who can do the handshake */
+
   void af_local_set_secret (char *);
   void af_local_setblocking (bool &, bool &);
   void af_local_unsetblocking (bool, bool);
@@ -925,7 +937,6 @@ class fhandler_socket_local: public fhandler_socket_wsock
   bool af_local_send_secret ();
   bool af_local_recv_cred ();
   bool af_local_send_cred ();
-  bool af_local_check_part (const char *, unsigned);
   int af_local_accept ();
   int af_local_connect ();
   int af_local_set_no_getpeereid ();

@@ -517,35 +517,18 @@ fhandler_socket_local::af_local_send_cred ()
   return rest == 0;
 }
 
-/* Handle the next bytes of the server's part of the handshake: first the
-   secret, which must be right, then its credentials. */
-bool
-fhandler_socket_local::af_local_check_part (const char *buf, unsigned len)
-{
-  for (; len > 0; ++buf, --len)
-    {
-      unsigned pos = wsock_events->handshake_received++;
-      if (pos >= sizeof connect_secret)
-	((char *) &wsock_events->peer_cred)[pos - sizeof connect_secret] = *buf;
-      else if (((char *) connect_secret)[pos] != *buf)
-	return false;
-    }
-  return true;
-}
-
 /* Go on with the client's side of the handshake, as far as that's possible
    without waiting for the server, which does its part in accept ().  Return 1
    if it isn't finished yet, or -1 if it failed.  evaluate_events () calls this
-   and holds wsock_mtx.  Each time, it can be another process. */
+   and holds wsock_mtx.  Each time, it can be another process.
+
+   Any other user can change *wsock_events, e.g. to make this process talk to
+   a wrong server.  So this only believes that the server knows the secret if
+   it has received it itself, or if somebody shows the handshake_key. */
 int
 fhandler_socket_local::af_local_connect ()
 {
-  struct
-    {
-      int secret[4];
-      struct ucred cred;
-    } part;
-  WSABUF buf = { sizeof part, (char *) &part };
+  WSABUF buf;
   DWORD len, flags = 0;
 
   if (connect_state () == connect_failed)
@@ -559,37 +542,54 @@ fhandler_socket_local::af_local_connect ()
     case handshake_connecting:
       return 1;
     case handshake_connected:
-      memcpy (part.secret, connect_secret, sizeof part.secret);
-      part.cred = { sec_pid, sec_uid, sec_gid };
-      /* Nothing has been sent yet, so there is enough space for all of it. */
-      if (::WSASendTo (get_socket (), &buf, 1, &len, 0, NULL, 0, NULL, NULL)
-	  || len != sizeof part)
-	break;
-      debug_printf ("Sent af_local secret and credentials");
-      wsock_events->handshake = handshake_sent;
+      {
+	handshake_part part;
+	memcpy (part.secret, connect_secret, sizeof part.secret);
+	part.cred = { sec_pid, sec_uid, sec_gid };
+	buf = { sizeof part, (char *) &part };
+	/* Nothing has been sent yet, so there is enough space for it. */
+	if (::WSASendTo (get_socket (), &buf, 1, &len, 0, NULL, 0, NULL, NULL)
+	    || len != sizeof part)
+	  break;
+	debug_printf ("Sent af_local secret and credentials");
+	wsock_events->handshake = handshake_sent;
+      }
       fallthrough;
     case handshake_sent:
-      while (wsock_events->handshake_received < sizeof part)
+      while (handshake_received < sizeof server_part)
 	{
-	  buf.len = sizeof part - wsock_events->handshake_received;
+	  /* If somebody else has read the beginning, leave the rest, too. */
+	  if (wsock_events->handshake_received != handshake_received)
+	    return 1;
+	  buf = { (ULONG) sizeof server_part - handshake_received,
+		  (char *) &server_part + handshake_received };
 	  if (::WSARecv (get_socket (), &buf, 1, &len, &flags, NULL, NULL))
 	    {
 	      if (WSAGetLastError () == WSAEWOULDBLOCK)
 		return 1;
 	      goto refused;
 	    }
-	  if (!len || !af_local_check_part (buf.buf, len))
+	  if (!len)
 	    goto refused;
+	  handshake_received += len;
+	  wsock_events->handshake_received = handshake_received;
 	}
-      wsock_events->handshake = handshake_done;
-      fallthrough;
-    case handshake_done:
-      sec_peer_pid = wsock_events->peer_cred.pid;
-      sec_peer_uid = wsock_events->peer_cred.uid;
-      sec_peer_gid = wsock_events->peer_cred.gid;
+      if (memcmp (server_part.secret, connect_secret, sizeof connect_secret))
+	break;
+      sec_peer_pid = server_part.cred.pid;
+      sec_peer_uid = server_part.cred.uid;
+      sec_peer_gid = server_part.cred.gid;
       debug_printf ("Received eid credentials: pid: %d, uid: %d, gid: %d",
 		    sec_peer_pid, sec_peer_uid, sec_peer_gid);
+      memcpy (wsock_events->handshake_proof, handshake_key,
+	      sizeof handshake_key);
+      wsock_events->handshake = handshake_done;
       return 0;
+    case handshake_done:
+      if (!memcmp (wsock_events->handshake_proof, handshake_key,
+		   sizeof handshake_key))
+	return 0;
+      break;
     default:
       break;
     }
@@ -1004,7 +1004,11 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
       if (get_socket_type () == SOCK_STREAM
 	  && (connect_state () == unconnected
 	      || connect_state () == connect_failed))
-	af_local_set_cred ();
+	{
+	  af_local_set_cred ();
+	  RtlGenRandom (handshake_key, sizeof handshake_key);
+	  handshake_received = 0;
+	}
       res = try_connect ((struct sockaddr *) &sst, namelen,
 			 handshake ? handshake_connecting : handshake_none);
     }
