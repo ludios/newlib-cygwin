@@ -21,13 +21,13 @@
 #include "sigproc.h"
 #include "select.h"
 
+/* us is the timeout in microseconds, or -1 if there is none. */
 static int
-do_poll (struct pollfd *fds, nfds_t nfds, int timeout)
+do_poll (struct pollfd *fds, nfds_t nfds, LONGLONG us)
 {
   int max_fd = 0;
   int invalid_fds = 0;
   fd_set *read_fds, *write_fds, *except_fds;
-  struct timeval tv = { timeout / 1000, (timeout % 1000) * 1000 };
 
   for (unsigned int i = 0; i < nfds; ++i)
     if (fds[i].fd > max_fd)
@@ -79,11 +79,13 @@ do_poll (struct pollfd *fds, nfds_t nfds, int timeout)
       /* POSIX doesn't explicitely define this behaviour, but on Linux,
 	 the timeout is set to 0 if an error occurs, and POLLNVAL is one
 	 of these errors.  So, for Linux-compatibility's sake... */
-      timeout = tv.tv_sec = tv.tv_usec = 0;
+      us = 0;
     }
 
-  int ret = cygwin_select (max_fd + 1, read_fds, write_fds, except_fds,
-			   timeout < 0 ? NULL : &tv);
+  struct timespec ts = { us / USPERSEC,
+			 (long) (us % USPERSEC * (NSPERSEC/USPERSEC)) };
+  int ret = pselect (max_fd + 1, read_fds, write_fds, except_fds,
+		     us < 0 ? NULL : &ts, NULL);
   /* timeout, signal, whatever?  Return.  If invalid fds exist, return with
      their number. */
   if (ret <= 0)
@@ -143,15 +145,15 @@ do_poll (struct pollfd *fds, nfds_t nfds, int timeout)
   return ret + invalid_fds;
 }
 
-/* This has its own function, so that ppoll() can restore the signal mask after a
-   fault. */
+/* This has its own function, so that ppoll() can restore the signal mask after
+   a fault. */
 static int __attribute__ ((noinline))
-poll_worker (struct pollfd *fds, nfds_t nfds, int timeout)
+poll_worker (struct pollfd *fds, nfds_t nfds, LONGLONG us)
 {
   __try
     {
       LONGLONG start = get_clock (CLOCK_MONOTONIC)->usecs ();
-      int ret = do_poll (fds, nfds, timeout);
+      int ret = do_poll (fds, nfds, us);
 
       /* If another thread closes a descriptor meanwhile, select() fails, but
 	 poll() shouldn't.  So look again, which sets POLLNVAL for that
@@ -159,12 +161,12 @@ poll_worker (struct pollfd *fds, nfds_t nfds, int timeout)
 	 error has another cause. */
       if (ret < 0 && get_errno () == EBADF)
 	{
-	  if (timeout > 0)
+	  if (us > 0)
 	    {
 	      LONGLONG now = get_clock (CLOCK_MONOTONIC)->usecs ();
-	      timeout = MAX (timeout - (now - start) / 1000, 0);
+	      us = MAX (us - (now - start), 0);
 	    }
-	  ret = do_poll (fds, nfds, timeout);
+	  ret = do_poll (fds, nfds, us);
 	}
       return ret;
     }
@@ -176,22 +178,22 @@ poll_worker (struct pollfd *fds, nfds_t nfds, int timeout)
 extern "C" int
 poll (struct pollfd *fds, nfds_t nfds, int timeout)
 {
-  return poll_worker (fds, nfds, timeout);
+  return poll_worker (fds, nfds,
+		      timeout < 0 ? -1LL : timeout * (USPERSEC/MSPERSEC));
 }
 
 /* Copy the arguments, which may be invalid pointers. */
 static int __attribute__ ((noinline))
-get_ppoll_args (const struct timespec *timeout_ts, int &timeout,
+get_ppoll_args (const struct timespec *timeout_ts, LONGLONG &us,
 		const sigset_t *sigmask, sigset_t &mask)
 {
   __try
     {
       if (sigmask)
 	mask = *sigmask;
-      timeout = (timeout_ts == NULL)
-		? -1
-		: (timeout_ts->tv_sec * 1000 + timeout_ts->tv_nsec / 1000000);
-      return 0;
+      if (timeout_to_us (timeout_ts, us))
+	return 0;
+      set_errno (EINVAL);
     }
   __except (EFAULT) {}
   __endtry
@@ -204,13 +206,13 @@ ppoll (struct pollfd *fds, nfds_t nfds, const struct timespec *timeout_ts,
 {
   sigset_t oldset = _my_tls.sigmask;
   sigset_t mask;
-  int timeout;
+  LONGLONG us;
 
-  if (get_ppoll_args (timeout_ts, timeout, sigmask, mask))
+  if (get_ppoll_args (timeout_ts, us, sigmask, mask))
     return -1;
   if (sigmask)
     set_signal_mask (_my_tls.sigmask, mask);
-  int ret = poll_worker (fds, nfds, timeout);
+  int ret = poll_worker (fds, nfds, us);
   if (sigmask)
     set_signal_mask (_my_tls.sigmask, oldset);
   return ret;

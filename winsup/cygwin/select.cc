@@ -84,6 +84,22 @@ details. */
 
 static int select (int, fd_set *, fd_set *, fd_set *, LONGLONG);
 
+/* Convert to microseconds, rounding up, or to -1 if to is NULL.  Return false
+   if it is invalid. */
+bool
+timeout_to_us (const struct timespec *to, LONGLONG &us)
+{
+  if (!to)
+    us = -1LL;
+  else if (to->tv_sec < 0 || to->tv_nsec < 0 || to->tv_nsec >= NSPERSEC)
+    return false;
+  else
+    /* Avoid an overflow.  This is more than 3000 years. */
+    us = MIN (to->tv_sec, 100000000000LL) * USPERSEC
+	 + (to->tv_nsec + (NSPERSEC/USPERSEC) - 1) / (NSPERSEC/USPERSEC);
+  return true;
+}
+
 /* The main select code.  */
 static int __attribute__ ((noinline))
 pselect_worker (int maxfds, fd_set *readfds, fd_set *writefds,
@@ -99,19 +115,14 @@ pselect_worker (int maxfds, fd_set *readfds, fd_set *writefds,
 
       pthread_testcancel ();
       int res;
-      if (maxfds < 0)
+      LONGLONG us;
+      if (maxfds < 0 || !timeout_to_us (to, us))
 	{
 	  set_errno (EINVAL);
 	  res = -1;
 	}
       else
 	{
-	  /* Convert to microseconds or -1 if to == NULL */
-	  LONGLONG us = to ? to->tv_sec * USPERSEC
-			     + (to->tv_nsec + (NSPERSEC/USPERSEC) - 1)
-			       / (NSPERSEC/USPERSEC)
-			   : -1LL;
-
 	  if (to)
 	    select_printf ("to->tv_sec %ld, to->tv_nsec %ld, us %D", to->tv_sec, to->tv_nsec, us);
 	  else
@@ -151,8 +162,9 @@ cygwin_select (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
   struct timespec ts;
   if (to)
     {
-      ts.tv_sec = to->tv_sec;
-      ts.tv_nsec = to->tv_usec * 1000;
+      /* Like Linux, allow a second or more in tv_usec. */
+      ts.tv_sec = to->tv_sec + to->tv_usec / USPERSEC;
+      ts.tv_nsec = (to->tv_usec % USPERSEC) * (NSPERSEC/USPERSEC);
     }
   return pselect (maxfds, readfds, writefds, exceptfds,
 		  to ? &ts : NULL, NULL);

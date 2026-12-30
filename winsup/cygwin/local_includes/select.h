@@ -139,6 +139,8 @@ public:
 		   {}
 };
 
+bool timeout_to_us (const struct timespec *, LONGLONG &);
+
 extern "C" int cygwin_select (int , fd_set *, fd_set *, fd_set *,
 			      struct timeval *to);
 
