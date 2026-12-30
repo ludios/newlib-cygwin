@@ -178,6 +178,7 @@ select (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
 	LONGLONG us)
 {
   select_stuff::wait_states wait_state = select_stuff::select_set_zero;
+  bool last_look = false;
   int ret = 0;
 
   /* Record the current time for later use. */
@@ -243,8 +244,13 @@ select (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
 	{
 	  select_printf ("recalculating us");
 	  LONGLONG now = get_clock (CLOCK_REALTIME)->usecs ();
-	  if (now >= (start_time + us) && replaced)
-	    us = 0;	/* Only look at it, without waiting. */
+	  if (now >= (start_time + us) && replaced && !last_look)
+	    {
+	      /* Only look at it, without waiting.  Do this only once, because
+		 other threads might replace descriptors all the time. */
+	      us = 0;
+	      last_look = true;
+	    }
 	  else if (now >= (start_time + us))
 	    {
 	      select_printf ("timed out after verification");
