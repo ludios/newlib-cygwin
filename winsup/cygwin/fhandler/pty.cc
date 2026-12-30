@@ -3935,6 +3935,8 @@ fhandler_pty_common::process_opost_output (HANDLE h, const void *ptr,
 	      len = -1;
 	      return FALSE;
 	    }
+	  if (space && (ttyp->ti.c_oflag & OPOST))
+	    --space; /* The last character might need two bytes. */
 	  bool must_wait = ttyp->output_stopped || space == 0;
 	  if (must_wait && is_nonblocking)
 	    {

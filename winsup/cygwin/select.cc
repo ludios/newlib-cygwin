@@ -1594,7 +1594,8 @@ out:
     {
       ssize_t n = pipe_data_available (s->fd, fh, h, PDA_WRITE);
       select_printf ("write: %s, n %d", fh->get_name (), n);
-      gotone += s->write_ready = (n > 0 && !ptys->tc ()->output_stopped);
+      /* write() needs two bytes for a newline. */
+      gotone += s->write_ready = (n > 1 && !ptys->tc ()->output_stopped);
       if (n == PDA_ERROR && s->except_selected)
 	gotone += s->except_ready = true;
     }
