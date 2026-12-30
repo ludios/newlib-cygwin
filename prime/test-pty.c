@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/cygwin.h>
+#include <sys/file.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -744,9 +745,9 @@ polls_like_linux (void)
 {
   int fds[2];
   struct timespec wait = { 0, 300000 };
-  double begin = now ();
 
   pipe (fds);
+  double begin = now ();
   ppoll (NULL, 0, &wait, NULL);
   bool waited = now () - begin >= 0.3;
   close (fds[1]);
@@ -802,6 +803,21 @@ survives_invalid_pointer (void)
   return c == 'y' && written;
 }
 
+/* Replace one of two descriptors that share a lock.  Return whether the other
+   one still has it. */
+static bool
+keeps_lock (void)
+{
+  char name[32];
+  snprintf (name, sizeof name, "/tmp/test-pty-%d", (int) getpid ());
+  int fd = open (name, O_RDWR | O_CREAT, 0600);
+  int copy = dup (fd), other = open (name, O_RDWR);
+  unlink (name);
+  flock (fd, LOCK_EX);
+  dup2 (other, copy);
+  return flock (other, LOCK_EX | LOCK_NB) < 0 && errno == EWOULDBLOCK;
+}
+
 static volatile int target;
 
 /* Keep replacing the descriptor target, which never is closed. */
@@ -834,7 +850,7 @@ replaces_at_once (void)
 	  return false;
 	}
     }
-  return true;
+  return keeps_lock ();
 }
 
 /* Connect two TCP sockets with small buffers. */
@@ -860,11 +876,11 @@ connect_pair (int pair[2])
 
 static int tcp[2];
 
-/* What send_all() sends: each number is that of its position. */
+/* What sends_in_order() sends: each number is that of its position. */
 static int numbers[1 << 20];
 
 /* Read numbers from tcp[1] until the end, but start late.  Return NULL if all
-   were right and as many as *(ssize_t *) sent says. */
+   were right, and if there were *(ssize_t *) sent bytes. */
 static void *
 read_late (void *sent)
 {
@@ -917,8 +933,8 @@ lingers_as_told (void)
   while (send (tcp[0], data, sizeof data, MSG_DONTWAIT) > 0)
     {
     }
-  close (tcp[0]);
-  return true;
+  double begin = now ();
+  return close (tcp[0]) == 0 && now () - begin >= 900;
 }
 
 static struct sockaddr_un server_name = { AF_UNIX };
@@ -934,65 +950,16 @@ listen_unix (void)
   return listener;
 }
 
+/* Return NULL if it works. */
 static void *
 connect_unix (void *client)
 {
-  connect (*(int *) client, (struct sockaddr *) &server_name,
-	   sizeof server_name);
-  return NULL;
-}
-
-/* Look at a socket while another thread waits in connect(). */
-static bool
-connects_without_lock (void)
-{
-  pthread_t thread;
-  int client = socket (AF_UNIX, SOCK_STREAM, 0);
-
-  listen_unix ();
-  pthread_create (&thread, NULL, connect_unix, &client);
-  usleep (200000);
-  double begin = now ();
-  readable (client, 50);
-  bool passed = now () - begin < 500;
-  unlink (server_name.sun_path);
-  return passed;
-}
-
-static bool
-accepts_with_flags (void)
-{
-  pthread_t thread;
-  int listener = listen_unix (), client = socket (AF_UNIX, SOCK_STREAM, 0);
-
-  pthread_create (&thread, NULL, connect_unix, &client);
-  int fd = accept4 (listener, NULL, NULL, SOCK_NONBLOCK);
-  unlink (server_name.sun_path);
-  return fd >= 0 && fcntl (fd, F_GETFL) & O_NONBLOCK;
-}
-
-static bool
-connects_in_child (void)
-{
-  char c;
-  int listener = listen_unix (), client = socket (AF_UNIX, SOCK_STREAM, 0);
-
-  /* It isn't connected yet. */
-  if (recv (client, &c, 1, MSG_DONTWAIT) >= 0 || errno != EINVAL)
-    return false;
-
-  if (!fork ())
-    {
-      connect_unix (&client);
-      _exit (0);
-    }
-  int fd = accept (listener, NULL, NULL);
-  unlink (server_name.sun_path);
-  return write (fd, "x", 1) == 1 && read (client, &c, 1) == 1;
+  int fd = *(int *) client;
+  return connect (fd, (struct sockaddr *) &server_name, sizeof server_name)
+	 ? client : NULL;
 }
 
 static int shared[2];
-static volatile bool wanted;
 
 /* Look for events of shared[0] all the time. */
 static void *
@@ -1005,6 +972,65 @@ take_events (void *unused)
     }
   return NULL;
 }
+
+/* Look at a socket while another thread waits in connect(). */
+static bool
+connects_without_lock (void)
+{
+  pthread_t thread, unused;
+  void *failed;
+  int listener = listen_unix ();
+
+  shared[0] = socket (AF_UNIX, SOCK_STREAM, 0);
+  pthread_create (&thread, NULL, connect_unix, &shared[0]);
+  usleep (200000);
+  double begin = now ();
+  readable (shared[0], 50);
+  bool passed = now () - begin < 500;
+
+  pthread_create (&unused, NULL, take_events, NULL);
+  accept (listener, NULL, NULL);
+  pthread_join (thread, &failed);
+  unlink (server_name.sun_path);
+  return passed && !failed;
+}
+
+static bool
+accepts_with_flags (void)
+{
+  pthread_t thread;
+  int listener = listen_unix (), client = socket (AF_UNIX, SOCK_STREAM, 0);
+
+  pthread_create (&thread, NULL, connect_unix, &client);
+  int fd = accept4 (listener, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+  unlink (server_name.sun_path);
+  return fd >= 0 && fcntl (fd, F_GETFL) & O_NONBLOCK
+	 && fcntl (fd, F_GETFD) & FD_CLOEXEC;
+}
+
+static bool
+connects_in_child (void)
+{
+  char c;
+  int listener = listen_unix (), client = socket (AF_UNIX, SOCK_STREAM, 0);
+
+  /* It isn't connected yet. */
+  if (recv (client, &c, 1, MSG_DONTWAIT) >= 0 || errno != EINVAL)
+    return false;
+
+  pid_t pid = fork ();
+  if (!pid)
+    {
+      _exit (connect_unix (&client) != NULL);
+    }
+  int status, fd = accept (listener, NULL, NULL);
+  write (fd, "x", 1);
+  unlink (server_name.sun_path);
+  return read (client, &c, 1) == 1 && c == 'x'
+	 && waitpid (pid, &status, 0) == pid && status == 0;
+}
+
+static volatile bool wanted;
 
 /* Send a byte to shared[0] whenever it is wanted. */
 static void *
@@ -1034,11 +1060,10 @@ misses_nothing (void)
     {
       char c;
       wanted = true;
-      if (!readable (shared[0], 2000))
+      if (!readable (shared[0], 2000) || read (shared[0], &c, 1) != 1)
 	{
 	  return false;
 	}
-      read (shared[0], &c, 1);
     }
   return true;
 }
