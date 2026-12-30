@@ -392,6 +392,8 @@ inode_t::del_my_locks (long long id, HANDLE fhdl, fhandler_base *closing)
 	      lock->del_lock_obj (fhdl);
 	      delete lock;
 	    }
+	  else
+	    prev = &lock->lf_next;
 	}
       else
 	prev = &lock->lf_next;
