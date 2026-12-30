@@ -2006,6 +2006,7 @@ class fhandler_serial: public fhandler_base
 #define CTTY_IS_VALID(c) ((c) > 0)
 
 extern DWORD mutex_timeout;
+void create_attach_mutex (void);
 DWORD acquire_attach_mutex (DWORD t);
 void release_attach_mutex (void);
 
@@ -2533,8 +2534,13 @@ class fhandler_pty_common: public fhandler_termios
 
   void resize_pseudo_console (struct winsize *);
   bool to_be_read_from_nat_pipe (void);
-  static DWORD attach_console_temporarily (DWORD target_pid);
-  static void resume_from_temporarily_attach (DWORD resume_pid);
+  struct attach_state
+  {
+    DWORD resume_pid;
+    HANDLE pty_mutex;
+  };
+  static attach_state attach_console_temporarily (DWORD target_pid, tty *ttyp);
+  static void resume_from_temporarily_attach (attach_state state);
 
  protected:
   static BOOL process_opost_output (HANDLE h, const void *ptr, ssize_t& len,

@@ -1263,9 +1263,7 @@ fhandler_console::setup_io_mutex (void)
   if (!cons_mode_mutex)
     cons_mode_mutex = CreateMutex (&sec_none, FALSE, buf);
 
-  extern HANDLE attach_mutex;
-  if (!attach_mutex)
-    attach_mutex = CreateMutex (&sec_none_nih, FALSE, NULL);
+  create_attach_mutex ();
 }
 
 inline DWORD

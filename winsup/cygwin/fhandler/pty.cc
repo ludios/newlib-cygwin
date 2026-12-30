@@ -231,7 +231,20 @@ struct pipe_reply {
   DWORD error;
 };
 
+/* A process can only be attached to one console.  So threads own this mutex
+   while they attach to another one, or while they rely on the current one.  It
+   belongs to the process, not to a pty, and stays the same until it ends. */
 HANDLE NO_COPY attach_mutex;
+
+void create_attach_mutex (void)
+{
+  if (!attach_mutex)
+    {
+      HANDLE h = CreateMutex (&sec_none_nih, FALSE, NULL);
+      if (h && InterlockedCompareExchangePointer (&attach_mutex, h, NULL))
+	CloseHandle (h);	/* Another thread was faster. */
+    }
+}
 
 DWORD acquire_attach_mutex (DWORD t)
 {
@@ -245,6 +258,30 @@ void release_attach_mutex (void)
   if (!attach_mutex)
     return;
   ReleaseMutex (attach_mutex);
+}
+
+/* While a process is attached to the console of a pty only temporarily, others
+   mustn't see that.  See get_winpid_to_hand_over ().  The mutex exists as long
+   as somebody uses it.  Any user might own it, so don't wait forever. */
+static HANDLE
+lock_console_of_pty (tty *ttyp)
+{
+  char buf[MAX_PATH];
+  shared_name (buf, ATTACH_MUTEX, ttyp->get_minor ());
+  HANDLE h = CreateMutex (&sec_all_nih, FALSE, buf);
+  if (h)
+    WaitForSingleObject (h, 1000);
+  return h;
+}
+
+static void
+unlock_console_of_pty (HANDLE h)
+{
+  if (h)
+    {
+      ReleaseMutex (h);
+      CloseHandle (h);
+    }
 }
 
 static bool isHybrid; /* Set true if the active pipe is set to nat pipe
@@ -459,11 +496,10 @@ fhandler_pty_master::fixup_pcon_cursor_position (int x, int y)
     }
   CloseHandle (pcon_owner);
   DWORD target_pid = get_ttyp ()->nat_pipe_owner_pid;
-  DWORD resume_pid =
-    fhandler_pty_common::attach_console_temporarily (target_pid);
+  attach_state state = attach_console_temporarily (target_pid, get_ttyp ());
   COORD cur_pos = {(SHORT) (x - 1), (SHORT) (y - 1)};
   SetConsoleCursorPosition (h_pcon_out, cur_pos);
-  fhandler_pty_common::resume_from_temporarily_attach (resume_pid);
+  resume_from_temporarily_attach (state);
   CloseHandle (h_pcon_out);
 }
 
@@ -665,10 +701,10 @@ fhandler_pty_master::discard_input ()
   else
     {
       DWORD target_pid = get_ttyp ()->nat_pipe_owner_pid;
-      DWORD resume_pid =
-	fhandler_pty_common::attach_console_temporarily (target_pid);
+      attach_state state =
+	attach_console_temporarily (target_pid, get_ttyp ());
       FlushConsoleInputBuffer (h_pcon_in_dupped);
-      fhandler_pty_common::resume_from_temporarily_attach (resume_pid);
+      resume_from_temporarily_attach (state);
     }
   get_ttyp ()->discard_input = true;
   ReleaseMutex (input_mutex);
@@ -760,9 +796,10 @@ fhandler_pty_master::accept_input ()
 	{
 	  /* Slave attaches to a different console than master.
 	     Therefore reattach here. */
-	  DWORD resume_pid = attach_console_temporarily (target_pid);
+	  attach_state state =
+	    attach_console_temporarily (target_pid, get_ttyp ());
 	  cp_to = GetConsoleCP ();
-	  resume_from_temporarily_attach (resume_pid);
+	  resume_from_temporarily_attach (state);
 	}
       else
 	cp_to = GetConsoleCP ();
@@ -1035,12 +1072,7 @@ fhandler_pty_slave::open (int flags, mode_t)
       errmsg = "open pipe switch mutex failed, %E";
       goto err;
     }
-  if (!(attach_mutex
-	= get_ttyp ()->open_mutex (ATTACH_MUTEX, MAXIMUM_ALLOWED)))
-    {
-      errmsg = "open attach mutex failed, %E";
-      goto err;
-    }
+  create_attach_mutex ();
   shared_name (buf, INPUT_AVAILABLE_EVENT, get_minor ());
   if (!(input_available_event = OpenEvent (MAXIMUM_ALLOWED, TRUE, buf)))
     {
@@ -2864,10 +2896,11 @@ fhandler_pty_master::write (const void *ptr, size_t len)
 	{
 	  if (!nat_pipe_owner_self (nat_pipe_owner_pid_dupped))
 	    {
-	      DWORD resume_pid =
-		attach_console_temporarily (nat_pipe_owner_pid_dupped);
+	      attach_state state =
+		attach_console_temporarily (nat_pipe_owner_pid_dupped,
+					    get_ttyp ());
 	      GetConsoleMode (h_pcon_in_dupped, &cons_mode);
-	      resume_from_temporarily_attach (resume_pid);
+	      resume_from_temporarily_attach (state);
 	    }
 	  else
 	    GetConsoleMode (h_pcon_in_dupped, &cons_mode);
@@ -3067,7 +3100,7 @@ fhandler_pty_slave::fixup_after_fork (HANDLE parent)
   create_invisible_console ();
   /* attach_mutex is initialized not only in the fork() case, but also in
      the exec() case, since fixup_after_exec() calls fixup_after_fork(). */
-  attach_mutex = get_ttyp ()->open_mutex (ATTACH_MUTEX, MAXIMUM_ALLOWED);
+  create_attach_mutex ();
 
   generation = slave_readers[get_minor ()].generation;
 
@@ -3565,10 +3598,10 @@ wait_event:
 	{
 	  /* Slave attaches to a different console than master.
 	     Therefore reattach here. */
-	  DWORD resume_pid =
-	    attach_console_temporarily (target_pid);
+	  attach_state state =
+	    attach_console_temporarily (target_pid, p->ttyp);
 	  cp_from = GetConsoleOutputCP ();
-	  resume_from_temporarily_attach (resume_pid);
+	  resume_from_temporarily_attach (state);
 	}
       else
 	cp_from = GetConsoleOutputCP ();
@@ -3727,9 +3760,7 @@ fhandler_pty_master::setup ()
   if (!(pipe_sw_mutex = CreateMutex (&sa, FALSE, buf)))
     goto err;
 
-  errstr = shared_name (buf, ATTACH_MUTEX, unit);
-  if (!(attach_mutex = CreateMutex (&sa, FALSE, buf)))
-    goto err;
+  create_attach_mutex ();
 
   /* Create master control pipe which allows the master to duplicate
      the pty pipe handles to processes which deserve it. */
@@ -4287,6 +4318,7 @@ fhandler_pty_slave::get_winpid_to_hand_over (tty *ttyp,
       if (ttyp->nat_pipe_owner_pid == GetCurrentProcessId ())
 	current_pid = GetCurrentProcessId ();
       acquire_attach_mutex (mutex_timeout);
+      HANDLE pty_mutex = lock_console_of_pty (ttyp);
       switch_to = get_console_process_id (current_pid,
 					  false, true, true, true);
       if (!switch_to)
@@ -4295,6 +4327,7 @@ fhandler_pty_slave::get_winpid_to_hand_over (tty *ttyp,
       if (!switch_to && ttyp->pcon_activated)
 	switch_to = get_console_process_id (current_pid,
 					    false, false, false, false);
+      unlock_console_of_pty (pty_mutex);
       release_attach_mutex ();
     }
   return switch_to;
@@ -4685,10 +4718,10 @@ fhandler_pty_slave::transfer_input (tty::xfer_dir dir, HANDLE from, tty *ttyp,
       if (h_pcon_in)
 	{
 	  DWORD target_pid = ttyp->nat_pipe_owner_pid;
-	  DWORD resume_pid = attach_console_temporarily (target_pid);
+	  attach_state state = attach_console_temporarily (target_pid, ttyp);
 	  GetConsoleMode (h_pcon_in, &con_mode);
 	  SetConsoleMode (h_pcon_in, con_mode | ENABLE_VIRTUAL_TERMINAL_INPUT);
-	  resume_from_temporarily_attach (resume_pid);
+	  resume_from_temporarily_attach (state);
 	}
     }
 
@@ -4809,9 +4842,9 @@ fhandler_pty_slave::transfer_input (tty::xfer_dir dir, HANDLE from, tty *ttyp,
   if (h_pcon_in)
     {
       DWORD target_pid = ttyp->nat_pipe_owner_pid;
-      DWORD resume_pid = attach_console_temporarily (target_pid);
+      attach_state state = attach_console_temporarily (target_pid, ttyp);
       SetConsoleMode (h_pcon_in, con_mode);
-      resume_from_temporarily_attach (resume_pid);
+      resume_from_temporarily_attach (state);
       CloseHandle (h_pcon_in);
     }
 
@@ -4965,14 +4998,14 @@ fhandler_pty_slave::setpgid_aux (pid_t pid)
     {
       bool attach_restore = false;
       HANDLE from = get_handle_nat ();
-      DWORD resume_pid = 0;
+      attach_state state = { 0, NULL };
       if (get_ttyp ()->pcon_activated && get_ttyp ()->nat_pipe_owner_pid
 	  && !get_console_process_id (get_ttyp ()->nat_pipe_owner_pid, true))
 	{
 	  from = get_handle_from_process (get_ttyp ()->nat_pipe_owner_pid,
 					  get_ttyp ()->h_pcon_in, true);
 	  DWORD target_pid = get_ttyp ()->nat_pipe_owner_pid;
-	  resume_pid = attach_console_temporarily (target_pid);
+	  state = attach_console_temporarily (target_pid, get_ttyp ());
 	  attach_restore = true;
 	}
       else
@@ -4980,7 +5013,7 @@ fhandler_pty_slave::setpgid_aux (pid_t pid)
       transfer_input (tty::to_cyg, from, get_ttyp (), input_available_event,
 		      input_transferred_to_cyg);
       if (attach_restore)
-	resume_from_temporarily_attach (resume_pid);
+	resume_from_temporarily_attach (state);
       else
 	release_attach_mutex ();
     }
@@ -5018,13 +5051,14 @@ fhandler_pty_slave::release_ownership_of_nat_pipe (tty *ttyp,
     }
 }
 
-DWORD
-fhandler_pty_common::attach_console_temporarily (DWORD target_pid)
+fhandler_pty_common::attach_state
+fhandler_pty_common::attach_console_temporarily (DWORD target_pid, tty *ttyp)
 {
   DWORD resume_pid = 0;
   acquire_attach_mutex (mutex_timeout);
   if (target_pid == GetCurrentProcessId ())
-    return target_pid;
+    return { target_pid, NULL };
+  HANDLE pty_mutex = lock_console_of_pty (ttyp);
   pinfo pinfo_resume (myself->ppid);
   if (pinfo_resume)
     resume_pid = pinfo_resume->dwProcessId;
@@ -5037,12 +5071,13 @@ fhandler_pty_common::attach_console_temporarily (DWORD target_pid)
       AttachConsole (target_pid);
       init_console_handler (false);
     }
-  return console_exists ? resume_pid : (DWORD) -1;
+  return { console_exists ? resume_pid : (DWORD) -1, pty_mutex };
 }
 
 void
-fhandler_pty_common::resume_from_temporarily_attach (DWORD resume_pid)
+fhandler_pty_common::resume_from_temporarily_attach (attach_state state)
 {
+  DWORD resume_pid = state.resume_pid;
   if (resume_pid == GetCurrentProcessId ())
     {
       release_attach_mutex ();
@@ -5057,6 +5092,7 @@ fhandler_pty_common::resume_from_temporarily_attach (DWORD resume_pid)
 	  AttachConsole (ATTACH_PARENT_PROCESS);
       init_console_handler (false);
     }
+  unlock_console_of_pty (state.pty_mutex);
   release_attach_mutex ();
 }
 

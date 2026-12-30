@@ -371,10 +371,11 @@ fhandler_termios::process_sigs (char c, tty* ttyp, fhandler_termios *fh)
 	     which the target process is attaching before sending the
 	     CTRL_C_EVENT. After sending the event, reattach to the
 	     console to which the process was previously attached.  */
-	  DWORD resume_pid = 0;
+	  fhandler_pty_common::attach_state state = { 0, NULL };
 	  if (fh && !fh->is_console ())
-	    resume_pid =
-	      fhandler_pty_common::attach_console_temporarily (p->dwProcessId);
+	    state =
+	      fhandler_pty_common::attach_console_temporarily (p->dwProcessId,
+							       ttyp);
 	  if (fh && p == myself && being_debugged ())
 	    { /* Avoid deadlock in gdb on console. */
 	      if (fh->is_console ())
@@ -403,7 +404,7 @@ fhandler_termios::process_sigs (char c, tty* ttyp, fhandler_termios *fh)
 		 before sending CTRL_C_EVENT. In this case, closing
 		 pseudo console is necessary. */
 	      fhandler_pty_slave::release_ownership_of_nat_pipe (ttyp, fh);
-	      fhandler_pty_common::resume_from_temporarily_attach (resume_pid);
+	      fhandler_pty_common::resume_from_temporarily_attach (state);
 	    }
 	  need_discard_input = true;
 	}
