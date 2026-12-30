@@ -85,12 +85,11 @@ details. */
 static int select (int, fd_set *, fd_set *, fd_set *, LONGLONG);
 
 /* The main select code.  */
-extern "C" int
-pselect (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
-	const struct timespec *to, const sigset_t *set)
+static int __attribute__ ((noinline))
+pselect_worker (int maxfds, fd_set *readfds, fd_set *writefds,
+		fd_set *exceptfds, const struct timespec *to,
+		const sigset_t *set)
 {
-  sigset_t oldset = _my_tls.sigmask;
-
   __try
     {
       if (set)
@@ -124,14 +123,24 @@ pselect (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
 	}
       syscall_printf ("%R = select (%d, %p, %p, %p, %p)", res, maxfds, readfds,
 		      writefds, exceptfds, to);
-
-      if (set)
-	set_signal_mask (_my_tls.sigmask, oldset);
       return res;
     }
   __except (EFAULT) {}
   __endtry
   return -1;
+}
+
+extern "C" int
+pselect (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
+	const struct timespec *to, const sigset_t *set)
+{
+  sigset_t oldset = _my_tls.sigmask;
+  int res = pselect_worker (maxfds, readfds, writefds, exceptfds, to, set);
+
+  /* Do this even if a pointer was invalid. */
+  if (set)
+    set_signal_mask (_my_tls.sigmask, oldset);
+  return res;
 }
 
 /* select () is just a wrapper on pselect (). */

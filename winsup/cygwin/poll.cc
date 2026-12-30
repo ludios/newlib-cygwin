@@ -143,47 +143,75 @@ do_poll (struct pollfd *fds, nfds_t nfds, int timeout)
   return ret + invalid_fds;
 }
 
+/* This has its own function, so that ppoll() can restore the signal mask after a
+   fault. */
+static int __attribute__ ((noinline))
+poll_worker (struct pollfd *fds, nfds_t nfds, int timeout)
+{
+  __try
+    {
+      LONGLONG start = get_clock (CLOCK_MONOTONIC)->usecs ();
+      int ret = do_poll (fds, nfds, timeout);
+
+      /* If another thread closes a descriptor meanwhile, select() fails, but
+	 poll() shouldn't.  So look again, which sets POLLNVAL for that
+	 descriptor.  Do this only once, so that it can't go on forever if the
+	 error has another cause. */
+      if (ret < 0 && get_errno () == EBADF)
+	{
+	  if (timeout > 0)
+	    {
+	      LONGLONG now = get_clock (CLOCK_MONOTONIC)->usecs ();
+	      timeout = MAX (timeout - (now - start) / 1000, 0);
+	    }
+	  ret = do_poll (fds, nfds, timeout);
+	}
+      return ret;
+    }
+  __except (EFAULT) {}
+  __endtry
+  return -1;
+}
+
 extern "C" int
 poll (struct pollfd *fds, nfds_t nfds, int timeout)
 {
-  LONGLONG start = get_clock (CLOCK_MONOTONIC)->usecs ();
-  int ret = do_poll (fds, nfds, timeout);
+  return poll_worker (fds, nfds, timeout);
+}
 
-  /* If another thread closes a descriptor meanwhile, select() fails, but poll()
-     shouldn't.  So look again, which sets POLLNVAL for that descriptor.  Do this
-     only once, so that it can't go on forever if the error has another cause. */
-  if (ret < 0 && get_errno () == EBADF)
+/* Copy the arguments, which may be invalid pointers. */
+static int __attribute__ ((noinline))
+get_ppoll_args (const struct timespec *timeout_ts, int &timeout,
+		const sigset_t *sigmask, sigset_t &mask)
+{
+  __try
     {
-      if (timeout > 0)
-	{
-	  LONGLONG now = get_clock (CLOCK_MONOTONIC)->usecs ();
-	  timeout = MAX (timeout - (now - start) / 1000, 0);
-	}
-      ret = do_poll (fds, nfds, timeout);
+      if (sigmask)
+	mask = *sigmask;
+      timeout = (timeout_ts == NULL)
+		? -1
+		: (timeout_ts->tv_sec * 1000 + timeout_ts->tv_nsec / 1000000);
+      return 0;
     }
-  return ret;
+  __except (EFAULT) {}
+  __endtry
+  return -1;
 }
 
 extern "C" int
 ppoll (struct pollfd *fds, nfds_t nfds, const struct timespec *timeout_ts,
        const sigset_t *sigmask)
 {
-  int timeout;
   sigset_t oldset = _my_tls.sigmask;
+  sigset_t mask;
+  int timeout;
 
-  __try
-    {
-      timeout = (timeout_ts == NULL)
-		? -1
-		: (timeout_ts->tv_sec * 1000 + timeout_ts->tv_nsec / 1000000);
-      if (sigmask)
-	set_signal_mask (_my_tls.sigmask, *sigmask);
-      int ret = poll (fds, nfds, timeout);
-      if (sigmask)
-	set_signal_mask (_my_tls.sigmask, oldset);
-      return ret;
-    }
-  __except (EFAULT) {}
-  __endtry
-  return -1;
+  if (get_ppoll_args (timeout_ts, timeout, sigmask, mask))
+    return -1;
+  if (sigmask)
+    set_signal_mask (_my_tls.sigmask, mask);
+  int ret = poll_worker (fds, nfds, timeout);
+  if (sigmask)
+    set_signal_mask (_my_tls.sigmask, oldset);
+  return ret;
 }
