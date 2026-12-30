@@ -939,8 +939,7 @@ fhandler_socket_inet::accept4 (struct sockaddr *peer, int *len, int flags)
 	  fhandler_socket_inet *sock = (fhandler_socket_inet *)
 				       build_fh_dev (dev ());
 	  if (sock && sock->set_socket_handle (res, get_addr_family (),
-					       get_socket_type (),
-					       get_socket_flags ()) == 0)
+					       get_socket_type (), flags) == 0)
 	    {
 	      sock->async_io (false); /* set_socket_handle disables async. */
 	      /* No locking necessary at this point. */
