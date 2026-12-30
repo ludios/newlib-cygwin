@@ -41,26 +41,30 @@ Bug fixes for programs in which one thread closes a descriptor (of a file, pipe,
 
 Bug fixes for sockets:
 
-- `send()` no longer loses data after a timeout (`SO_SNDTIMEO`). In upstream, it can go on after a gap, and still return as if everything had been sent.
-- `poll()` and `select()` no longer miss data if another thread or process uses the same socket. In upstream, they sometimes keep waiting although there is something to read.
+- `send()` no longer loses data after a timeout (`SO_SNDTIMEO`). In upstream, it can leave out a piece and go on after that, and what it returns doesn't tell.
+- `poll()` and `select()` no longer miss data if another thread or process uses the same socket. In upstream, they sometimes keep waiting although there is something to read. (Very rarely, they still notice it only after a second.)
 - `close()` returns when the time of `SO_LINGER` is over. In upstream, it waits until the other side has read everything, and meanwhile, other threads hang when they open or close something.
 - Unix domain sockets:
     - While one thread waits in `connect()`, others can use the socket. In upstream, `poll()` waits, too, whatever its timeout is. And if threads of one process connect to each other all the time, they can hang forever.
-    - A nonblocking `connect()` returns at once.
     - A client that connects to the socket's TCP port and sends nothing no longer makes other threads of the server hang in `open()` and `close()`. And if `accept()` rejects a client, it no longer leaves handles open.
-- `connect()` can be called again after it failed or was interrupted by a signal.
+- `connect()` can be called again after it failed or was interrupted by a signal. And it returns if another thread polls the same socket. In upstream, it can wait forever then, or return 0 although it failed.
 - A child can call `connect()` on a socket that its parent has made. In upstream, that fails with Unix domain sockets, and with others, even a nonblocking `connect()` waits, for up to 21 seconds.
-- `recv()` fails at once if the socket isn't connected. In upstream, it waits forever, or fails with EAGAIN, so Python's `ssl` can't wrap a socket before it is connected.
+- `recv()` fails at once if a TCP or Unix stream socket isn't connected. In upstream, it waits forever, or fails with EAGAIN, so the `ssl` module of Python 3.12 can't wrap a socket before it is connected.
+- `recv()` no longer hangs, unkillably, after `shutdown()`, if that was called before `connect()`.
 - `accept4()` respects `SOCK_NONBLOCK` and `SOCK_CLOEXEC`, also if the listening socket has other settings.
 
 Other bug fixes:
 
 - `poll()` reports a hangup (POLLHUP) of pipes, FIFOs and ptys, also if `events` is 0, as on Linux. In upstream, it doesn't notice it then.
-- `ppoll()` and `pselect()` wait at least as long as they should. In upstream, they don't wait at all if it is less than a millisecond, and some long timeouts end too early. After an invalid pointer, they restore the signal mask.
+- `ppoll()` and `pselect()` wait at least as long as they should. In upstream, `ppoll()` doesn't wait at all if it is less than a millisecond, and some long timeouts end too early. After an invalid pointer, they restore the signal mask.
+- `select()`, `pselect()` and `ppoll()` fail with EINVAL if the timeout is invalid, and `select()` and `poll()` with EFAULT if a pointer is, instead of crashing or waiting. If somebody sets the clock back, they don't wait longer.
+- `poll()` and `select()` only report a pipe or a FIFO as writable if 4096 bytes fit, or if it is empty, as on Linux. In upstream, programs that write shorter records need a whole CPU core while the pipe is almost full.
 - `pipe()`, `popen()` and `fcntl()` with `F_DUPFD` fail with EMFILE if there are no descriptors left. In upstream, `pipe()` and `popen()` write outside of an array then.
 - `poll()` returns at once, with POLLNVAL, if a descriptor isn't open. In upstream, if it has no timeout, it waits until another descriptor is ready, maybe forever. And it crashes if the number of the descriptor is huge.
 - `recv()` keeps to the timeout `SO_RCVTIMEO`. In upstream, it waits about a quarter longer.
-- `dup3()` with invalid flags no longer makes other threads hang when they open or close something.
+- `dup3()` with invalid flags no longer makes other threads hang when they open or close something. Neither do `accept()` with an invalid pointer, and `pthread_cancel()` during `dup2()`.
+- After `mmap()` beyond the end of a file, later anonymous mappings no longer fail with ENODEV.
+- `FreeConsole()` no longer breaks Cygwin programs that have opened a console.
 - Opening a FIFO for reading and writing no longer hangs. In upstream, that happens once in tens of thousands of times.
 - If two threads call `posix_openpt()` at the same time, each gets a pty of its own. In upstream, they often get the same one.
 - Timers made with `timerfd_create()` also work in child processes. In upstream, `read()` fails there, unless the flag `TFD_CLOEXEC` is set.
