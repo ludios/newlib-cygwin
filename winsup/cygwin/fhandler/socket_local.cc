@@ -151,6 +151,7 @@ get_inet_addr_local (const struct sockaddr *in, int inlen,
 				   FileBasicInformation);
   if (!NT_SUCCESS (status))
     {
+      NtClose (fh);
       __seterrno_from_nt_status (status);
       return SOCKET_ERROR;
     }
@@ -163,7 +164,8 @@ get_inet_addr_local (const struct sockaddr *in, int inlen,
   /* Eventually check the content and fetch the required information. */
   char buf[128];
   memset (buf, 0, sizeof buf);
-  status = NtReadFile (fh, NULL, NULL, NULL, &io, buf, 128, NULL, NULL);
+  status = NtReadFile (fh, NULL, NULL, NULL, &io, buf, sizeof buf - 1,
+		       NULL, NULL);
   NtClose (fh);
   if (NT_SUCCESS (status))
     {
@@ -175,10 +177,15 @@ get_inet_addr_local (const struct sockaddr *in, int inlen,
 	  set_errno (EBADF);
 	  return SOCKET_ERROR;
 	}
-      sscanf (buf + strlen (SOCKET_COOKIE), "%hu %c %08x-%08x-%08x-%08x",
-	      &sin.sin_port,
-	      &ctype,
-	      secret_ptr, secret_ptr + 1, secret_ptr + 2, secret_ptr + 3);
+      if (sscanf (buf + strlen (SOCKET_COOKIE), "%hu %c %08x-%08x-%08x-%08x",
+		  &sin.sin_port,
+		  &ctype,
+		  secret_ptr, secret_ptr + 1, secret_ptr + 2, secret_ptr + 3)
+	  != 6)
+	{
+	  set_errno (EBADF);
+	  return SOCKET_ERROR;
+	}
       sin.sin_port = htons (sin.sin_port);
       sin.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
       memcpy (out, &sin, sizeof sin);
