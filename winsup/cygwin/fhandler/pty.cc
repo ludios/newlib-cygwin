@@ -5126,9 +5126,9 @@ void
 fhandler_pty_common::resume_from_temporarily_attach (attach_state state)
 {
   DWORD resume_pid = state.resume_pid;
-  if (resume_pid == GetCurrentProcessId ())
+  if (resume_pid == GetCurrentProcessId () && !state.pty_mutex)
     {
-      unlock_console_of_pty (state.pty_mutex);
+      /* It was the target, so there is nothing to go back from. */
       release_attach_mutex ();
       return;
     }
