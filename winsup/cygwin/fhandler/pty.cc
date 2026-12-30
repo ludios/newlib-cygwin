@@ -2967,7 +2967,7 @@ fhandler_pty_master::write (const void *ptr, size_t len)
       if (space > 0 && n > (size_t) space)
 	n = space;
     }
-  line_edit_status status = line_edit (p, n, ti, &ret);
+  line_edit_status status = line_edit ((const char *) ptr, n, ti, &ret);
   ReleaseMutex (input_mutex);
 
   if (status > line_edit_signalled && status != line_edit_pipe_full)
