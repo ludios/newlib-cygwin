@@ -2269,8 +2269,6 @@ fhandler_console::open (int flags, mode_t)
   bool in_is_console = GetConsoleMode (h_in, &dummy);
   bool out_is_console =
     GetConsoleMode (h_out, &dummy) || GetConsoleMode (h_err, &dummy);
-  if (in_is_console)
-    CloseHandle (h_in);
   release_attach_mutex ();
 
   /* Another process may hold cons_mode_mutex while waiting for the
