@@ -2558,6 +2558,7 @@ fhandler_pty_master::wait_discarding_output (HANDLE object)
   tmp_pathbuf tp;
   char *buf = tp.c_get ();
   precise_timer timer;
+  bool all_closing = false;
 
   if (!mutex_timeout) /* In GDB, the owner of the mutex might be stopped. */
     {
@@ -2572,13 +2573,14 @@ fhandler_pty_master::wait_discarding_output (HANDLE object)
 	break;
 
       /* A process has one handle of each kind while the master is open, and a
-	 second one for echo_w while it closes the master.  Another process can
-	 inherit or close them meanwhile.  So that this never looks as if all of
-	 them were closing it, count the master's handles before and after. */
-      ULONG before = handle_count (get_output_handle ());
+	 second one for echo_w while it closes the master.  Other processes can
+	 inherit or close them between the two counts, and then it might look as
+	 if all of them were closing it.  So look twice. */
+      bool was_closing = all_closing;
       ULONG echoes = handle_count (echo_w);
-      ULONG after = handle_count (get_output_handle ());
-      if (!before || !after || echoes < 2 * MAX (before, after))
+      ULONG masters = handle_count (get_output_handle ());
+      all_closing = masters && echoes >= 2 * masters;
+      if (!was_closing || !all_closing)
 	continue;
       get_ttyp ()->output_stopped = 0;
       /* Discard at most what fits into the pipe before waiting again, as a
