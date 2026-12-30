@@ -1,4 +1,4 @@
-A personal fork of [newlib-cygwin](https://sourceware.org/git/?p=newlib-cygwin.git), the source code of [Cygwin](https://cygwin.com/). It makes terminals faster, fixes hangs and lost keyboard input in them, and fixes crashes and hangs in programs with several threads.
+A personal fork of [newlib-cygwin](https://sourceware.org/git/?p=newlib-cygwin.git), the source code of [Cygwin](https://cygwin.com/). It makes terminals faster, fixes hangs and lost keyboard input in them, fixes crashes and hangs in programs with several threads, and fixes lost data and hangs with sockets.
 
 The changes were written by an LLM, Claude Opus 5.6. Use at your own risk.
 
@@ -16,25 +16,46 @@ Speed:
 Bug fixes for terminals:
 
 - A terminal that is closed or killed during a flood of output, or after Ctrl+S, no longer hangs. In upstream, not even SIGKILL ends it.
+    - If several processes have the pty's master open, that is true once all of them close it. If one of them neither reads nor closes it, the others still wait.
 - Windows programs no longer lose their keyboard input. In upstream, they get none after another program in the same terminal has done one of these things, until that program ends:
     - It left `read()` with `longjmp()` after a signal. For example, dash does that after Ctrl+C at its prompt.
     - It cancelled a thread that was in `read()`.
     - It waited for input on one descriptor and for output on another, as ssh does.
+- What you type while a Windows program starts reaches it. In upstream, it sometimes gets something like `^[[1;1R` instead: a part of the terminal's answer to the question where the cursor is.
+- A nonblocking `write()` to a pty fails with EAGAIN if the pty is full. In upstream, it waits. And `poll()` and `select()` know that a pty or a FIFO is full, or that output was stopped with Ctrl+S, so that programs don't need a whole CPU core while they wait.
+- If a program passes an invalid pointer to `read()` or `write()`, the terminal no longer hangs. In upstream, it does until the program ends.
+- `open()` on a console no longer fails now and then with EACCES if many programs start at the same time.
+- Opening and closing ptys no longer leaves two or three handles open each time. The same is true for each call of `system()`, `popen()` and `spawn()`, which left one.
 - If a program is ended with the Task Manager or `taskkill /F` while it writes to a console, the others in this console no longer hang. In upstream, that happens if another program is started right afterwards, and lasts until that one ends.
 
 Bug fixes for programs in which one thread closes a descriptor (of a file, pipe, socket, terminal etc.) while another thread uses it:
 
-- `read()`, `write()`, `fstat()`, `select()`, `poll()`, `recv()` and other functions no longer use freed memory. In upstream, that can crash the program or damage its memory. For example, a program crashes or hangs within seconds if one thread keeps writing while another one keeps closing and reopening the descriptor.
-    - In rarer cases, that is still possible: for example, if the other thread closes a file while `mmap()` is mapping it.
+- `read()`, `write()`, `fstat()`, `mmap()`, `select()`, `poll()`, `recv()` and other functions no longer use freed memory. In upstream, that can crash the program or damage its memory. For example, a program crashes or hangs within seconds if one thread keeps writing while another one keeps closing and reopening the descriptor.
 - If the descriptor is a terminal, all programs that use this terminal can go on. In upstream, they can hang until the thread that used the descriptor ends, because it keeps a lock that it can no longer release.
 - A thread that waits for a socket in `recv()`, `accept()`, `poll()` etc. notices at once that it was closed. In upstream, it often keeps waiting, because it uses handles that Windows has given to something else by then. That can also make other sockets hang.
 - `poll()` reports POLLNVAL for the closed descriptor, and still tells which of the others are ready. In upstream, it fails, keeps waiting or crashes.
 - If the descriptor is replaced, e.g. with `dup2()`, `select()` and `poll()` go on with the new file. In upstream, they often keep waiting for the old one.
-    - They can take a second to notice that a terminal was closed or replaced. With a timerfd or a signalfd, they don't notice it while they wait, as in upstream.
+    - They can take a second to notice that a terminal was closed or replaced. With a timerfd or a signalfd, they don't notice it while they wait, as on Linux.
+- `dup2()` replaces a descriptor in one step. In upstream, the descriptor is closed for a moment, so other threads that write to it just then get EBADF.
 - `close()` on a Unix domain socket no longer hangs if the other thread is in `connect()` and the server doesn't accept the connection.
+
+Bug fixes for sockets:
+
+- `send()` no longer loses data after a timeout (`SO_SNDTIMEO`). In upstream, it can go on after a gap, and still return as if everything had been sent.
+- `poll()` and `select()` no longer miss data if another thread or process uses the same socket. In upstream, they sometimes keep waiting although there is something to read.
+- `close()` returns when the time of `SO_LINGER` is over. In upstream, it waits until the other side has read everything, and meanwhile, other threads hang when they open or close something.
+- Unix domain sockets:
+    - While one thread waits in `connect()`, others can use the socket. In upstream, `poll()` waits, too, whatever its timeout is. And if threads of one process connect to each other all the time, they can hang forever.
+    - A nonblocking `connect()` returns at once.
+    - A client that connects to the socket's TCP port and sends nothing no longer makes other threads of the server hang in `open()` and `close()`. And if `accept()` rejects a client, it no longer leaves handles open.
+- `connect()` can be called again after it failed or was interrupted by a signal.
+- `accept4()` respects `SOCK_NONBLOCK` and `SOCK_CLOEXEC`, also if the listening socket has other settings.
 
 Other bug fixes:
 
+- `poll()` reports a hangup (POLLHUP) of pipes, FIFOs and ptys, also if `events` is 0, as on Linux. In upstream, it doesn't notice it then.
+- `ppoll()` and `pselect()` wait at least as long as they should. In upstream, they don't wait at all if it is less than a millisecond, and some long timeouts end too early. After an invalid pointer, they restore the signal mask.
+- `pipe()`, `popen()` and `fcntl()` with `F_DUPFD` fail with EMFILE if there are no descriptors left. In upstream, `pipe()` and `popen()` write outside of an array then.
 - `poll()` returns at once, with POLLNVAL, if a descriptor isn't open. In upstream, if it has no timeout, it waits until another descriptor is ready, maybe forever. And it crashes if the number of the descriptor is huge.
 - `recv()` keeps to the timeout `SO_RCVTIMEO`. In upstream, it waits about a quarter longer.
 - `dup3()` with invalid flags no longer makes other threads hang when they open or close something.
@@ -61,7 +82,7 @@ This needs Docker, and nothing else. It takes a few minutes the first time, and 
 
 The script finds your Cygwin by itself, whether it is in `C:\cygwin64`, `C:\cygwin`, or elsewhere. If it doesn't, give it the directory: `install.cmd D:\cygwin64`. It shows which programs still use Cygwin, if any, and can end them. It keeps the DLL that it replaces, and puts it back by itself if Cygwin programs don't start with the new one.
 
-To check that the fixes work, run `test/test-pty.exe` from `dist/` in a Cygwin terminal. It takes about 17 seconds; without the fixes, all fourteen of its checks fail. The two checks of how fast output is also fail on Windows versions before 10 1803.
+To check that the fixes work, run `test/test-pty.exe` from `dist/` in a Cygwin terminal. It takes about 26 seconds; without the fixes, all 26 of its checks fail. The two checks of how fast output is also fail on Windows versions before 10 1803, and the one of keys typed while a Windows program starts fails before 10 1809.
 
 To check which DLL you have, run `uname -r`. For this one, it prints something like `3.7.0-dev-704-g83e10cb734f4.x86_64`: the last part is the commit that it was built from.
 
