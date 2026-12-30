@@ -239,16 +239,32 @@ fhandler_socket_local::socket (int af, int type, int protocol, int flags)
       set_errno (EPROTONOSUPPORT);
       return -1;
     }
+  if (type == SOCK_STREAM)
+    {
+      handshake_hdl = CreateFileMappingW (INVALID_HANDLE_VALUE, &sec_none,
+					  PAGE_READWRITE, 0,
+					  sizeof *handshake, NULL);
+      if (!handshake_hdl || !map_handshake ())
+	{
+	  __seterrno ();
+	  goto err;
+	}
+    }
   sock = ::socket (AF_INET, type, protocol);
   if (sock == INVALID_SOCKET)
     {
       set_winsock_errno ();
-      return -1;
+      goto err;
     }
   ret = set_socket_handle (sock, af, type, flags);
-  if (ret < 0)
-    ::closesocket (sock);
-  return ret;
+  if (ret == 0)
+    return 0;
+  ::closesocket (sock);
+err:
+  if (handshake_hdl)
+    NtClose (handshake_hdl);
+  handshake_hdl = NULL;
+  return -1;
 }
 
 int
@@ -518,85 +534,61 @@ fhandler_socket_local::af_local_send_cred ()
 }
 
 /* Go on with the client's side of the handshake, as far as that's possible
-   without waiting for the server, which does its part in accept ().  Return 1
-   if it isn't finished yet, or -1 if it failed.  evaluate_events () calls this
-   and holds wsock_mtx.  Each time, it can be another process.
-
-   Any other user can change *wsock_events, e.g. to make this process talk to
-   a wrong server.  So this only believes that the server knows the secret if
-   it has received it itself, or if somebody shows the handshake_key. */
+   without waiting for the server, which does its part in accept ().  Return 0
+   if the server knows the secret, 1 if this isn't finished yet, or -1 if it
+   failed.  evaluate_events () calls this if handshake_pending (), and holds
+   wsock_mtx.  Each time, it can be another process. */
 int
 fhandler_socket_local::af_local_connect ()
 {
   WSABUF buf;
   DWORD len, flags = 0;
 
-  if (connect_state () == connect_failed)
+  if (handshake->state == handshake_connecting)
+    return 1;
+
+  /* See start_connect ().  This might not be the process that called it. */
+  u_long nonblocking = 1;
+  ::ioctlsocket (get_socket (), FIONBIO, &nonblocking);
+
+  if (handshake->state == handshake_connected)
     {
-      WSASetLastError (wsock_events->connect_errorcode ?: WSAECONNREFUSED);
-      return -1;
+      buf = { sizeof handshake->client, (char *) &handshake->client };
+      /* Nothing has been sent yet, so there is enough space for it. */
+      if (::WSASendTo (get_socket (), &buf, 1, &len, 0, NULL, 0, NULL, NULL)
+	  || len != sizeof handshake->client)
+	goto refused;
+      debug_printf ("Sent af_local secret and credentials");
+      handshake->state = handshake_sent;
+    }
+  while (handshake->received < sizeof handshake->server)
+    {
+      buf = { (ULONG) sizeof handshake->server - handshake->received,
+	      (char *) &handshake->server + handshake->received };
+      if (::WSARecv (get_socket (), &buf, 1, &len, &flags, NULL, NULL))
+	{
+	  if (WSAGetLastError () == WSAEWOULDBLOCK)
+	    return 1;
+	  goto refused;
+	}
+      if (!len)
+	goto refused;
+      handshake->received += len;
+    }
+  if (!memcmp (handshake->server.secret, handshake->client.secret,
+	       sizeof handshake->client.secret))
+    {
+      debug_printf ("Received eid credentials: pid: %d, uid: %d, gid: %d",
+		    handshake->server.cred.pid, handshake->server.cred.uid,
+		    handshake->server.cred.gid);
+      handshake->state = handshake_done;
+      return 0;
     }
 
-  switch (wsock_events->handshake)
-    {
-    case handshake_connecting:
-      return 1;
-    case handshake_connected:
-      {
-	handshake_part part;
-	memcpy (part.secret, connect_secret, sizeof part.secret);
-	part.cred = { sec_pid, sec_uid, sec_gid };
-	buf = { sizeof part, (char *) &part };
-	/* Nothing has been sent yet, so there is enough space for it. */
-	if (::WSASendTo (get_socket (), &buf, 1, &len, 0, NULL, 0, NULL, NULL)
-	    || len != sizeof part)
-	  break;
-	debug_printf ("Sent af_local secret and credentials");
-	wsock_events->handshake = handshake_sent;
-      }
-      fallthrough;
-    case handshake_sent:
-      while (handshake_received < sizeof server_part)
-	{
-	  /* If somebody else has read the beginning, leave the rest, too. */
-	  if (wsock_events->handshake_received != handshake_received)
-	    return 1;
-	  buf = { (ULONG) sizeof server_part - handshake_received,
-		  (char *) &server_part + handshake_received };
-	  if (::WSARecv (get_socket (), &buf, 1, &len, &flags, NULL, NULL))
-	    {
-	      if (WSAGetLastError () == WSAEWOULDBLOCK)
-		return 1;
-	      goto refused;
-	    }
-	  if (!len)
-	    goto refused;
-	  handshake_received += len;
-	  wsock_events->handshake_received = handshake_received;
-	}
-      if (memcmp (server_part.secret, connect_secret, sizeof connect_secret))
-	break;
-      sec_peer_pid = server_part.cred.pid;
-      sec_peer_uid = server_part.cred.uid;
-      sec_peer_gid = server_part.cred.gid;
-      debug_printf ("Received eid credentials: pid: %d, uid: %d, gid: %d",
-		    sec_peer_pid, sec_peer_uid, sec_peer_gid);
-      memcpy (wsock_events->handshake_proof, handshake_key,
-	      sizeof handshake_key);
-      wsock_events->handshake = handshake_done;
-      return 0;
-    case handshake_done:
-      if (!memcmp (wsock_events->handshake_proof, handshake_key,
-		   sizeof handshake_key))
-	return 0;
-      break;
-    default:
-      break;
-    }
 refused:
-  debug_printf ("accept from unauthorized server");
+  debug_printf ("Handshake with the server failed, %u", WSAGetLastError ());
   ::shutdown (get_socket (), SD_BOTH);
-  wsock_events->handshake = handshake_refused;
+  handshake->state = handshake_refused;
   WSASetLastError (WSAECONNREFUSED);
   return -1;
 }
@@ -947,6 +939,7 @@ int
 fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
 {
   struct sockaddr_storage sst;
+  handshake_part client;
   int type = 0;
   bool reset = (name->sa_family == AF_UNSPEC
 		&& get_socket_type () == SOCK_DGRAM);
@@ -962,7 +955,7 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
       sst.ss_family = get_addr_family ();
     }
   else if (get_inet_addr_local (name, namelen, &sst, &namelen, &type,
-				connect_secret) == SOCKET_ERROR)
+				client.secret) == SOCKET_ERROR)
     return SOCKET_ERROR;
 
   if (get_socket_type () != type && !reset)
@@ -977,7 +970,7 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
   else
     set_peer_sun_path (name->sa_data);
 
-  bool handshake = get_socket_type () == SOCK_STREAM && !no_getpeereid ();
+  bool with_handshake = get_socket_type () == SOCK_STREAM && !no_getpeereid ();
 
   /* Initialize connect state to "connect_pending".  In the SOCK_STREAM
      case, the state is ultimately set to "connected" or "connect_failed" in
@@ -991,7 +984,7 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
      allowed to retry connecting the socket.  It's also ok (albeit ugly) to
      call connect to check if a previous non-blocking connect finished. */
   int res;
-  if (wsock_events->handshake == handshake_refused)
+  if (handshake && handshake->state == handshake_refused)
     {
       /* Winsock can't connect it again. */
       WSASetLastError (WSAECONNREFUSED);
@@ -999,31 +992,25 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
     }
   else
     {
-      /* Don't move af_local_set_cred into af_local_connect which may be called
-	 via select, possibly running under another identity. */
-      if (get_socket_type () == SOCK_STREAM
-	  && (connect_state () == unconnected
-	      || connect_state () == connect_failed))
-	{
-	  af_local_set_cred ();
-	  RtlGenRandom (handshake_key, sizeof handshake_key);
-	  handshake_received = 0;
-	}
+      /* Don't move this into af_local_connect which may be called via select,
+	 possibly running under another identity. */
+      client.cred = { getpid (), geteuid (), getegid () };
       res = try_connect ((struct sockaddr *) &sst, namelen,
-			 handshake ? handshake_connecting : handshake_none);
+			 with_handshake ? &client : NULL);
     }
   if (!res)
     {
       if (reset)
 	connect_state (unconnected);
     }
-  else if (WSAGetLastError () == WSAEWOULDBLOCK)
+  else if (WSAGetLastError () == WSAEWOULDBLOCK
+	   && !(is_nonblocking () && async_io ()))
     {
       /* The server's accept () waits for the client's part of the handshake.
 	 So if this doesn't wait for the server, try to send that right now,
 	 instead of when the program calls select () etc.  It's usually
 	 connected in less than 1 ms. */
-      if (is_nonblocking () && handshake && hold_events ())
+      if (is_nonblocking () && with_handshake && hold_events ())
 	{
 	  WaitForSingleObject (wsock_evt, 10);
 	  drop_events ();
@@ -1512,20 +1499,24 @@ fhandler_socket_local::getpeereid (pid_t *pid, uid_t *euid, gid_t *egid)
       set_errno (ENOTSUP);
       return -1;
     }
-  if (connect_state () != connected)
+  if (connect_state () != connected
+      || (handshake && handshake->state != handshake_done))
     {
       set_errno (ENOTCONN);
       return -1;
     }
 
+  struct ucred peer = { sec_peer_pid, sec_peer_uid, sec_peer_gid };
+  if (handshake)	/* This is the client. */
+    peer = handshake->server.cred;
   __try
     {
       if (pid)
-	*pid = sec_peer_pid;
+	*pid = peer.pid;
       if (euid)
-	*euid = sec_peer_uid;
+	*euid = peer.uid;
       if (egid)
-	*egid = sec_peer_gid;
+	*egid = peer.gid;
       return 0;
     }
   __except (EFAULT) {}

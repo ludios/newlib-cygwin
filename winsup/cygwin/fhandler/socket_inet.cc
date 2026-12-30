@@ -184,6 +184,8 @@ fhandler_socket_wsock::fhandler_socket_wsock () :
   wsock_users (0),
   sock_lock (SRWLOCK_INIT),
   lingering_sock (NULL),
+  handshake_hdl (NULL),
+  handshake (NULL),
   status (),
   prot_info_ptr (NULL)
 {
@@ -194,6 +196,8 @@ fhandler_socket_wsock::~fhandler_socket_wsock ()
 {
   if (prot_info_ptr)
     cfree (prot_info_ptr);
+  if (handshake)
+    UnmapViewOfFile (handshake);
 }
 
 bool
@@ -278,17 +282,33 @@ fhandler_socket_wsock::drop_events ()
       NtClose (wsock_evt);
       NtClose (wsock_mtx);
       wsock_evt = wsock_mtx = NULL;
+      if (handshake_hdl)
+	NtClose (handshake_hdl);
+      handshake_hdl = NULL;
     }
 }
 
+bool
+fhandler_socket_wsock::map_handshake (void *addr)
+{
+  handshake = (handshake_info *)
+	      MapViewOfFileEx (handshake_hdl, FILE_MAP_WRITE, 0, 0, 0, addr);
+  if (!handshake && addr)
+    return map_handshake ();
+  return !!handshake;
+}
+
 /* All processes and descriptors that share the socket share its state.  Winsock
-   doesn't tell them: in the others, getpeername () fails after connect (). */
+   doesn't tell a parent that its child has connected the socket: getpeername ()
+   still fails there. */
 void
 fhandler_socket_wsock::connect_state (conn_state state)
 {
   if (hold_events ())	/* Otherwise it might belong to another socket. */
     {
       wsock_events->connect_state = state;
+      if (state == connect_failed && handshake_pending ())
+	handshake->state = handshake_none;
       drop_events ();
     }
 }
@@ -330,11 +350,13 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 		  if (connect_state () == connect_pending)
 		    connect_state (connect_failed);
 		}
-	      else if (wsock_events->handshake == handshake_connecting)
-		wsock_events->handshake = handshake_connected;
-	      else if (wsock_events->handshake == handshake_none
-		       && connect_state () == connect_pending)
-		connect_state (connected);
+	      else if (!handshake_pending ())
+		{
+		  if (connect_state () == connect_pending)
+		    connect_state (connected);
+		}
+	      else if (handshake->state == handshake_connecting)
+		handshake->state = handshake_connected;
 	    }
 	  UNLOCK_EVENTS;
 	  /* This was the only thread or process that got the events, and it has
@@ -356,32 +378,22 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
      FD_CONNECT being requested.  Consider a server calling connect(2) and then
      immediately poll(2) with only polling for POLLIN (example: postfix), or
      select(2) just asking for descriptors ready to read. */
-  if (handshake_pending ()
-      || (connect_state () == connect_pending
-	  && wsock_events->handshake > handshake_connecting))
+  if (handshake_pending ())
     {
-      bool was_done = wsock_events->handshake == handshake_done;
-      int res = handshake_pending () ? af_local_connect () : 1;
+      int res = af_local_connect ();
       if (res > 0)
-	{
-	  /* It has to wait for the server.  Until then, the program must not
-	     know that the socket is connected, or that something has arrived.
-	     If the server closes the socket, af_local_connect () notices it,
-	     but a process that doesn't take part in the handshake must not
-	     read what the server has sent before. */
-	  hidden = FD_CONNECT | FD_READ | FD_WRITE;
-	  if (!handshake_pending ())
-	    hidden |= FD_CLOSE;
-	}
+	/* It has to wait for the server.  Until then, the program must not know
+	   that the socket is connected, or that something has arrived.  If the
+	   server closes the socket, af_local_connect () notices it. */
+	hidden = FD_CONNECT | FD_READ | FD_WRITE | FD_CLOSE;
       else
 	{
-	  handshake_pending (false);
 	  if (res)
 	    {
 	      wsock_events->connect_errorcode = WSAGetLastError ();
 	      wsock_events->events |= FD_CONNECT;
 	    }
-	  else if (!was_done)
+	  else
 	    {
 	      /* That was the server's part of the handshake.  If there is more
 		 to read, Winsock sets FD_READ again. */
@@ -389,6 +401,8 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 	      hidden = FD_READ;
 	    }
 	  connect_state (res ? connect_failed : connected);
+	  /* The events were hidden from others, which might be waiting now. */
+	  SetEvent (wsock_evt);
 	}
     }
   if ((events = events_now & ~hidden) != 0
@@ -464,19 +478,22 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 
 /* Prepare for calling Winsock's connect(), maybe again after a failure.  Do
    this first, otherwise a race condition with an already running select or
-   poll might occur. */
+   poll might occur.  The caller holds wsock_mtx.  CLIENT is what to send to the
+   server of an AF_LOCAL stream socket, or NULL. */
 void
-fhandler_socket_wsock::start_connect (handshake_state handshake)
+fhandler_socket_wsock::start_connect (const handshake_part *client)
 {
-  LOCK_EVENTS;
   if (get_socket_type () != SOCK_DGRAM)
     wsock_events->events = 0;	/* Forget what the last attempt has set. */
   wsock_events->connect_errorcode = 0;
-  wsock_events->handshake = handshake;
-  wsock_events->handshake_received = 0;
   wsock_events->connect_state = connect_pending;
-  UNLOCK_EVENTS;
-  handshake_pending (handshake != handshake_none);
+  if (handshake)
+    {
+      handshake->state = client ? handshake_connecting : handshake_none;
+      handshake->received = 0;
+      if (client)
+	handshake->client = *client;
+    }
 
   /* If this is a new socket that the parent has made, Winsock doesn't know in
      this process that WSAEventSelect () has made it nonblocking. */
@@ -484,31 +501,44 @@ fhandler_socket_wsock::start_connect (handshake_state handshake)
   ::ioctlsocket (get_socket (), FIONBIO, &nonblocking);
 }
 
-/* Call Winsock's connect (), but only if nobody has done that before, in any
-   process.  Otherwise, see how it is going, so that connect () can be called
-   again after a signal, or to wait for a nonblocking one. */
+/* Call Winsock's connect ().  But if somebody has already started to connect
+   this stream socket, in any process, see how that is going, so that connect ()
+   can be called again after a signal, or to wait for a nonblocking one. */
 int
 fhandler_socket_wsock::try_connect (const struct sockaddr *addr, int len,
-				    handshake_state handshake)
+				    const handshake_part *client)
 {
-  conn_state state = connect_state ();
+  conn_state state = unconnected;
 
+  LOCK_EVENTS;
+  state = connect_state ();
   if (state == unconnected || state == connect_failed)
-    start_connect (handshake);
-  else if (get_socket_type () == SOCK_STREAM && state == connect_pending)
+    start_connect (client);
+  UNLOCK_EVENTS;
+
+  if (get_socket_type () == SOCK_STREAM)
     {
-      int res = wait_for_events (FD_CONNECT | FD_CLOSE, 0);
-      if (res && WSAGetLastError () == WSAEWOULDBLOCK)
-	WSASetLastError (WSAEALREADY);
-      return res;
-    }
-  else if (get_socket_type () == SOCK_STREAM)
-    {
-      WSASetLastError (WSAEISCONN);
-      return SOCKET_ERROR;
+      if (state == connected || state == listener)
+	{
+	  WSASetLastError (WSAEISCONN);
+	  return SOCKET_ERROR;
+	}
+      /* With async_io (), wait_for_events () doesn't know, but Winsock does. */
+      if (state == connect_pending && !async_io ())
+	{
+	  int res = wait_for_events (FD_CONNECT | FD_CLOSE, 0);
+	  if (res && WSAGetLastError () == WSAEWOULDBLOCK)
+	    WSASetLastError (WSAEALREADY);
+	  return res;
+	}
     }
 
   int res = ::connect (get_socket (), addr, len);
+  if (!res && handshake_pending ())
+    {
+      WSASetLastError (WSAEWOULDBLOCK);
+      return SOCKET_ERROR;
+    }
   if (!res)
     connect_state (connected);
   return res;
@@ -571,7 +601,8 @@ fhandler_socket_wsock::wait_for_events (const long event_mask,
       if (connect_state () == connect_failed
 	  && get_socket_type () == SOCK_STREAM)
 	{
-	  WSASetLastError (WSAENOTCONN);
+	  WSASetLastError ((event_mask & FD_CONNECT) ? WSAECONNREFUSED
+						     : WSAENOTCONN);
 	  return SOCKET_ERROR;
 	}
 
@@ -640,6 +671,8 @@ fhandler_socket_wsock::set_close_on_exec (bool val)
 {
   set_no_inheritance (wsock_mtx, val);
   set_no_inheritance (wsock_evt, val);
+  if (handshake_hdl)
+    set_no_inheritance (handshake_hdl, val);
   if (need_fixup_before ())
     {
       close_on_exec (val);
@@ -676,6 +709,14 @@ fhandler_socket_wsock::fixup_after_fork (HANDLE parent)
 {
   fork_fixup (parent, wsock_mtx, "wsock_mtx");
   fork_fixup (parent, wsock_evt, "wsock_evt");
+  if (handshake_hdl)
+    {
+      fork_fixup (parent, handshake_hdl, "handshake_hdl");
+      /* If it has the same address as in the parent, it can't be in the way of
+	 anything that fork () has yet to copy. */
+      if (!map_handshake (handshake))
+	api_fatal ("Can't map the state of a socket after fork, %E");
+    }
   reset_users ();	/* The other threads of the parent don't exist here. */
 
   if (!need_fixup_before ())
@@ -706,8 +747,13 @@ void
 fhandler_socket_wsock::fixup_after_exec ()
 {
   reset_users ();	/* See fixup_after_fork(). */
-  if (need_fixup_before () && !close_on_exec ())
+  handshake = NULL;
+  if (close_on_exec ())
+    return;
+  if (need_fixup_before ())
     fixup_after_fork (NULL);	/* No parent handle required. */
+  else if (handshake_hdl && !map_handshake ())
+    api_fatal ("Can't map the state of a socket after exec, %E");
 }
 
 int
@@ -716,6 +762,8 @@ fhandler_socket_wsock::dup (fhandler_base *child, int flags)
   debug_printf ("here");
   fhandler_socket_wsock *fhs = (fhandler_socket_wsock *) child;
 
+  fhs->handshake_hdl = NULL;
+  fhs->handshake = NULL;	/* The destructor would unmap ours. */
   if (!DuplicateHandle (GetCurrentProcess (), wsock_mtx,
 			GetCurrentProcess (), &fhs->wsock_mtx,
 			0, TRUE, DUPLICATE_SAME_ACCESS))
@@ -732,14 +780,21 @@ fhandler_socket_wsock::dup (fhandler_base *child, int flags)
       return -1;
     }
   fhs->reset_users ();
+  if (handshake_hdl
+      && (!DuplicateHandle (GetCurrentProcess (), handshake_hdl,
+			    GetCurrentProcess (), &fhs->handshake_hdl,
+			    0, TRUE, DUPLICATE_SAME_ACCESS)
+	  || (!need_fixup_before () && !fhs->map_handshake ())))
+    {
+      __seterrno ();
+      fhs->drop_events ();
+      return -1;
+    }
   if (!need_fixup_before ())
     {
       int ret = fhandler_base::dup (child, flags);
       if (ret)
-	{
-	  NtClose (fhs->wsock_evt);
-	  NtClose (fhs->wsock_mtx);
-	}
+	fhs->drop_events ();
       return ret;
     }
 
@@ -755,8 +810,7 @@ fhandler_socket_wsock::dup (fhandler_base *child, int flags)
 	return 0;
     }
   cygheap->fdtab.dec_need_fixup_before ();
-  NtClose (fhs->wsock_evt);
-  NtClose (fhs->wsock_mtx);
+  fhs->drop_events ();
   return -1;
 }
 
@@ -961,7 +1015,7 @@ fhandler_socket_inet::connect (const struct sockaddr *name, int namelen)
      Check for either unconnected or connect_failed since in both cases it's
      allowed to retry connecting the socket.  It's also ok (albeit ugly) to
      call connect to check if a previous non-blocking connect finished. */
-  int res = try_connect ((struct sockaddr *) &sst, namelen, handshake_none);
+  int res = try_connect ((struct sockaddr *) &sst, namelen);
   if (!res)
     {
       if (reset)
@@ -1215,6 +1269,8 @@ fhandler_socket_wsock::close (int flag)
   ReleaseSRWLockExclusive (&sock_lock);
   set_no_inheritance (wsock_mtx, true);
   set_no_inheritance (wsock_evt, true);
+  if (handshake_hdl)
+    set_no_inheritance (handshake_hdl, true);
   /* Let threads that wait for the socket notice.  Other processes might share
      the event, so don't wake them up without need. */
   if (wsock_users > 1)

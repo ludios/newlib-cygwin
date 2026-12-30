@@ -592,6 +592,24 @@ enum handshake_state
   handshake_refused
 };
 
+/* What each side sends to the other */
+struct handshake_part
+{
+  int secret[4];
+  struct ucred cred;
+};
+
+/* The client's side of the handshake.  All descriptors and processes that use
+   the socket share it, so that each of them can go on with it, and nobody else
+   can access it. */
+struct handshake_info
+{
+  handshake_state state;
+  unsigned received;		/* Number of bytes in "server" */
+  handshake_part client;
+  handshake_part server;
+};
+
 /* This is shared by all processes which use the socket.  But all other users
    can read it and write to it, too, so don't put secrets here, and don't trust
    it more than necessary. */
@@ -601,10 +619,6 @@ struct wsa_event
   long events;
   int  connect_errorcode;
   pid_t owner;
-  handshake_state handshake;
-  unsigned handshake_received;	/* Number of bytes */
-  int handshake_proof[4];	/* The client's handshake_key, to prove that
-				   handshake == handshake_done is true */
   conn_state connect_state;
 };
 
@@ -726,6 +740,8 @@ class fhandler_socket_wsock: public fhandler_socket
 				   them. */
   SRWLOCK sock_lock;		/* See class locked_socket. */
   HANDLE lingering_sock;	/* What linger () waits for after close () */
+  HANDLE handshake_hdl;		/* NULL if there is no handshake_info */
+  handshake_info *handshake;
   /* Call this if no other thread uses this (copy of an) fhandler. */
   void reset_users ()
   {
@@ -733,10 +749,16 @@ class fhandler_socket_wsock: public fhandler_socket
     InitializeSRWLock (&sock_lock);
   }
   bool init_events ();
+  bool map_handshake (void *addr = NULL);
+  bool handshake_pending () const
+  {
+    return handshake && handshake->state > handshake_none
+	   && handshake->state < handshake_done;
+  }
   int wait_for_events (const long event_mask, const DWORD flags);
   bool never_readable ();
-  void start_connect (handshake_state);
-  int try_connect (const struct sockaddr *, int, handshake_state);
+  void start_connect (const handshake_part *);
+  int try_connect (const struct sockaddr *, int, const handshake_part * = NULL);
  public:
   bool hold_events ();
   void drop_events ();
@@ -751,12 +773,10 @@ class fhandler_socket_wsock: public fhandler_socket
     unsigned saw_shutdown_read     : 1; /* Socket saw a SHUT_RD */
     unsigned saw_shutdown_write    : 1; /* Socket saw a SHUT_WR */
     unsigned saw_reuseaddr	   : 1; /* Socket saw SO_REUSEADDR call */
-    unsigned handshake_pending	   : 1; /* This or the duplicated descriptor
-					   does the AF_LOCAL handshake */
    public:
     status_flags () :
       async_io (0), saw_shutdown_read (0), saw_shutdown_write (0),
-      saw_reuseaddr (0), handshake_pending (0)
+      saw_reuseaddr (0)
       {}
   } status;
  public:
@@ -764,7 +784,6 @@ class fhandler_socket_wsock: public fhandler_socket
   IMPLEMENT_STATUS_FLAG (bool, saw_shutdown_read)
   IMPLEMENT_STATUS_FLAG (bool, saw_shutdown_write)
   IMPLEMENT_STATUS_FLAG (bool, saw_reuseaddr)
-  IMPLEMENT_STATUS_FLAG (bool, handshake_pending)
   conn_state connect_state () const
   {
     return wsock_events ? wsock_events->connect_state : unconnected;
@@ -918,15 +937,6 @@ class fhandler_socket_local: public fhandler_socket_wsock
   pid_t sec_peer_pid;
   uid_t sec_peer_uid;
   gid_t sec_peer_gid;
-
-  /* What one side of a stream socket sends to the other first */
-  struct handshake_part
-  {
-    int secret[4];
-    struct ucred cred;
-  } server_part;
-  unsigned handshake_received;	/* Number of bytes in server_part */
-  int handshake_key[4];		/* Known to all who can do the handshake */
 
   void af_local_set_secret (char *);
   void af_local_setblocking (bool &, bool &);
