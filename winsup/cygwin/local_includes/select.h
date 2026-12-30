@@ -27,6 +27,7 @@ struct select_record
   bool windows_handle;
   bool read_ready, write_ready, except_ready;
   bool read_selected, write_selected, except_selected;
+  bool hup_selected;	/* poll() wants to know if the other end is closed. */
   bool except_on_write;
   int (*startup) (select_record *, class select_stuff *);
   int (*peek) (select_record *, bool);
@@ -46,7 +47,7 @@ struct select_record
     fd (0), h (NULL), fh (NULL), tls (&_my_tls), thread_errno (0),
     windows_handle (false), read_ready (false), write_ready (false),
     except_ready (false), read_selected (false), write_selected (false),
-    except_selected (false), except_on_write (false),
+    except_selected (false), hup_selected (false), except_on_write (false),
     startup (NULL), peek (NULL), verify (NULL), cleanup (NULL),
     next (NULL), fh_data_union (NULL) {}
   select_record (int);
@@ -107,6 +108,7 @@ public:
 
   ~select_stuff ();
   bool return_on_signal;
+  bool for_poll;
   bool always_ready, windows_used;
   select_record start;
 
@@ -128,7 +130,8 @@ public:
   void cleanup ();
   void destroy ();
 
-  select_stuff (): return_on_signal (false), always_ready (false),
+  select_stuff (): return_on_signal (false), for_poll (false),
+		   always_ready (false),
 		   windows_used (false), start (),
 		   device_specific_console (NULL),
 		   device_specific_pipe (NULL),
@@ -140,6 +143,7 @@ public:
 };
 
 bool timeout_to_us (const struct timespec *, LONGLONG &);
+int select_for_poll (int, fd_set *, fd_set *, fd_set *, LONGLONG);
 
 extern "C" int cygwin_select (int , fd_set *, fd_set *, fd_set *,
 			      struct timeval *to);

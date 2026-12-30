@@ -21,6 +21,33 @@
 #include "sigproc.h"
 #include "select.h"
 
+/* What poll() reports if the other end is closed, or 0 if it can't tell. */
+short
+fhandler_pipe::poll_hup ()
+{
+  switch (get_device ())
+    {
+    case FH_PIPER:
+      return POLLHUP;
+    case FH_PIPEW:
+      return POLLERR;
+    default:
+      return 0;
+    }
+}
+
+short
+fhandler_fifo::poll_hup ()
+{
+  return reader ? POLLHUP : writer ? POLLERR : 0;
+}
+
+short
+fhandler_pty_common::poll_hup ()
+{
+  return POLLHUP;
+}
+
 /* us is the timeout in microseconds, or -1 if there is none. */
 static int
 do_poll (struct pollfd *fds, nfds_t nfds, LONGLONG us)
@@ -54,13 +81,14 @@ do_poll (struct pollfd *fds, nfds_t nfds, LONGLONG us)
   for (unsigned int i = 0; i < nfds; ++i)
     {
       fds[i].revents = 0;
-      if (!cygheap->fdtab.not_open (fds[i].fd))
+      cygheap_fdget cfd (fds[i].fd, false, false);
+      if (cfd >= 0)
 	{
 	  if (fds[i].events & POLLIN)
 	    FD_SET(fds[i].fd, read_fds);
 	  if (fds[i].events & POLLOUT)
 	    FD_SET(fds[i].fd, write_fds);
-	  if (fds[i].events & POLLPRI)
+	  if ((fds[i].events & POLLPRI) || cfd->poll_hup ())
 	    FD_SET(fds[i].fd, except_fds);
 	}
       else if (fds[i].fd >= 0)
@@ -82,10 +110,7 @@ do_poll (struct pollfd *fds, nfds_t nfds, LONGLONG us)
       us = 0;
     }
 
-  struct timespec ts = { us / USPERSEC,
-			 (long) (us % USPERSEC * (NSPERSEC/USPERSEC)) };
-  int ret = pselect (max_fd + 1, read_fds, write_fds, except_fds,
-		     us < 0 ? NULL : &ts, NULL);
+  int ret = select_for_poll (max_fd + 1, read_fds, write_fds, except_fds, us);
   /* timeout, signal, whatever?  Return.  If invalid fds exist, return with
      their number. */
   if (ret <= 0)
@@ -132,9 +157,9 @@ do_poll (struct pollfd *fds, nfds_t nfds, LONGLONG us)
 		  if ((fds[i].events & POLLOUT)
 		      && FD_ISSET(fds[i].fd, write_fds))
 		    fds[i].revents |= POLLOUT;
-		  if ((fds[i].events & POLLPRI)
-		      && FD_ISSET(fds[i].fd, except_fds))
-		    fds[i].revents |= POLLPRI;
+		  if (FD_ISSET(fds[i].fd, except_fds))
+		    fds[i].revents |= cfd->poll_hup ()
+				      ?: (fds[i].events & POLLPRI);
 		}
 	    }
 	  if (fds[i].revents)

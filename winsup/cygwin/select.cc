@@ -82,7 +82,7 @@ details. */
       return -1; \
     }
 
-static int select (int, fd_set *, fd_set *, fd_set *, LONGLONG);
+static int select (int, fd_set *, fd_set *, fd_set *, LONGLONG, bool = false);
 
 /* Convert to microseconds, rounding up, or to -1 if to is NULL.  Return false
    if it is invalid. */
@@ -154,6 +154,17 @@ pselect (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
   return res;
 }
 
+/* This is select() with a timeout in microseconds, or -1.  In addition, it
+   tells in exceptfds if the other end of a pipe, FIFO or pty is closed.  See
+   poll_hup(). */
+int
+select_for_poll (int maxfds, fd_set *readfds, fd_set *writefds,
+		 fd_set *exceptfds, LONGLONG us)
+{
+  pthread_testcancel ();
+  return select (maxfds, readfds, writefds, exceptfds, us, true);
+}
+
 /* select () is just a wrapper on pselect (). */
 extern "C" int
 cygwin_select (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
@@ -175,7 +186,7 @@ cygwin_select (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
    for the sel variable.  */
 static int
 select (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
-	LONGLONG us)
+	LONGLONG us, bool for_poll)
 {
   select_stuff::wait_states wait_state = select_stuff::select_set_zero;
   bool last_look = false;
@@ -186,6 +197,7 @@ select (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
 
   select_stuff sel;
   sel.return_on_signal = 0;
+  sel.for_poll = for_poll;
 
   /* Allocate fd_set structures to store incoming fd sets. */
   fd_set *readfds_in = allocfd_set (maxfds);
@@ -401,6 +413,8 @@ select_stuff::test_and_set (int i, fd_set *readfds, fd_set *writefds,
     goto err;
   if (UNIX_FD_ISSET (i, exceptfds) && !s->fh->select_except (this))
     goto err; /* error */
+  if (UNIX_FD_ISSET (i, exceptfds) && for_poll && s->fh->poll_hup ())
+    s->hup_selected = true;
 
   if (s->read_ready || s->write_ready || s->except_ready)
     always_ready = true;
@@ -679,6 +693,17 @@ no_verify (select_record *, fd_set *, fd_set *, fd_set *)
   return 0;
 }
 
+/* Return whether the reading end of a pipe or FIFO is closed. */
+static bool
+writable_pipe_closed (HANDLE h)
+{
+  IO_STATUS_BLOCK iosb;
+  FILE_PIPE_LOCAL_INFORMATION fpli;
+  return NT_SUCCESS (NtQueryInformationFile (h, &iosb, &fpli, sizeof (fpli),
+					     FilePipeLocalInformation))
+	 && fpli.NamedPipeState == FILE_PIPE_CLOSING_STATE;
+}
+
 ssize_t
 pipe_data_available (int fd, fhandler_base *fh, HANDLE h, int mode)
 {
@@ -778,6 +803,22 @@ pipe_data_available (int fd, fhandler_base *fh, HANDLE h, int mode)
 
 SRWLOCK ptym_peek_lock = SRWLOCK_INIT;
 
+/* Return whether the other end of a pipe or pty is closed. */
+static bool
+other_end_closed (fhandler_base *fh)
+{
+  if (fh->get_major () == DEV_PTYM_MAJOR)
+    return fh->hit_eof ();
+  if (fh->get_device () != FH_PIPEW)
+    {
+      DWORD n;
+      return !PeekNamedPipe (fh->get_handle (), NULL, 0, NULL, &n, NULL)
+	     && (GetLastError () == ERROR_BROKEN_PIPE
+		 || GetLastError () == ERROR_PIPE_NOT_CONNECTED);
+    }
+  return writable_pipe_closed (fh->get_handle ());
+}
+
 static int
 peek_pipe (select_record *s, bool from_select)
 {
@@ -857,6 +898,9 @@ peek_pipe (select_record *s, bool from_select)
     }
 
 out:
+  if (s->hup_selected && other_end_closed (fh))
+    gotone += s->except_ready = true;
+
   h = fh->get_output_handle ();
   if (s->write_selected && dev != FH_PIPER)
     {
@@ -1023,8 +1067,10 @@ peek_fifo (select_record *s, bool from_select)
 
   int gotone = 0;
   fhandler_fifo *fh = (fhandler_fifo *) s->fh;
+  bool hup_on_read = s->hup_selected
+		     && (fh->get_flags () & O_ACCMODE) != O_WRONLY;
 
-  if (s->read_selected)
+  if (s->read_selected || hup_on_read)
     {
       if (s->read_ready)
 	{
@@ -1063,7 +1109,8 @@ peek_fifo (select_record *s, bool from_select)
 		  select_printf ("read: %s, ready for read", fh->get_name ());
 		  fh->fifo_client_unlock ();
 		  fh->reading_unlock ();
-		  gotone += s->read_ready = true;
+		  if (s->read_selected)
+		    gotone += s->read_ready = true;
 		  goto out;
 		}
 	    }
@@ -1082,13 +1129,18 @@ peek_fifo (select_record *s, bool from_select)
       if (!nconnected && fh->select_hit_eof ())
 	{
 	  select_printf ("read: %s, saw EOF", fh->get_name ());
-	  gotone += s->read_ready = true;
+	  if (s->read_selected)
+	    gotone += s->read_ready = true;
 	  if (s->except_selected)
 	    gotone += s->except_ready = true;
 	}
       fh->reading_unlock ();
     }
 out:
+  if (s->hup_selected && !hup_on_read
+      && writable_pipe_closed (fh->get_handle ()))
+    gotone += s->except_ready = true;
+
   if (s->write_selected)
     {
       ssize_t n = pipe_data_available (s->fd, fh, fh->get_handle (), PDA_WRITE);
@@ -1534,6 +1586,9 @@ peek_pty_slave (select_record *s, bool from_select)
     }
 
 out:
+  if (s->hup_selected && other_end_closed (fh))
+    gotone += s->except_ready = true;
+
   HANDLE h = ptys->get_output_handle ();
   if (s->write_selected)
     {

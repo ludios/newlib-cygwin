@@ -509,6 +509,7 @@ public:
   virtual HANDLE get_stat_handle () { return pc.handle () ?: io_handle; }
   virtual HANDLE get_echo_handle () const { return NULL; }
   virtual bool hit_eof () {return false;}
+  virtual short poll_hup () { return 0; }
   virtual select_record *select_read (select_stuff *);
   virtual select_record *select_write (select_stuff *);
   virtual select_record *select_except (select_stuff *);
@@ -1298,6 +1299,7 @@ public:
 
   bool ispipe() const { return true; }
   void set_pipe_buf_size ();
+  short poll_hup ();
 
   void set_popen_pid (pid_t pid) {popen_pid = pid;}
   pid_t get_popen_pid () const {return popen_pid;}
@@ -1551,6 +1553,7 @@ public:
   { return !nwriters () && !IsEventSignalled (writer_opening); }
   /* Special EOF test needed by select.cc:peek_fifo(). */
   bool select_hit_eof () { return hit_eof () && writer_opened (); }
+  short poll_hup ();
   int get_nhandlers () const { return nhandlers; }
   fifo_client_handler &get_fc_handler (int i) { return fc_handler[i]; }
   PUNICODE_STRING get_pipe_name ();
@@ -2490,6 +2493,7 @@ class fhandler_pty_common: public fhandler_termios
   select_record *select_read (select_stuff *);
   select_record *select_write (select_stuff *);
   select_record *select_except (select_stuff *);
+  short poll_hup ();
 
   fhandler_pty_common (void *) {}
 
