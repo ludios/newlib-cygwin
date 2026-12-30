@@ -603,6 +603,7 @@ struct wsa_event
   handshake_state handshake;
   unsigned handshake_received;	/* Number of bytes */
   struct ucred peer_cred;	/* Valid if handshake == handshake_done */
+  bool connect_called;		/* By any process, successfully or not */
 };
 
 class fhandler_socket: public fhandler_base
@@ -731,6 +732,7 @@ class fhandler_socket_wsock: public fhandler_socket
   }
   bool init_events ();
   int wait_for_events (const long event_mask, const DWORD flags);
+  bool never_readable ();
   void start_connect (handshake_state handshake);
  public:
   bool hold_events ();

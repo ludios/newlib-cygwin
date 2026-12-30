@@ -1248,7 +1248,12 @@ fhandler_socket_local::recv_internal (LPWSAMSG wsamsg, bool use_recvmsg)
      Example (hexchat): Parent process creates socket, forks, child process
      calls connect, parent process calls read.  Even if the event handling
      allows to check for FD_CONNECT in the parent, there is always yet another
-     scenario we can easily break. */
+     scenario we can easily break.  But never_readable () covers this one. */
+  if (never_readable ())
+    {
+      set_errno (EINVAL);
+      return SOCKET_ERROR;
+    }
 
   DWORD wait_flags = wsamsg->dwFlags;
   bool waitall = !!(wait_flags & MSG_WAITALL);

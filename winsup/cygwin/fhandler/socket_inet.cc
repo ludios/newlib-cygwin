@@ -452,6 +452,7 @@ fhandler_socket_wsock::start_connect (handshake_state handshake)
   wsock_events->connect_errorcode = 0;
   wsock_events->handshake = handshake;
   wsock_events->handshake_received = 0;
+  wsock_events->connect_called = true;
   UNLOCK_EVENTS;
   connect_state (connect_pending);
 
@@ -459,6 +460,26 @@ fhandler_socket_wsock::start_connect (handshake_state handshake)
      this process that WSAEventSelect () has made it nonblocking. */
   u_long nonblocking = 1;
   ::ioctlsocket (get_socket (), FIONBIO, &nonblocking);
+}
+
+/* Is this a stream socket that isn't connected, so that waiting for something
+   to read makes no sense?  Winsock never signals an event for it then.
+
+   If another process, such as a child, has connected the socket, neither the
+   connect_state nor Winsock's getpeername () know about it, but connect_called
+   is set.  If something other than Cygwin has connected the socket before this
+   process got it, only getpeername () knows. */
+bool
+fhandler_socket_wsock::never_readable ()
+{
+  if (get_socket_type () != SOCK_STREAM || connect_state () == connected
+      || (wsock_events->connect_called && connect_state () != connect_failed))
+    return false;
+
+  struct sockaddr_storage peer;
+  int len = sizeof peer;
+  return ::getpeername (get_socket (), (struct sockaddr *) &peer, &len)
+	 && WSAGetLastError () == WSAENOTCONN;
 }
 
 int
@@ -1204,7 +1225,12 @@ fhandler_socket_inet::recv_internal (LPWSAMSG wsamsg, bool use_recvmsg)
      Example (hexchat): Parent process creates socket, forks, child process
      calls connect, parent process calls read.  Even if the event handling
      allows to check for FD_CONNECT in the parent, there is always yet another
-     scenario we can easily break. */
+     scenario we can easily break.  But never_readable () covers this one. */
+  if (never_readable ())
+    {
+      set_errno (ENOTCONN);
+      return SOCKET_ERROR;
+    }
 
   DWORD wait_flags = wsamsg->dwFlags;
   bool waitall = !!(wait_flags & MSG_WAITALL);
