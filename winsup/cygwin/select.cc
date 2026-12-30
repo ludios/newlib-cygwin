@@ -171,12 +171,20 @@ cygwin_select (int maxfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
 	       struct timeval *to)
 {
   struct timespec ts;
-  if (to)
+  __try
     {
-      /* Like Linux, allow a second or more in tv_usec. */
-      ts.tv_sec = to->tv_sec + to->tv_usec / USPERSEC;
-      ts.tv_nsec = (to->tv_usec % USPERSEC) * (NSPERSEC/USPERSEC);
+      if (to)
+	{
+	  /* Like Linux, allow a second or more in tv_usec. */
+	  ts.tv_sec = to->tv_sec + to->tv_usec / USPERSEC;
+	  ts.tv_nsec = (to->tv_usec % USPERSEC) * (NSPERSEC/USPERSEC);
+	}
     }
+  __except (EFAULT)
+    {
+      return -1;
+    }
+  __endtry
   return pselect (maxfds, readfds, writefds, exceptfds,
 		  to ? &ts : NULL, NULL);
 }
