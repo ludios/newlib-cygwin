@@ -851,6 +851,24 @@ dtable::dup3 (int oldfd, int newfd, int flags)
       goto done;
     }
 
+  /* Check this before duplicating anything: a terminal's descriptors all use
+     the same handles, so closing the duplicate would close those of oldfd. */
+  if (not_open (newfd))
+    {
+      if ((size_t) newfd >= size && find_unused_handle (newfd) < 0)
+	{
+	  /* couldn't extend fdtab */
+	  set_errno (EBADF);
+	  goto done;
+	}
+      if (reserved (newfd))
+	{
+	  /* Another thread is just opening it.  This is Linux's errno. */
+	  set_errno (EBUSY);
+	  goto done;
+	}
+    }
+
   if ((newfh = dup_worker (fds[oldfd], flags)) == NULL)
     {
       res = -1;
@@ -862,15 +880,6 @@ dtable::dup3 (int oldfd, int newfd, int flags)
 
   if (!not_open (newfd))
     close (newfd);
-  else if (((size_t) newfd >= size && find_unused_handle (newfd) < 0)
-	   || reserved (newfd))
-    /* couldn't extend fdtab */
-    {
-      newfh->close ();
-      res = -1;
-      set_errno (EBADF);
-      goto done;
-    }
   set_fhandler (newfd, newfh);
 
   if ((res = newfd) <= 2)
