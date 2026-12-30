@@ -748,8 +748,10 @@ fhandler_socket_wsock::dup (fhandler_base *child, int flags)
   debug_printf ("here");
   fhandler_socket_wsock *fhs = (fhandler_socket_wsock *) child;
 
+  /* If this fails, the destructor must not free what belongs to us. */
+  fhs->prot_info_ptr = NULL;
   fhs->handshake_hdl = NULL;
-  fhs->handshake = NULL;	/* The destructor would unmap ours. */
+  fhs->handshake = NULL;
   if (!DuplicateHandle (GetCurrentProcess (), wsock_mtx,
 			GetCurrentProcess (), &fhs->wsock_mtx,
 			0, TRUE, DUPLICATE_SAME_ACCESS))
