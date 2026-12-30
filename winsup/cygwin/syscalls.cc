@@ -4496,6 +4496,7 @@ popen (const char *command, const char *in_type)
     return NULL;
 
   int myix = rw == 'r' ? 0 : 1;
+  int orig_fds[2] = {fds[0], fds[1]};
 
   lock_process now;
   FILE *fp = fdopen (fds[myix], fdopen_flags);
@@ -4507,11 +4508,12 @@ popen (const char *command, const char *in_type)
 	 spawn_guts because spawn_guts is likely to be a more frequently
 	 used routine and having stdin/stdout/stderr closed and reassigned
 	 to pipe handles is an unlikely event. */
-      int orig_fds[2] = {fds[0], fds[1]};
       for (int i = 0; i < 2; i++)
 	if (fds[i] <= 2)
 	  {
 	    cygheap_fdnew newfd(3);
+	    if (newfd < 0)
+	      goto err;
 	    cygheap->fdtab.move_fd (fds[i], newfd);
 	    fds[i] = newfd;
 	  }
@@ -4573,11 +4575,15 @@ popen (const char *command, const char *in_type)
 	}
     }
 
+err:
   /* If we reach here we've seen an error but the pipe handles are open.
      Close them and return NULL. */
   int save_errno = get_errno ();
   if (fp)
     {
+      /* fclose() closes the original slot of our end of the pipe. */
+      if (fds[myix] != orig_fds[myix])
+	cygheap->fdtab.move_fd (fds[myix], orig_fds[myix]);
       /* Must fclose fp to avoid memory leak. */
       fclose (fp);
       close (fds[myix ^ 1]);
