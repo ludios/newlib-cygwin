@@ -786,9 +786,9 @@ pipe_data_available (int fd, fhandler_base *fh, HANDLE h, int mode)
 			   fpli.WriteQuotaAvailable);
 	  return fpli.WriteQuotaAvailable;
 	}
-      return PIPE_BUF; /* Workaround for native ninja. Native ninja creates
-			  pipe with size == 0, and starts cygwin process
-			  with that pipe. */
+      /* Workaround for native ninja.  Native ninja creates pipe with
+	 size == 0, and starts cygwin process with that pipe. */
+      return fpli.InboundQuota ? 0 : PIPE_BUF;
     }
   else if (fpli.ReadDataAvailable)
     {
@@ -1594,7 +1594,7 @@ out:
     {
       ssize_t n = pipe_data_available (s->fd, fh, h, PDA_WRITE);
       select_printf ("write: %s, n %d", fh->get_name (), n);
-      gotone += s->write_ready = (n > 0);
+      gotone += s->write_ready = (n > 0 && !ptys->tc ()->output_stopped);
       if (n == PDA_ERROR && s->except_selected)
 	gotone += s->except_ready = true;
     }
