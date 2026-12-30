@@ -1334,6 +1334,12 @@ fhandler_socket_local::recv_internal (LPWSAMSG wsamsg, bool use_recvmsg)
 	}
       else if (WSAGetLastError () != WSAEWOULDBLOCK)
 	break;
+      else if (saw_shutdown_read ())
+	{
+	  /* Winsock doesn't know about a shutdown () before connect (). */
+	  WSASetLastError (WSAESHUTDOWN);
+	  break;
+	}
     }
 
   if (res)
