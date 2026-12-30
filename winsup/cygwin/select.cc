@@ -730,9 +730,9 @@ pipe_data_available (int fd, fhandler_base *fh, HANDLE h, int mode)
 	 access on the write end.  */
       select_printf ("fd %d, %s, NtQueryInformationFile failed, status %y",
 		     fd, fh->get_name (), status);
-      return (mode == PDA_WRITE) ? PDA_UNKNOWN : PDA_ERROR;
+      return (mode == PDA_READ) ? PDA_ERROR : PDA_UNKNOWN;
     }
-  if (mode == PDA_WRITE)
+  if (mode != PDA_READ)
     {
       /* If there is anything available in the pipe buffer then signal
 	 that.  This means that a pipe could still block since you could
@@ -769,21 +769,28 @@ pipe_data_available (int fd, fhandler_base *fh, HANDLE h, int mode)
 	  bool orig_mode = ((fhandler_pipe *) fh)->real_non_blocking_mode;
 	  NTSTATUS status =
 	    ((fhandler_pipe *) fh)->set_pipe_non_blocking (!orig_mode);
-	  if (status == STATUS_PIPE_BUSY)
-	    return fpli.WriteQuotaAvailable; /* Not empty */
-	  else if (!NT_SUCCESS (status))
+	  if (NT_SUCCESS (status))
+	    {
+	      /* Restore pipe mode to original blocking mode */
+	      ((fhandler_pipe *) fh)->set_pipe_non_blocking (orig_mode);
+	      /* Empty */
+	      fpli.WriteQuotaAvailable = fpli.InboundQuota;
+	    }
+	  else if (status != STATUS_PIPE_BUSY)
 	    /* We cannot know actual write pipe space. */
 	    return PDA_UNKNOWN;
-	  /* Restore pipe mode to original blocking mode */
-	  ((fhandler_pipe *) fh)->set_pipe_non_blocking (orig_mode);
-	  /* Empty */
-	  fpli.WriteQuotaAvailable = fpli.InboundQuota;
 	}
       if (fpli.WriteQuotaAvailable > 0)
 	{
 	  paranoid_printf ("fd %d, %s, write: size %u, avail %u", fd,
 			   fh->get_name (), fpli.InboundQuota,
 			   fpli.WriteQuotaAvailable);
+	  /* A nonblocking write() of up to PIPE_BUF bytes writes all of them
+	     or none.  So don't call the pipe writable if they don't fit, lest
+	     the writer tries it again and again.  Linux does the same. */
+	  if (mode == PDA_SELECT
+	      && fpli.WriteQuotaAvailable < MIN (PIPE_BUF, fpli.InboundQuota))
+	    return 0;
 	  return fpli.WriteQuotaAvailable;
 	}
       /* Workaround for native ninja.  Native ninja creates pipe with
@@ -911,7 +918,9 @@ out:
 	    gotone += s->except_ready = true;
 	  return gotone;
 	}
-      ssize_t n = pipe_data_available (s->fd, fh, h, PDA_WRITE);
+      ssize_t n = pipe_data_available (s->fd, fh, h,
+				       dev == FH_PIPEW ? PDA_SELECT
+						       : PDA_WRITE);
       select_printf ("write: %s, n %d", fh->get_name (), n);
       gotone += s->write_ready = (n > 0 || n == PDA_UNKNOWN);
       if (n == PDA_ERROR && s->except_selected)
@@ -1144,7 +1153,8 @@ out:
 
   if (s->write_selected)
     {
-      ssize_t n = pipe_data_available (s->fd, fh, fh->get_handle (), PDA_WRITE);
+      ssize_t n = pipe_data_available (s->fd, fh, fh->get_handle (),
+				       PDA_SELECT);
       select_printf ("write: %s, n %d", fh->get_name (), n);
       gotone += s->write_ready = (n > 0);
       if (n == PDA_ERROR && s->except_selected)

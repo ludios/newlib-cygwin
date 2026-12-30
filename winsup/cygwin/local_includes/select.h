@@ -152,6 +152,8 @@ ssize_t pipe_data_available (int, fhandler_base *, HANDLE, int);
 
 #define PDA_READ	0x00
 #define PDA_WRITE	0x01
+#define PDA_SELECT	0x02	/* Like PDA_WRITE, but 0 if it isn't enough
+					   for write() to be sure to succeed */
 #define PDA_ERROR	-1
 #define PDA_UNKNOWN	-2
 #define PDA_NOERROR(x)	(x >= 0)
