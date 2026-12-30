@@ -879,7 +879,13 @@ dtable::dup3 (int oldfd, int newfd, int flags)
 		newfh->get_handle (), fds[oldfd]->get_handle (), newfh->get_win32_name (), fds[oldfd]->get_win32_name ());
 
   if (!not_open (newfd))
-    close (newfd);
+    {
+      /* Don't call close (), where pthread_cancel () might end this thread, and
+	 nobody could unlock the table anymore. */
+      cygheap_fdget cfd (newfd);
+      cfd->close_with_arch ();
+      cfd.release ();
+    }
   set_fhandler (newfd, newfh);
 
   if ((res = newfd) <= 2)
