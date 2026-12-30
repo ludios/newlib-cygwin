@@ -331,7 +331,7 @@ class inode_t
     uint32_t get_lock_count () /* needs get_all_locks_list() */
     { return i_lock_cnt; }
 
-    bool del_my_locks (long long id, HANDLE fhdl);
+    bool del_my_locks (long long id, HANDLE fhdl, fhandler_base *closing);
 };
 
 inode_t::~inode_t ()
@@ -358,7 +358,7 @@ inode_t::unlock_and_remove_if_unused ()
 }
 
 bool
-inode_t::del_my_locks (long long id, HANDLE fhdl)
+inode_t::del_my_locks (long long id, HANDLE fhdl, fhandler_base *closing)
 {
   lockf_t *lock, *n_lock;
   lockf_t **prev = &i_lockf;
@@ -378,14 +378,15 @@ inode_t::del_my_locks (long long id, HANDLE fhdl)
 	}
       else if (id && lock->lf_id == id)
 	{
-	  int cnt = 0;
-	  cygheap_fdenum cfd (false);
-	  while (cfd.next () >= 0)
-	    if (cfd->get_unique_id () == lock->lf_id && ++cnt > 1)
-	      break;
 	  /* Delete OFD and BSD flock lock when no other fd in this process
-	     references it anymore. */
-	  if (cnt <= 1)
+	     references it anymore.  dup3 () has already removed CLOSING from
+	     the table. */
+	  bool found = false;
+	  cygheap_fdenum cfd (false);
+	  while (!found && cfd.next () >= 0)
+	    found = cfd->get_unique_id () == lock->lf_id
+		    && (fhandler_base *) cfd != closing;
+	  if (!found)
 	    {
 	      *prev = n_lock;
 	      lock->del_lock_obj (fhdl);
@@ -418,7 +419,7 @@ fhandler_base::del_my_locks (del_lock_called_from from)
 	 a parent process still accessing the file object and signalling the
 	 lock event would be premature. */
       node->del_my_locks (from == after_fork ? 0 : get_unique_id (),
-			  from == after_exec ? NULL : get_handle ());
+			  from == after_exec ? NULL : get_handle (), this);
       node->unlock_and_remove_if_unused ();
     }
 }
