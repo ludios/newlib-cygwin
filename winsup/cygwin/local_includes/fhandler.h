@@ -580,12 +580,29 @@ public:
   }
 };
 
+/* How far the client of a Unix socket is with exchanging the secret and the
+   credentials with the server */
+enum handshake_state
+{
+  handshake_none = 0,		/* Not a client, or not necessary */
+  handshake_connecting,		/* Waiting for FD_CONNECT */
+  handshake_connected,		/* Sending the client's part */
+  handshake_sent,		/* Receiving the server's part */
+  handshake_done,
+  handshake_refused
+};
+
+/* This is shared by all processes which use the socket.  Other users might be
+   able to read it, too, so don't put secrets here. */
 struct wsa_event
 {
   LONG serial_number;
   long events;
   int  connect_errorcode;
   pid_t owner;
+  handshake_state handshake;
+  unsigned handshake_received;	/* Number of bytes */
+  struct ucred peer_cred;	/* Valid if handshake == handshake_done */
 };
 
 class fhandler_socket: public fhandler_base
@@ -714,7 +731,7 @@ class fhandler_socket_wsock: public fhandler_socket
   }
   bool init_events ();
   int wait_for_events (const long event_mask, const DWORD flags);
-  void start_connect ();
+  void start_connect (handshake_state handshake);
  public:
   bool hold_events ();
   void drop_events ();
@@ -899,6 +916,7 @@ class fhandler_socket_local: public fhandler_socket_wsock
   bool af_local_send_secret ();
   bool af_local_recv_cred ();
   bool af_local_send_cred ();
+  bool af_local_check_part (const char *, unsigned);
   int af_local_accept ();
   int af_local_connect ();
   int af_local_set_no_getpeereid ();

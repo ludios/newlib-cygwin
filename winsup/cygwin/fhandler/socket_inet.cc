@@ -288,6 +288,7 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
   int ret = 0;
   int err = SOCKET_ERROR;
   long events_now = 0;
+  long hidden = 0;
 
   events = 0;	/* Stays 0 if another thread has closed the socket. */
   WSANETWORKEVENTS evts = { 0 };
@@ -307,36 +308,21 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 	    {
 	      wsock_events->connect_errorcode = evts.iErrorCode[FD_CONNECT_BIT];
 
-	      /* Setting the connect_state and calling the AF_LOCAL handshake
-		 here allows to handle this stuff from a single point.  This
-		 is independent of FD_CONNECT being requested.  Consider a
-		 server calling connect(2) and then immediately poll(2) with
-		 only polling for POLLIN (example: postfix), or select(2) just
-		 asking for descriptors ready to read.
-
-		 Something weird occurs in Winsock: If you fork off and call
+	      /* Something weird occurs in Winsock: If you fork off and call
 		 recv/send on the duplicated, already connected socket, another
-		 FD_CONNECT event is generated in the child process.  This
-		 would trigger a call to af_local_connect which obviously fail.
-		 Avoid this by calling set_connect_state only if connect_state
-		 is connect_pending. */
-	      if (connect_state () == connect_pending)
+		 FD_CONNECT event is generated in the child process.  So only
+		 set connect_state if it is connect_pending, and only start the
+		 AF_LOCAL handshake once. */
+	      if (wsock_events->connect_errorcode)
 		{
-		  if (wsock_events->connect_errorcode)
+		  if (connect_state () == connect_pending)
 		    connect_state (connect_failed);
-		  else
-		    {
-		      /* This waits for the server, so a signal handler or
-			 pthread_cancel() might make it never return. */
-		      drop_events ();
-		      int res = af_local_connect ();
-		      if (!hold_events ())
-			return 0;	/* Another thread has closed it. */
-		      if (res)
-			wsock_events->connect_errorcode = WSAGetLastError ();
-		      connect_state (res ? connect_failed : connected);
-		    }
 		}
+	      else if (wsock_events->handshake == handshake_connecting)
+		wsock_events->handshake = handshake_connected;
+	      else if (wsock_events->handshake == handshake_none
+		       && connect_state () == connect_pending)
+		connect_state (connected);
 	    }
 	  UNLOCK_EVENTS;
 	  if ((evts.lNetworkEvents & FD_OOB) && wsock_events->owner)
@@ -345,8 +331,39 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
     }
 
   LOCK_EVENTS;
-  if ((events = events_now) != 0
-      || (events = (wsock_events->events & event_mask)) != 0)
+  /* Setting the connect_state and calling the AF_LOCAL handshake here allows
+     to handle this stuff from a single point.  This is independent of
+     FD_CONNECT being requested.  Consider a server calling connect(2) and then
+     immediately poll(2) with only polling for POLLIN (example: postfix), or
+     select(2) just asking for descriptors ready to read. */
+  if (connect_state () == connect_pending
+      && wsock_events->handshake > handshake_connecting)
+    {
+      bool was_done = wsock_events->handshake == handshake_done;
+      int res = af_local_connect ();
+      if (res > 0)
+	/* It has to wait for the server.  Until then, the program must not know
+	   that the socket is connected, or that something has arrived. */
+	hidden = FD_CONNECT | FD_READ | FD_WRITE | FD_CLOSE;
+      else
+	{
+	  if (res)
+	    {
+	      wsock_events->connect_errorcode = WSAGetLastError ();
+	      wsock_events->events |= FD_CONNECT;
+	    }
+	  else if (!was_done)
+	    {
+	      /* That was the server's part of the handshake.  If there is more
+		 to read, Winsock sets FD_READ again. */
+	      wsock_events->events &= ~FD_READ;
+	      hidden = FD_READ;
+	    }
+	  connect_state (res ? connect_failed : connected);
+	}
+    }
+  if ((events = events_now & ~hidden) != 0
+      || (events = (wsock_events->events & event_mask & ~hidden)) != 0)
     {
       if (events & FD_CONNECT)
 	{
@@ -380,7 +397,8 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 	  wsock_events->events |= FD_WRITE;
 	  wsock_events->connect_errorcode = 0;
 	}
-      if (events & FD_CLOSE)
+      /* If there is an FD_CONNECT, too, that came first. */
+      if ((events & FD_CLOSE) && !(events & FD_CONNECT))
 	{
 	  if (evts.iErrorCode[FD_CLOSE_BIT])
 	    {
@@ -418,12 +436,14 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
    this first, otherwise a race condition with an already running select or
    poll might occur. */
 void
-fhandler_socket_wsock::start_connect ()
+fhandler_socket_wsock::start_connect (handshake_state handshake)
 {
   LOCK_EVENTS;
   if (get_socket_type () != SOCK_DGRAM)
     wsock_events->events = 0;	/* Forget what the last attempt has set. */
   wsock_events->connect_errorcode = 0;
+  wsock_events->handshake = handshake;
+  wsock_events->handshake_received = 0;
   UNLOCK_EVENTS;
   connect_state (connect_pending);
 }
@@ -838,7 +858,7 @@ fhandler_socket_inet::connect (const struct sockaddr *name, int namelen)
      allowed to retry connecting the socket.  It's also ok (albeit ugly) to
      call connect to check if a previous non-blocking connect finished. */
   if (connect_state () == unconnected || connect_state () == connect_failed)
-    start_connect ();
+    start_connect (handshake_none);
 
   int res = ::connect (get_socket (), (struct sockaddr *) &sst, namelen);
   if (!res)

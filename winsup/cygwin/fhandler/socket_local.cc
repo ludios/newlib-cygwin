@@ -517,29 +517,80 @@ fhandler_socket_local::af_local_send_cred ()
   return rest == 0;
 }
 
+/* Handle the next bytes of the server's part of the handshake: first the
+   secret, which must be right, then its credentials. */
+bool
+fhandler_socket_local::af_local_check_part (const char *buf, unsigned len)
+{
+  for (; len > 0; ++buf, --len)
+    {
+      unsigned pos = wsock_events->handshake_received++;
+      if (pos >= sizeof connect_secret)
+	((char *) &wsock_events->peer_cred)[pos - sizeof connect_secret] = *buf;
+      else if (((char *) connect_secret)[pos] != *buf)
+	return false;
+    }
+  return true;
+}
+
+/* Go on with the client's side of the handshake, as far as that's possible
+   without waiting for the server, which does its part in accept ().  Return 1
+   if it isn't finished yet, or -1 if it failed.  evaluate_events () calls this
+   and holds wsock_mtx.  Each time, it can be another process. */
 int
 fhandler_socket_local::af_local_connect ()
 {
-  bool orig_async_io, orig_is_nonblocking;
-
-  if (get_socket_type () != SOCK_STREAM)
-    return 0;
-
-  debug_printf ("af_local_connect called, no_getpeereid=%d", no_getpeereid ());
-  if (no_getpeereid ())
-    return 0;
-
-  af_local_setblocking (orig_async_io, orig_is_nonblocking);
-  if (!af_local_send_secret () || !af_local_recv_secret ()
-      || !af_local_send_cred () || !af_local_recv_cred ())
+  struct
     {
-      debug_printf ("accept from unauthorized server");
-      ::shutdown (get_socket (), SD_BOTH);
-      WSASetLastError (WSAECONNREFUSED);
-      return -1;
+      int secret[4];
+      struct ucred cred;
+    } part;
+  WSABUF buf = { sizeof part, (char *) &part };
+  DWORD len, flags = 0;
+
+  switch (wsock_events->handshake)
+    {
+    case handshake_connected:
+      memcpy (part.secret, connect_secret, sizeof part.secret);
+      part.cred = { sec_pid, sec_uid, sec_gid };
+      /* Nothing has been sent yet, so there is enough space for all of it. */
+      if (::WSASendTo (get_socket (), &buf, 1, &len, 0, NULL, 0, NULL, NULL)
+	  || len != sizeof part)
+	break;
+      debug_printf ("Sent af_local secret and credentials");
+      wsock_events->handshake = handshake_sent;
+      fallthrough;
+    case handshake_sent:
+      while (wsock_events->handshake_received < sizeof part)
+	{
+	  buf.len = sizeof part - wsock_events->handshake_received;
+	  if (::WSARecv (get_socket (), &buf, 1, &len, &flags, NULL, NULL))
+	    {
+	      if (WSAGetLastError () == WSAEWOULDBLOCK)
+		return 1;
+	      goto refused;
+	    }
+	  if (!len || !af_local_check_part (buf.buf, len))
+	    goto refused;
+	}
+      wsock_events->handshake = handshake_done;
+      fallthrough;
+    case handshake_done:
+      sec_peer_pid = wsock_events->peer_cred.pid;
+      sec_peer_uid = wsock_events->peer_cred.uid;
+      sec_peer_gid = wsock_events->peer_cred.gid;
+      debug_printf ("Received eid credentials: pid: %d, uid: %d, gid: %d",
+		    sec_peer_pid, sec_peer_uid, sec_peer_gid);
+      return 0;
+    default:
+      break;
     }
-  af_local_unsetblocking (orig_async_io, orig_is_nonblocking);
-  return 0;
+refused:
+  debug_printf ("accept from unauthorized server");
+  ::shutdown (get_socket (), SD_BOTH);
+  wsock_events->handshake = handshake_refused;
+  WSASetLastError (WSAECONNREFUSED);
+  return -1;
 }
 
 int
@@ -918,11 +969,7 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
   else
     set_peer_sun_path (name->sa_data);
 
-  /* Don't move af_local_set_cred into af_local_connect which may be called
-     via select, possibly running under another identity.  Call early here,
-     because af_local_connect is called in wait_for_events. */
-  if (get_socket_type () == SOCK_STREAM)
-    af_local_set_cred ();
+  bool handshake = get_socket_type () == SOCK_STREAM && !no_getpeereid ();
 
   /* Initialize connect state to "connect_pending".  In the SOCK_STREAM
      case, the state is ultimately set to "connected" or "connect_failed" in
@@ -935,10 +982,32 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
      Check for either unconnected or connect_failed since in both cases it's
      allowed to retry connecting the socket.  It's also ok (albeit ugly) to
      call connect to check if a previous non-blocking connect finished. */
+  int res = 0;
   if (connect_state () == unconnected || connect_state () == connect_failed)
-    start_connect ();
+    {
+      /* Don't move af_local_set_cred into af_local_connect which may be called
+	 via select, possibly running under another identity. */
+      if (get_socket_type () == SOCK_STREAM)
+	af_local_set_cred ();
+      if (wsock_events->handshake != handshake_refused)
+	start_connect (handshake ? handshake_connecting : handshake_none);
+      else
+	{
+	  /* Winsock can't connect it again. */
+	  WSASetLastError (WSAECONNREFUSED);
+	  res = SOCKET_ERROR;
+	}
+    }
+  else if (connect_state () == connect_pending
+	   && wsock_events->handshake > handshake_connecting)
+    {
+      /* For Winsock, it's connected already. */
+      WSASetLastError (WSAEALREADY);
+      res = SOCKET_ERROR;
+    }
 
-  int res = ::connect (get_socket (), (struct sockaddr *) &sst, namelen);
+  if (!res)
+    res = ::connect (get_socket (), (struct sockaddr *) &sst, namelen);
   if (!res)
     {
       if (reset)
@@ -952,6 +1021,22 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
       && (WSAGetLastError () == WSAEWOULDBLOCK
 	  || WSAGetLastError () == WSAEALREADY))
     res = wait_for_events (FD_CONNECT | FD_CLOSE, 0);
+  else if (handshake && (WSAGetLastError () == WSAEWOULDBLOCK
+			 || WSAGetLastError () == WSAEALREADY))
+    {
+      /* The server's accept () waits for the client's part of the handshake.
+	 So try to send that right now, instead of when the program calls
+	 select () etc.  It's usually connected in less than 1 ms. */
+      DWORD err = WSAGetLastError ();
+      long events;
+      if (err == WSAEWOULDBLOCK && hold_events ())
+	{
+	  WaitForSingleObject (wsock_evt, 10);
+	  drop_events ();
+	}
+      evaluate_events (0, events, false);
+      WSASetLastError (err);
+    }
 
   if (res)
     {
