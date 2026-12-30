@@ -180,6 +180,12 @@ dup3 (int oldfd, int newfd, int flags)
       set_errno (EBADF);
       res = -1;
     }
+  else if (flags & ~O_CLOEXEC)
+    {
+      /* dtable::dup3 () would accept O_EXCL, which it uses internally. */
+      set_errno (EINVAL);
+      res = -1;
+    }
   else if (newfd == oldfd)
     {
       cygheap_fdget cfd (oldfd, false, false);
