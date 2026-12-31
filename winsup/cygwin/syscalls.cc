@@ -4456,7 +4456,6 @@ popen (const char *command, const char *in_type)
 {
   const char *type = in_type;
   char fdopen_flags[3] = "\0\0";
-  int pipe_flags = 0;
 
 #define rw	fdopen_flags[0]
 #define bintext	fdopen_flags[1]
@@ -4478,10 +4477,7 @@ popen (const char *command, const char *in_type)
 	  bintext = *type++;
 	}
       else if (*type == 'e')
-	{
-	  pipe_flags = O_CLOEXEC;
-	  ++type;
-	}
+	++type;		/* It's always close-on-exec. */
       else
 	break;
     }
@@ -4491,8 +4487,10 @@ popen (const char *command, const char *in_type)
       return NULL;
     }
 
+  /* Close-on-exec from the start, so that no process that another thread
+     starts gets a copy, which would keep the pipe open. */
   int fds[2];
-  if (pipe2 (fds, pipe_flags) < 0)
+  if (pipe2 (fds, O_CLOEXEC) < 0)
     return NULL;
 
   int myix = rw == 'r' ? 0 : 1;
@@ -4539,13 +4537,8 @@ popen (const char *command, const char *in_type)
 	  NULL
 	};
 
-      /* With 'e' flag given, we have to revert the close-on-exec on the child
-         end of the pipe.  Otherwise don't pass our end of the pipe to the
-	 child process. */
-      if (pipe_flags & O_CLOEXEC)
-	fcntl (__std[stdchild], F_SETFD, 0);
-      else
-	fcntl (myfd, F_SETFD, FD_CLOEXEC);
+      /* Only pass its own end of the pipe to the child process. */
+      fcntl (__std[stdchild], F_SETFD, 0);
 
       /* Also don't pass the file handle currently associated with stdin/stdout
 	 to the child.  This function may actually fail if the stdchild fd
