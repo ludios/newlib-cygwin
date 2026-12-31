@@ -1,0 +1,132 @@
+/* strftime.c: strftime() and wcsftime(), which write a date and time as text */
+
+#include "test.h"
+#include <locale.h>
+#include <malloc.h>
+#include <wchar.h>
+
+/* The year, month, day etc. of a struct tm for UTC */
+#define TM(year, month, day, hour, minute, second) \
+  make_tm ((year) - 1900, (month) - 1, day, hour, minute, second)
+
+/* Return a struct tm that also has the right tm_wday and tm_yday. */
+static struct tm
+make_tm (int tm_year, int tm_mon, int tm_mday, int tm_hour, int tm_min,
+	 int tm_sec)
+{
+  struct tm tm = { .tm_year = tm_year, .tm_mon = tm_mon, .tm_mday = tm_mday,
+		   .tm_hour = tm_hour, .tm_min = tm_min, .tm_sec = tm_sec };
+  timegm (&tm);
+  return tm;
+}
+
+/* Whether strftime() and wcsftime() write that, also if there is only just
+   enough space for it, and nothing behind it */
+static bool
+writes (const struct tm *tm, const char *format, const char *expected)
+{
+  size_t length = strlen (expected), wide_length = mbstowcs (NULL, expected, 0);
+  char result[200];
+  wchar_t wide[200], wide_format[100], wide_expected[200];
+  CHECK (mbstowcs (wide_format, format, 100) < 100);
+  CHECK (mbstowcs (wide_expected, expected, 200) < 199);
+  for (int space = 0; space < 100; space += 99)
+    {
+      memset (result, 'x', sizeof result);
+      wmemset (wide, L'x', 200);
+      if (strftime (result, length + 1 + space, format, tm) != length
+	  || strcmp (result, expected) != 0 || result[length + 1] != 'x')
+	{
+	  result[sizeof result - 1] = 0;
+	  fprintf (stderr, "        %s: \"%s\", not \"%s\"\n", format,
+		   result, expected);
+	  return false;
+	}
+      if (wcsftime (wide, wide_length + 1 + space, wide_format, tm)
+	  != wide_length
+	  || wcscmp (wide, wide_expected) != 0 || wide[wide_length + 1] != 'x')
+	{
+	  wide[199] = 0;
+	  fprintf (stderr, "        %s: L\"%ls\", not L\"%ls\"\n", format,
+		   wide, wide_expected);
+	  return false;
+	}
+    }
+  return true;
+}
+
+static void
+set_zone (const char *zone)
+{
+  CHECK (setenv ("TZ", zone, 1) == 0);
+  tzset ();
+}
+
+/*** Conversions ***/
+
+TEST (conversions, 10, "each conversion writes the right field")
+{
+  static const char *const cases[][2] = {
+    { "", "" }, { "text\n", "text\n" }, { "%%", "%" }, { "%n%t", "\n\t" },
+    { "%a %A", "Mon Monday" }, { "%b %B %h", "Jan January Jan" },
+    { "%c", "Mon Jan  5 07:08:09 2026" }, { "%C", "20" }, { "%d", "05" },
+    { "%D", "01/05/26" }, { "%e", " 5" }, { "%F", "2026-01-05" },
+    { "%g", "26" }, { "%G", "2026" }, { "%H", "07" }, { "%I", "07" },
+    { "%j", "005" }, { "%k", " 7" }, { "%l", " 7" }, { "%m", "01" },
+    { "%M", "08" }, { "%p %P", "AM am" }, { "%r", "07:08:09 AM" },
+    { "%R", "07:08" }, { "%S", "09" }, { "%T", "07:08:09" }, { "%u", "1" },
+    { "%U", "01" }, { "%V", "02" }, { "%w", "1" }, { "%W", "01" },
+    { "%x", "01/05/26" }, { "%X", "07:08:09" }, { "%y", "26" },
+    { "%Y", "2026" }, { "%04Y", "2026" }, { "%06Y", "002026" },
+    { "%012F", "002026-01-05" }, { "%Ex %EY %Od", "01/05/26 2026 05" }
+  };
+  struct tm tm = TM (2026, 1, 5, 7, 8, 9);
+  for (size_t i = 0; i < sizeof cases / sizeof *cases; i++)
+    {
+      CHECK (writes (&tm, cases[i][0], cases[i][1]));
+    }
+}
+
+TEST (no_space, 10, "strftime() returns 0 if the result doesn't fit")
+{
+  static const char *const formats[] = {
+    "text", "%a", "%c", "%F", "%s", "%Y", "%z", "%Z", "%%%%", "%H:%M"
+  };
+  set_zone ("EST5EDT,M3.2.0,M11.1.0");
+  time_t t = 1000000000;
+  struct tm *tm = localtime (&t);
+  for (size_t i = 0; i < sizeof formats / sizeof *formats; i++)
+    {
+      char result[100];
+      size_t length = strftime (result, sizeof result, formats[i], tm);
+      CHECK (length > 0);
+      for (size_t size = 1; size <= length; size++)
+	{
+	  memset (result, 'x', sizeof result);
+	  CHECK (strftime (result, size, formats[i], tm) == 0);
+	  CHECK (result[size] == 'x');
+	}
+      CHECK (strftime (result, length + 1, formats[i], tm) == length);
+    }
+}
+
+FIX (seconds, 10, "%s writes what mktime() returns")
+{
+  static const time_t times[] = {
+    0, 1717261200, 1735000000, -1, -100000000, -10000000000, 200000000000000
+  };
+  char expected[30];
+  set_zone ("EST5EDT,M3.2.0,M11.1.0");
+  for (size_t i = 0; i < sizeof times / sizeof *times; i++)
+    {
+      struct tm *tm = localtime (&times[i]);
+      snprintf (expected, sizeof expected, "%lld", (long long) times[i]);
+      CHECK (tm && writes (tm, "%s", expected));
+    }
+
+  /* From strptime(), or a program that only knows the date and time */
+  struct tm tm = { .tm_year = 124, .tm_mon = 5, .tm_mday = 1, .tm_hour = 12 };
+  CHECK (writes (&tm, "%s", "1717261200"));
+  tm.tm_isdst = -1;
+  CHECK (writes (&tm, "%s", "1717257600"));
+}
