@@ -809,8 +809,10 @@ overflow_page(
 		 * in the first place.
 		 */
 		if (__ibitmap(hashp,
-		    (int)OADDR_OF(splitnum, offset), 1, free_page))
+		    (int)OADDR_OF(splitnum, offset), 1, free_page)) {
+			hashp->SPARES[splitnum]--;
 			return (0);
+		}
 		hashp->SPARES[splitnum]++;
 #ifdef DEBUG2
 		free_bit = 2;
@@ -915,7 +917,8 @@ __free_ovflpage(
 	if (!freep)
 		assert(0);
 #endif
-	CLRBIT(freep, free_bit);
+	if (freep)
+		CLRBIT(freep, free_bit);
 #ifdef DEBUG2
 	(void)fprintf(stderr, "FREE_OVFLPAGE: ADDR: %d BIT: %d PAGE %d\n",
 	    obufp->addr, free_bit, free_page);
@@ -995,6 +998,7 @@ fetch_bitmap(
 	if (__get_page(hashp,
 	    (char *)hashp->mapp[ndx], hashp->BITMAPS[ndx], 0, 1, 1)) {
 		free(hashp->mapp[ndx]);
+		hashp->mapp[ndx] = NULL;
 		return (NULL);
 	}
 	return (hashp->mapp[ndx]);

@@ -599,6 +599,27 @@ FIX (failed_growth, 10, "if the table can't grow, no record gets lost")
     }
 }
 
+FIX (unreadable_bitmap, 10, "after an error, dbm_close() frees only its memory")
+{
+  static volatile char *blocks[100];
+  DBM *db = create_db ();
+  store (db, text ("key"), 1);
+  dbm_close (db);
+  /* The bitmap of overflow pages is the fourth page. */
+  CHECK (truncate ("test.db", 3 * 4096 + 100) == 0);
+  db = open_db (O_RDWR);
+  CHECK (dbm_store (db, text ("big"), value (6000), DBM_REPLACE) == -1);
+  volatile char *block = malloc (4096);
+  block[2000] = 'x';
+  dbm_close (db);
+  for (int i = 0; i < 100; i++)
+    {
+      blocks[i] = malloc (4096);
+      blocks[i][2000] = 0;
+    }
+  CHECK (block[2000] == 'x');
+}
+
 /*** Opening and closing ***/
 
 FIX (write_only, 10, "dbm_open() accepts O_WRONLY")
