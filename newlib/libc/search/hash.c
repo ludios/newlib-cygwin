@@ -137,6 +137,9 @@ __hash_open (const char *file,
 
 	new_table = !file || (flags & O_TRUNC);
 	if (file) {
+#ifdef O_BINARY
+		flags |= O_BINARY;
+#endif
 		if ((hashp->fp = open(file, flags, mode)) == -1)
 			RETURN_ERROR(errno, error0);
 

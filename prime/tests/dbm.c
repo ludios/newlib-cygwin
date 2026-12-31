@@ -512,4 +512,14 @@ FIX (create_errno, 10, "creating a database doesn't set errno to 0")
   CHECK (errno != 0);
 }
 
+FIX (text_mode, 10, "a program that opens files as text can use databases")
+{
+  extern int _fmode;
+  _fmode = O_TEXT;
+  DBM *db = create_db ();
+  store (db, text ("key"), 1000);
+  db = reopen (db);
+  CHECK (has (db, text ("key"), 1000));
+}
+
 #endif
