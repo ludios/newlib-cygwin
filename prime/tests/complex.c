@@ -386,3 +386,25 @@ FIX (asinhl, 10, "asinhl() of zero and of huge numbers")
   CHECK (fabsl (asinhl (huge) - 6908.448426162702L) < 1e-9L);
   CHECK (fabsl (asinhl (-huge) + 6908.448426162702L) < 1e-9L);
 }
+
+TEST (casinl, 10, "casinl() and casinhl() of ordinary numbers")
+{
+  CHECK (GIVES_LONG (casinhl, 1, 2, 1.4693517443681852, 1.0634400235777521));
+  CHECK (GIVES_LONG (casinhl, 0, 0, 0, 0));
+  CHECK (GIVES_LONG (casinl, 0.5, -1, 0.34943906285721327,
+		     -0.92613303135018243));
+  CHECK (GIVES_LONG (casinl, 0, NAN, 0, NAN));
+  CHECK (GIVES_LONG (casinl, INFINITY, 1, M_PI_2, INFINITY));
+}
+
+FIX (casinl_exact, 10, "casinl() and casinhl() don't lose digits")
+{
+  CHECK (GIVES_LONG (casinhl, -3, 0.25, -1.8214041607957312,
+		     0.078917280198703268));
+  CHECK (GIVES_LONG (casinhl, -1e10, 1, -23.718998110500401, 1e-10));
+  CHECK (GIVES_LONG (casinl, 1, 1e10, 1e-10, 23.718998110500401));
+  CHECK (GIVES_LONG (casinhl, 1e-10, 1e-10, 1e-10, 1e-10));
+  CHECK (GIVES_LONG (casinl, 0.5, 1e-20, 0.52359877559829893,
+		     1.1547005383792515e-20));
+  CHECK (GIVES_LONG (casinl, 2, 0, M_PI_2, 1.3169578969248166));
+}

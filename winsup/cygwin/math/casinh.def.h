@@ -46,7 +46,7 @@ __FLT_TYPE __complex__ __cdecl
 __FLT_ABI(casinh) (__FLT_TYPE __complex__ z)
 {
   __complex__ __FLT_TYPE ret;
-  __complex__ __FLT_TYPE x;
+  __complex__ __FLT_TYPE x, a, b;
   int r_class = fpclassify (__real__ z);
   int i_class = fpclassify (__imag__ z);
 
@@ -87,19 +87,18 @@ __FLT_ABI(casinh) (__FLT_TYPE __complex__ z)
   if (r_class == FP_ZERO && i_class == FP_ZERO)
     return z;
 
-  /* casinh(z) = log(z + sqrt(z*z + 1)) */
-
   if (__FLT_ABI(fabs) (__real__ z) >= __FLT_CST(1.0)/__FLT_EPSILON
       || __FLT_ABI(fabs) (__imag__ z) >= __FLT_CST(1.0)/__FLT_EPSILON)
   {
-    /* For large z, z + sqrt(z*z + 1) is approximately 2*z.
+    /* casinh(z) = log(z + sqrt(z*z + 1))
+    For large z, z + sqrt(z*z + 1) is approximately 2*z.
     Use that approximation to avoid overflow when squaring.
     Additionally, use symmetries to perform the calculation in the first
     quadrant. */
     __real__ x = __FLT_ABI(fabs) (__real__ z);
     __imag__ x = __FLT_ABI(fabs) (__imag__ z);
     x = __FLT_ABI(clog) (x);
-    __real__ x += M_LN2;
+    __real__ x += __FLT_LOGE2;
 
     /* adjust signs for input quadrant */
     __real__ ret = __FLT_ABI(copysign) (__real__ x, __real__ z);
@@ -108,13 +107,19 @@ __FLT_ABI(casinh) (__FLT_TYPE __complex__ z)
     return ret;
   }
 
-  __real__ x = (__real__ z - __imag__ z) * (__real__ z + __imag__ z) + __FLT_CST(1.0);
-  __imag__ x = __FLT_CST(2.0) * __real__ z * __imag__ z;
+  /* Kahan's formula, in which nothing cancels:
+     a = sqrt(1 - iz), b = sqrt(1 + iz),
+     casinh(z) = asinh(Im(conj(a) * b)) + i * atan2(Im(z), Re(a * b)) */
 
-  x = __FLT_ABI(csqrt) (x);
+  __real__ x = __FLT_CST(1.0) + __imag__ z;
+  __imag__ x = -__real__ z;
+  a = __FLT_ABI(csqrt) (x);
 
-  __real__ x += __real__ z;
-  __imag__ x += __imag__ z;
+  __real__ x = __FLT_CST(1.0) - __imag__ z;
+  __imag__ x = __real__ z;
+  b = __FLT_ABI(csqrt) (x);
 
-  return __FLT_ABI(clog) (x);
+  __real__ ret = __FLT_ABI(asinh) (__real__ a * __imag__ b - __imag__ a * __real__ b);
+  __imag__ ret = __FLT_ABI(atan2) (__imag__ z, __real__ a * __real__ b - __imag__ a * __imag__ b);
+  return ret;
 }
