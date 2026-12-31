@@ -115,6 +115,12 @@ hexnan (const char **sp,
 				*sp = s + 1;
 				break;
 				}
+			/* C allows letters, digits and underscores. */
+			while((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z')
+			 || (c >= 'a' && c <= 'z') || c == '_')
+				c = *(const unsigned char*)++s;
+			if (/*(*/ c == ')')
+				*sp = s + 1;
 			return STRTOG_NaN;
 			}
 		havedig++;

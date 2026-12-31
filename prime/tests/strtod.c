@@ -167,6 +167,26 @@ FIX (nan_is_quiet, 5, "\"nan(...)\" always gives a quiet NaN")
     }
 }
 
+FIX (nan_text, 5, "\"nan(...)\" can contain letters, digits and underscores")
+{
+  static const struct
+  {
+    const char *text, *rest;
+  } tests[] = { { "-nan(ind)", "" }, { "nan(0x123)", "" }, { "nan(_)", "" },
+		{ "NAN(a_Z09z)x", "x" }, { "nan(12zz)", "" }, { "nan()", "" },
+		{ "nan(ind", "(ind" }, { "nan(i-d)", "(i-d)" },
+		{ "nan(12", "(12" }, { "nan(", "(" }, { "nan(-1)", "(-1)" },
+		{ "nan)", ")" }, { "nano", "o" } };
+  for (size_t i = 0; i < sizeof tests / sizeof *tests; i++)
+    {
+      char *end;
+      CHECK (isnan (strtod (tests[i].text, &end)));
+      CHECK (strcmp (end, tests[i].rest) == 0);
+      CHECK (isnan (strtold (tests[i].text, &end)));
+      CHECK (strcmp (end, tests[i].rest) == 0);
+    }
+}
+
 /*** Decimal numbers ***/
 
 FIX (many_digits, 5, "numbers with many digits just below DBL_MIN are precise")

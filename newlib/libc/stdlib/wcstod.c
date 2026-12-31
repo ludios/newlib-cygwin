@@ -58,9 +58,10 @@ DESCRIPTION
 	.[+|-]<[digits]>[.[<[digits]>]][(e|E)[+|-]<[digits]>]
 	.[+|-].<[digits]>[(e|E)[+|-]<[digits]>]
 	.[+|-](i|I)(n|N)(f|F)[(i|I)(n|N)(i|I)(t|T)(y|Y)]
-	.[+|-](n|N)(a|A)(n|N)[<(>[<[hexdigits]>]<)>]
+	.[+|-](n|N)(a|A)(n|N)[<(>[<[characters]>]<)>]
 	.[+|-]0(x|X)<[hexdigits]>[.[<[hexdigits]>]][(p|P)[+|-]<[digits]>]
 	.[+|-]0(x|X).<[hexdigits]>[(p|P)[+|-]<[digits]>]
+	where <[characters]> are letters, digits and underscores.
 	The substring contains no characters if <[str]> is empty, consists
 	entirely of whitespace, or if the first non-whitespace
 	character is something other than <<+>>, <<->>, <<.>>, or a
