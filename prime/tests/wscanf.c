@@ -78,7 +78,7 @@ FIX (literal, 5, "a character that differs from the format isn't the end")
   CHECK (swscanf (L"a=5", L"a=%d", &i) == 1 && i == 5);
 }
 
-FIX (skipped_space, 5, "%n counts the white space that a space in the format skips")
+FIX (skipped_space, 5, "%n counts white space that the format skips")
 {
   int i, j, n;
   CHECK (swscanf (L"1 \n 2 ", L"%d %n%d %n", &i, &n, &j, &j) == 2);
@@ -273,7 +273,7 @@ TEST (smiley_width, 5, "a character is one for the width of %s in UTF-8")
 }
 
 #ifdef __CYGWIN__
-FIX (smiley_width_gb18030, 5, "a character is one for the width in GB18030, too")
+FIX (smiley_width_gb18030, 5, "a character is one for the width in GB18030")
 {
   char s[10], t[10], u[10];
   wchar_t c;
@@ -293,7 +293,8 @@ FIX (smiley_width_gb18030, 5, "a character is one for the width in GB18030, too"
 static void
 read_allocated (const wchar_t *text, int length)
 {
-  static const wchar_t *const formats[] = { L"%%%dmc", L"%%%dms", L"%%%dm[^!]" };
+  static const wchar_t *const formats[] = {
+    L"%%%dmc", L"%%%dms", L"%%%dm[^!]" };
   char expected[1000];
   size_t size = wcstombs (expected, text, sizeof expected);
   CHECK (size < sizeof expected);
@@ -388,6 +389,48 @@ FIX (infinity, 5, "%f reads infinity in upper and lower case")
   CHECK (n == 26);
   CHECK (d[0] == INFINITY && d[1] == -INFINITY);
   CHECK (d[2] == INFINITY && d[3] == INFINITY);
+}
+
+FIX (hexadecimal, 5, "%f reads hexadecimal numbers")
+{
+  double d, e;
+  float f;
+  int n;
+  CHECK (swscanf (L"0x1.8p1 -0XAbC.8P-2x", L"%la%lf%n", &d, &e, &n) == 2);
+  CHECK (d == 3 && e == -687.125 && n == 19);
+  CHECK (swscanf (L"0x.8 0x00.01p+4 0x1e2", L"%lf%lf%f", &d, &e, &f) == 3);
+  CHECK (d == .5 && e == .0625 && f == 0x1e2);
+  CHECK (swscanf (L"0x0p5 -0xfedcp0", L"%lf%f", &d, &f) == 2);
+  CHECK (d == 0 && f == -0xfedc);
+}
+
+FIX (hexadecimal_width, 5, "the 0 before the x counts once for the width")
+{
+  double d, e, f;
+  CHECK (swscanf (L"0x1p321", L"%6lf%lf", &d, &e) == 2);
+  CHECK (d == 0x1p32 && e == 1);
+  CHECK (swscanf (L"-0x1p321", L"%7lf%lf", &d, &e) == 2 && d == -0x1p32);
+  CHECK (swscanf (L"0x123", L"%3lf%1lf%lf", &d, &e, &f) == 3);
+  CHECK (d == 1 && e == 2 && f == 3);
+}
+
+FIX (hexadecimal_wrong, 5, "0x without digits isn't a number")
+{
+  double d;
+  char s[10];
+  CHECK (swscanf (L"0x", L"%lf", &d) == 0 && swscanf (L"0xg", L"%lf", &d) == 0);
+  CHECK (swscanf (L"0x.", L"%lf", &d) == 0);
+  CHECK (swscanf (L"0xp3", L"%lf", &d) == 0);
+  CHECK (swscanf (L"0xnan", L"%lf", &d) == 0);
+  CHECK (swscanf (L"0x1", L"%2lf", &d) == 0);
+
+  /* These have no prefix, because it is too late for one. */
+  CHECK (swscanf (L"0.x5", L"%lf%s", &d, s) == 2);
+  CHECK (d == 0 && strcmp (s, "x5") == 0);
+  CHECK (swscanf (L"00x5", L"%lf%s", &d, s) == 2);
+  CHECK (d == 0 && strcmp (s, "x5") == 0);
+  CHECK (swscanf (L"1e0x5", L"%lf%s", &d, s) == 2);
+  CHECK (d == 1 && strcmp (s, "x5") == 0);
 }
 
 TEST (floats, 5, "%f, %lf and %g store the number")

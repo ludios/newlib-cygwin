@@ -187,7 +187,7 @@ static void * get_arg (int, va_list *, int *, void **);
 
 /*
  * The following are used in numeric conversions only:
- * SIGNOK, NDIGITS, DPTOK, and EXPOK are for floating point;
+ * SIGNOK, NDIGITS, DPTOK, EXPOK and HEXFLT are for floating point;
  * SIGNOK, NDIGITS, PFXOK, and NZDIGITS are for integral.
  */
 
@@ -196,6 +196,7 @@ static void * get_arg (int, va_list *, int *, void **);
 
 #define	DPTOK		0x200	/* (float) decimal point is still legal */
 #define	EXPOK		0x400	/* (float) exponent (e+3, etc) still legal */
+#define	HEXFLT		0x800	/* (float) hex prefix found, expect hex float */
 
 #define	PFXOK		0x200	/* 0x prefix is (still) legal */
 #define	NZDIGITS	0x400	/* no zero digits detected */
@@ -1392,11 +1393,12 @@ __SVFWSCANF_R (struct _reent *rptr,
 	      switch (c)
 		{
 		case L'0':
-		  if (flags & NDIGITS)
+		  if ((flags & (NDIGITS | HEXFLT)) == NDIGITS)
 		    {
 		      flags &= ~SIGNOK;
 		      zeroes++;
-		      if (width_left)
+		      /* Keep room for the first one, see below. */
+		      if (width_left && zeroes > 1)
 			{
 			  width_left--;
 			  width++;
@@ -1420,6 +1422,37 @@ __SVFWSCANF_R (struct _reent *rptr,
 		    }
 		  break;
 
+		/* Chars a, e and f have various special meanings apart from
+		   their hex value.  They are handled separately, see below. */
+		case L'b':
+		case L'B':
+		case L'c':
+		case L'C':
+		case L'd':
+		case L'D':
+		  if (flags & HEXFLT)
+		    {
+		      flags &= ~(SIGNOK | NDIGITS);
+		      goto fok;
+		    }
+		  break;
+
+		case L'x':
+		case L'X':
+		  /* Did we have exactly one leading zero yet? */
+		  if ((flags & (SIGNOK | NDIGITS | DPTOK | EXPOK | HEXFLT)) ==
+			       (NDIGITS | DPTOK | EXPOK)
+		      && zeroes == 1)
+		    {
+		      flags |= HEXFLT;
+		      /* We skipped the first zero, so we have to add
+			 it now to the buffer. */
+		      *p++ = L'0';
+		      zeroes = 0;
+		      goto fok;
+		    }
+		  break;
+
 		case L'+':
 		case L'-':
 		  if (flags & SIGNOK)
@@ -1431,7 +1464,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		case L'n':
 		case L'N':
 		  if (nancount == 0 && zeroes == 0
-		      && (flags & (NDIGITS | DPTOK | EXPOK)) ==
+		      && (flags & (NDIGITS | DPTOK | EXPOK | HEXFLT)) ==
 				  (NDIGITS | DPTOK | EXPOK))
 		    {
 		      flags &= ~(SIGNOK | DPTOK | EXPOK | NDIGITS);
@@ -1451,6 +1484,11 @@ __SVFWSCANF_R (struct _reent *rptr,
 		  break;
 		case L'a':
 		case L'A':
+		  if (flags & HEXFLT)
+		    {
+		      flags &= ~(SIGNOK | NDIGITS);
+		      goto fok;
+		    }
 		  if (nancount == 1)
 		    {
 		      nancount = 2;
@@ -1460,7 +1498,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		case L'i':
 		case L'I':
 		  if (infcount == 0 && zeroes == 0
-		      && (flags & (NDIGITS | DPTOK | EXPOK)) ==
+		      && (flags & (NDIGITS | DPTOK | EXPOK | HEXFLT)) ==
 				  (NDIGITS | DPTOK | EXPOK))
 		    {
 		      flags &= ~(SIGNOK | DPTOK | EXPOK | NDIGITS);
@@ -1475,6 +1513,11 @@ __SVFWSCANF_R (struct _reent *rptr,
 		  break;
 		case L'f':
 		case L'F':
+		  if (flags & HEXFLT)
+		    {
+		      flags &= ~(SIGNOK | NDIGITS);
+		      goto fok;
+		    }
 		  if (infcount == 2)
 		    {
 		      infcount = 3;
@@ -1497,8 +1540,23 @@ __SVFWSCANF_R (struct _reent *rptr,
 		      goto fok;
 		    }
 		  break;
+
+		case L'p':
+		case L'P':
+		  /* p is the exponent marker in hex case. */
+		  if (!(flags & HEXFLT))
+		    break;
+		  goto fexp;
 		case L'e':
 		case L'E':
+		  /* e is just a digit in hex case, not the exponent marker. */
+		  if (flags & HEXFLT)
+		    {
+		      flags &= ~(SIGNOK | NDIGITS);
+		      goto fok;
+		    }
+
+		fexp:
 		  /* no exponent without some digits */
 		  if ((flags & (NDIGITS | EXPOK)) == EXPOK
 		      || ((flags & EXPOK) && zeroes))
@@ -1509,7 +1567,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 			  exp_start = p;
 			}
 		      flags =
-			(flags & ~(EXPOK | DPTOK)) |
+			(flags & ~(EXPOK | DPTOK | HEXFLT)) |
 			SIGNOK | NDIGITS;
 		      zeroes = 0;
 		      goto fok;
@@ -1588,21 +1646,21 @@ __SVFWSCANF_R (struct _reent *rptr,
 		  /* no digits at all */
 		  while (p > buf)
 		    {
-		      _ungetwc_r (rptr, *--p, fp); /* [-+.] */
+		      _ungetwc_r (rptr, *--p, fp); /* [-+.0xX] */
 		      --nread;
 		    }
 		  goto match_failure;
 		}
-	      /* just a bad exponent (e and maybe sign) */
+	      /* just a bad exponent (e or p, and maybe sign) */
 	      c = *--p;
 	      --nread;
-	      if (c != L'e' && c != L'E')
+	      if (c == L'-' || c == L'+')
 		{
 		  _ungetwc_r (rptr, c, fp); /* [-+] */
 		  c = *--p;
 		  --nread;
 		}
-	      _ungetwc_r (rptr, c, fp); /* [eE] */
+	      _ungetwc_r (rptr, c, fp); /* [eEpP] */
 	    }
 	  if ((flags & SUPPRESS) == 0)
 	    {
