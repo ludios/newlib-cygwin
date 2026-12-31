@@ -748,8 +748,10 @@ found:
 	case HASH_GET:
 		bp = (__uint16_t *)rbufp->page;
 		if (bp[ndx + 1] < REAL_KEY) {
-			if (__big_return(hashp, rbufp, ndx, val))
+			if (__big_return(hashp, rbufp, ndx, val)) {
+				save_bufp->flags &= ~BUF_PIN;
 				return (ERROR);
+			}
 		} else {
 			val->data = (u_char *)rbufp->page + (int)bp[ndx + 1];
 			val->size = bp[ndx] - bp[ndx + 1];
@@ -786,8 +788,10 @@ found:
 		free(copy);
 		break;
 	case HASH_DELETE:
-		if (__delpair(hashp, rbufp, ndx))
+		if (__delpair(hashp, rbufp, ndx)) {
+			save_bufp->flags &= ~BUF_PIN;
 			return (ERROR);
+		}
 		/* If the cursor is after this pair, keep it on the same one. */
 		if (ndx < hashp->cndx && (IS_BUCKET(rbufp->flags) ?
 		    !hashp->cpage && rbufp->addr == hashp->cbucket :

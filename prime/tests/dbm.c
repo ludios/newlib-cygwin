@@ -9,6 +9,7 @@
 
 #include "test.h"
 #ifdef __CYGWIN__
+#include <malloc.h>
 #include <ndbm.h>
 #include <cygwin/fs.h>
 #include <sys/ioctl.h>
@@ -650,6 +651,29 @@ FIX (failed_delete, 10, "if dbm_delete() fails, the record is still there")
   store (db, other, 30000);
   db = reopen (db);
   CHECK (has (db, big, 10000));
+}
+
+FIX (cache_size, 10, "after an error, the cache doesn't grow forever")
+{
+  datum big = { calloc (1, 1), 1 };
+  DBM *db = create_db ();
+  store (db, big, 10000);
+  for (int i = 0; i < 300; i++)
+    {
+      store (db, number (i), 1000);
+    }
+  db = reopen (db);
+  /* This only reads the beginning of the big record. */
+  CHECK (dbm_store (db, big, value (1), DBM_INSERT) == 1);
+  set_descriptor (db, O_WRONLY);
+  CHECK (!dbm_fetch (db, big).dptr);
+  set_descriptor (db, O_RDWR);
+  size_t before = mallinfo ().uordblks;
+  for (int i = 0; i < 300; i++)
+    {
+      CHECK (has (db, number (i), 1000));
+    }
+  CHECK (mallinfo ().uordblks - before < 100000);
 }
 
 /*** Opening and closing ***/
