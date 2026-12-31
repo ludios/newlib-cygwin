@@ -1,0 +1,51 @@
+/* libc.c: tests of functions of the C library that have no file of their own
+
+   test.h describes how to run them. */
+
+#include "test.h"
+#include <sys/mman.h>
+#include <wchar.h>
+
+FIX (mrand48, 5, "mrand48() and jrand48() also return negative numbers")
+{
+  unsigned short seed[3] = { 0, 0, 0x8000 };
+  CHECK (jrand48 (seed) == -2147483648);
+  CHECK (seed[0] == 0xb && seed[1] == 0 && seed[2] == 0x8000);
+  srand48 (0);
+  CHECK (mrand48 () == 733700828 && mrand48 () == -1074162815);
+  int negative = 0;
+  for (int i = 0; i < 1000; i++)
+    {
+      long number = mrand48 ();
+      CHECK (number >= INT_MIN && number <= INT_MAX);
+      negative += number < 0;
+    }
+  CHECK (negative > 400 && negative < 600);
+}
+
+FIX (wcsnlen, 5, "wcsnlen() only reads the given number of characters")
+{
+  long page = sysconf (_SC_PAGESIZE);
+  char *memory = mmap (NULL, 2 * page, PROT_READ | PROT_WRITE,
+		       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  CHECK (memory != MAP_FAILED);
+  CHECK (mprotect (memory + page, page, PROT_NONE) == 0);
+  wchar_t *end = (wchar_t *) (memory + page);
+  wmemset (end - 4, L'x', 4);
+  CHECK (wcsnlen (end - 4, 4) == 4);
+  CHECK (wcsnlen (end, 0) == 0);
+  end[-2] = 0;
+  CHECK (wcsnlen (end - 4, 4) == 2);
+  CHECK (wcsnlen (end - 4, 1) == 1);
+}
+
+FIX (l64a, 5, "l64a() ends its result with a NUL, also after six characters")
+{
+  char *string = l64a (0x7fffffff);
+  CHECK (strcmp (string, "zzzzz/") == 0);
+  strcat (string, "\n");
+  CHECK (strcmp (l64a (0x40000000), "...../") == 0);
+  CHECK (strcmp (l64a (0), "") == 0);
+  CHECK (strcmp (l64a (65), "//") == 0);
+  CHECK (a64l ("//") == 65);
+}
