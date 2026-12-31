@@ -612,6 +612,9 @@ hash_put(
 )
 {
 	HTAB *hashp;
+	DBT new_key, new_data;
+	char *copy;
+	int status;
 
 	hashp = (HTAB *)dbp->internal;
 	if (flag && flag != R_NOOVERWRITE) {
@@ -623,8 +626,20 @@ hash_put(
 		hashp->error = errno = EPERM;
 		return (ERROR);
 	}
-	return (save_error(hashp, hash_access(hashp, flag == R_NOOVERWRITE ?
-	    HASH_PUTNEW : HASH_PUT, (DBT *)key, (DBT *)data)));
+	/*
+	 * The program can have got the key and the data from a previous call,
+	 * so they can point into buffers that this one changes or reuses.
+	 */
+	if (!(copy = (char *)malloc(key->size + data->size)))
+		return (save_error(hashp, ERROR));
+	new_key.data = memcpy(copy, key->data, key->size);
+	new_key.size = key->size;
+	new_data.data = memcpy(copy + key->size, data->data, data->size);
+	new_data.size = data->size;
+	status = save_error(hashp, hash_access(hashp, flag == R_NOOVERWRITE ?
+	    HASH_PUTNEW : HASH_PUT, &new_key, &new_data));
+	free(copy);
+	return (status);
 }
 
 static int
@@ -664,8 +679,7 @@ hash_access(
 	BUFHEAD *bufp, *save_bufp;
 	__uint16_t *bp;
 	int n, ndx, off, size;
-	char *kp, *copy;
-	DBT new_key, new_val;
+	char *kp;
 	__uint16_t pageno;
 
 #ifdef HASH_STATISTICS
@@ -781,26 +795,11 @@ found:
 			rbufp->flags |= BUF_MOD;
 			break;
 		}
-		/*
-		 * The program can have got the key and the data from a
-		 * previous call, so they can point into the pages that
-		 * __delpair changes.
-		 */
-		if (!(copy = (char *)malloc(key->size + val->size))) {
-			save_bufp->flags &= ~BUF_PIN;
-			return (ERROR);
-		}
-		new_key.data = memcpy(copy, key->data, key->size);
-		new_key.size = key->size;
-		new_val.data = memcpy(copy + key->size, val->data, val->size);
-		new_val.size = val->size;
 		if ((__delpair(hashp, rbufp, ndx)) ||
-		    (__addel(hashp, rbufp, &new_key, &new_val))) {
-			free(copy);
+		    (__addel(hashp, rbufp, key, val))) {
 			save_bufp->flags &= ~BUF_PIN;
 			return (ERROR);
 		}
-		free(copy);
 		break;
 	case HASH_DELETE:
 		if (__delpair(hashp, rbufp, ndx)) {

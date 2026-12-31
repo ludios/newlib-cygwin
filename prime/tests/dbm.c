@@ -407,6 +407,20 @@ FIX (store_fetched, 10, "dbm_store() can store what dbm_fetch() returned")
 	 + has (db, neighbor (2), 400) == 1);
 }
 
+FIX (store_evicted, 10, "the same if the page is no longer in memory")
+{
+  datum other = key_in (1, 0);
+  int sizes[] = { 100000, 0 };
+  DBM *db = create_db ();
+  store_neighbors (db, sizes);
+  store (db, other, 100);
+  db = reopen (db);
+  datum found = dbm_fetch (db, other);
+  /* Looking for this key reads all pages of the big record. */
+  CHECK (dbm_store (db, neighbor (1), found, DBM_REPLACE) == 0);
+  CHECK (has (db, neighbor (1), 100));
+}
+
 /*** Finding records ***/
 
 FIX (key_before_hole, 10, "dbm_fetch() doesn't read beyond the end of a key")
