@@ -61,6 +61,7 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 - Except for sockets, a closed handle can still be used, and Windows may have given its value to another object by then. When waiting for the input of a terminal, `waited_for_closed_handle()` at least releases the mutex if it was one.
 - If a client connects to the TCP port of a Unix domain socket and sends nothing, `accept()` waits for it, for about 3 s, and other clients have to wait. Only other threads of the server can go on.
 - If a socket with `SO_LINGER` has other descriptors (`dup()`, `fork()`), `close()` still waits, unlike on Linux, and if it gives up, `SO_LINGER` is off for these, too. Winsock has no other way.
+- If `SO_LINGER` is on with 0 seconds, the connection is reset as soon as any process or duplicate closes the socket, or a child ends. On Linux, only the last one does that.
 - `write()` on a master in canonical mode takes unlimited data without a newline. Linux drops what is longer than 4095 bytes.
 - `select()` on a master still polls, about every 15 ms after the first 24 ms. An event would be better, but would need changes in all writers. mintty avoids it: it opens its end of the pipe with `FILE_FLAG_OVERLAPPED`, and keeps a read of 0 bytes pending (`src/ptypipe.c` there). The DLL could do the same for tmux, screen and sshd.
 - After the peer has reset a connection, the first `recv()` fails with ECONNABORTED, not ECONNRESET, because `WSAEnumNetworkEvents()` says so. (The next one fails with ECONNRESET, while Linux returns 0.)

@@ -556,14 +556,47 @@ fhandler_socket_wsock::new_handle_if_connected ()
 {
   HANDLE h;
 
-  if (WSAGetLastError () != WSAENOTCONN || connect_state () != connected
-      || !DuplicateHandle (GetCurrentProcess (), get_handle (),
-			   GetCurrentProcess (), &h, 0, FALSE,
-			   DUPLICATE_SAME_ACCESS))
+  if (WSAGetLastError () != WSAENOTCONN || connect_state () != connected)
     return NULL;
+  {
+    locked_socket sock (this);
+    if (sock == INVALID_SOCKET
+	|| !DuplicateHandle (GetCurrentProcess (), (HANDLE) (SOCKET) sock,
+			     GetCurrentProcess (), &h, 0, FALSE,
+			     DUPLICATE_SAME_ACCESS))
+      return NULL;
+  }
   /* Even the kernel might not know, see fhandler_socket_inet::connect (). */
   ::setsockopt ((SOCKET) h, SOL_SOCKET, SO_UPDATE_CONNECT_CONTEXT, NULL, 0);
   return h;
+}
+
+/* Close the socket without waiting.  Windows sends the rest of the data. */
+static void
+close_in_background (SOCKET sock)
+{
+  struct linger lg = { 0, 0 };
+
+  ::setsockopt (sock, SOL_SOCKET, SO_LINGER, (const char *) &lg, sizeof lg);
+  ::closesocket (sock);
+}
+
+/* Close a handle that new_handle_if_connected () has returned, and preserve the
+   error of the last call.  If SO_LINGER is set to 0 seconds, closing any handle
+   of the socket would reset the connection.  So turn that off until then. */
+void
+fhandler_socket_wsock::close_new_handle (HANDLE h)
+{
+  int error = WSAGetLastError ();
+  struct linger lg = { 0, 0 };
+  int len = sizeof lg;
+
+  ::getsockopt ((SOCKET) h, SOL_SOCKET, SO_LINGER, (char *) &lg, &len);
+  close_in_background ((SOCKET) h);
+  if (lg.l_onoff)
+    ::setsockopt (get_socket (), SOL_SOCKET, SO_LINGER, (const char *) &lg,
+		  sizeof lg);
+  WSASetLastError (error);
 }
 
 int
@@ -576,7 +609,7 @@ fhandler_socket_wsock::wsock_getpeername (struct sockaddr_storage *peer,
   if (res && (h = new_handle_if_connected ()))
     {
       res = ::getpeername ((SOCKET) h, (struct sockaddr *) peer, len);
-      ::closesocket ((SOCKET) h);
+      close_new_handle (h);
       if (!res && peer->ss_family == 0)	/* Nobody knows the address. */
 	{
 	  WSASetLastError (WSAENOTCONN);
@@ -1254,7 +1287,7 @@ fhandler_socket_wsock::shutdown (int how)
   if (res && (h = new_handle_if_connected ()))
     {
       res = ::shutdown ((SOCKET) h, how);
-      ::closesocket ((SOCKET) h);
+      close_new_handle (h);
     }
 
   /* Linux allows to call shutdown for any socket, even if it's not connected.
@@ -1284,16 +1317,6 @@ fhandler_socket_wsock::shutdown (int how)
 	}
     }
   return res;
-}
-
-/* Close the socket without waiting.  Windows sends the rest of the data. */
-static void
-close_in_background (SOCKET sock)
-{
-  struct linger lg = { 0, 0 };
-
-  ::setsockopt (sock, SOL_SOCKET, SO_LINGER, (const char *) &lg, sizeof lg);
-  ::closesocket (sock);
 }
 
 int

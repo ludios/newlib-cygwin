@@ -257,6 +257,28 @@ FIX (dup_shutdown, 30, "shutdown() and getpeername() work with a duplicate")
     }
 }
 
+FIX (dup_linger, 30, "getpeername() doesn't reset the connection")
+{
+  int listener = new_listener (1), fd = new_socket (SOCK_STREAM), pair[2];
+  struct sockaddr_in peer;
+  socklen_t size = sizeof peer;
+  struct linger reset = { 1, 0 };
+
+  CHECK (setsockopt (fd, SOL_SOCKET, SO_LINGER, &reset, sizeof reset) == 0);
+  CHECK ((pair[0] = dup (fd)) >= 0);
+  /* From now on, Winsock remembers that this one isn't connected. */
+  CHECK (FAILS (getpeername (pair[0], (struct sockaddr *) &peer, &size),
+		ENOTCONN));
+  CHECK (connect_to_server (fd) == 0);
+  CHECK ((pair[1] = accept (listener, NULL, NULL)) >= 0);
+  CHECK (getpeername (pair[0], (struct sockaddr *) &peer, &size) == 0);
+  check_connected (pair);
+  /* It still resets the connection in the end. */
+  CHECK (close (fd) == 0 && close (pair[0]) == 0);
+  CHECK (readable (pair[1], SOON));
+  CHECK (FAILS (receive_byte (pair[1]), ECONNRESET));
+}
+
 /* ---- connect() while others look at the same socket ---- */
 
 /* What the server of check_seen() does */
