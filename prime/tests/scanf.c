@@ -1,6 +1,7 @@
 /* scanf.c: sscanf() and fscanf().  See wscanf.c for wide characters. */
 
 #include "test.h"
+#include <float.h>
 #include <math.h>
 #include <stdarg.h>
 #include <wchar.h>
@@ -276,6 +277,52 @@ FIX (negative_zero, 5, "-0 and -nan keep their sign")
     }
   CHECK (sscanf ("-nan", "%f", &f) == 1 && isnan (f) && signbit (f));
   CHECK (sscanf ("nan", "%f", &f) == 1 && isnan (f) && !signbit (f));
+}
+
+/* Make a text: a beginning, a digit that is repeated 5000 times, and an end. */
+static char *
+long_text (const char *begin, char digit, const char *end)
+{
+  static char text[5100];
+  char digits[5001] = "";
+  memset (digits, digit, 5000);
+  snprintf (text, sizeof text, "%s%s%s", begin, digits, end);
+  return text;
+}
+
+FIX (long_float, 5, "%f reads numbers with any count of digits")
+{
+  double d, e;
+  int n;
+  CHECK (sscanf (long_text ("1.", '0', " 9"), "%lf%n%lf", &d, &n, &e) == 2);
+  CHECK (d == 1 && n == 5002 && e == 9);
+  CHECK (sscanf (long_text ("3.", '3', "e-1 9"), "%lf%lf", &d, &e) == 2);
+  CHECK (d == 1. / 3 && e == 9);
+  CHECK (sscanf (long_text ("-", '7', ".5e3 9"), "%lf%lf", &d, &e) == 2);
+  CHECK (d == -INFINITY && e == 9);
+  CHECK (sscanf (long_text ("0x3.", '5', "p-1 9"), "%lf%lf", &d, &e) == 2);
+  CHECK (d == 5. / 3 && e == 9);
+  CHECK (sscanf (long_text ("0.", '0', "25e4999 9"), "%lf%lf", &d, &e) == 2);
+  CHECK (d == .025 && e == 9);
+  CHECK (sscanf (long_text ("2e-", '0', "1 9"), "%lf%lf", &d, &e) == 2);
+  CHECK (d == .2 && e == 9);
+  CHECK (sscanf (long_text ("2e-", '1', " 9"), "%lf%lf", &d, &e) == 2);
+  CHECK (d == 0 && e == 9);
+  CHECK (sscanf (long_text ("1.", '0', "9"), "%5002lf%lf", &d, &e) == 2);
+  CHECK (d == 1 && e == 9);
+}
+
+TEST (float_limits, 5, "%f reads the largest numbers with all digits")
+{
+  char text[6000];
+  double d;
+  long double ld;
+  snprintf (text, sizeof text, "%.500f", -DBL_MAX);
+  CHECK (sscanf (text, "%lf", &d) == 1 && d == -DBL_MAX);
+  snprintf (text, sizeof text, "%.1074f", DBL_TRUE_MIN);
+  CHECK (sscanf (text, "%lf", &d) == 1 && d == DBL_TRUE_MIN);
+  snprintf (text, sizeof text, "%.30Lf", -LDBL_MAX);
+  CHECK (sscanf (text, "%Lf", &ld) == 1 && ld == -LDBL_MAX);
 }
 
 #ifdef __CYGWIN__

@@ -1,6 +1,7 @@
 /* wscanf.c: swscanf() and fwscanf() */
 
 #include "test.h"
+#include <float.h>
 #include <locale.h>
 #include <math.h>
 #include <wchar.h>
@@ -424,6 +425,7 @@ FIX (long_integer, 5, "%d reads numbers with any count of digits")
 
 FIX (long_double, 5, "%Lf stores the number")
 {
+  wchar_t text[6000];
   long double a, b;
   CHECK (swscanf (L"-1.5 0.1", L"%Lf%Lg", &a, &b) == 2);
   CHECK (a == -1.5 && b == 0.1L);
@@ -431,6 +433,8 @@ FIX (long_double, 5, "%Lf stores the number")
   CHECK (a == 0.5 && b == 1e4000L);
   CHECK (swscanf (L"inf -nan", L"%Lf%Lf", &a, &b) == 2);
   CHECK (isinf (a) && isnan (b));
+  swprintf (text, 6000, L"%.30Lf", -LDBL_MAX);
+  CHECK (swscanf (text, L"%Lf", &a) == 1 && a == -LDBL_MAX);
 }
 
 FIX (infinity, 5, "%f reads infinity in upper and lower case")
@@ -516,6 +520,51 @@ FIX (negative_zero, 5, "-0 and -nan keep their sign")
     }
   CHECK (swscanf (L"-nan", L"%f", &f) == 1 && isnan (f) && signbit (f));
   CHECK (swscanf (L"nan", L"%f", &f) == 1 && isnan (f) && !signbit (f));
+}
+
+/* Make a text: a beginning, a digit that is repeated 5000 times, and an end. */
+static wchar_t *
+long_text (const wchar_t *begin, wchar_t digit, const wchar_t *end)
+{
+  static wchar_t text[5100];
+  wchar_t digits[5001] = L"";
+  wmemset (digits, digit, 5000);
+  swprintf (text, 5100, L"%ls%ls%ls", begin, digits, end);
+  return text;
+}
+
+FIX (long_float, 5, "%f reads numbers with any count of digits")
+{
+  double d, e;
+  int n;
+  CHECK (swscanf (long_text (L"1.", L'0', L" 9"), L"%lf%n%lf", &d, &n, &e)
+	 == 2);
+  CHECK (d == 1 && n == 5002 && e == 9);
+  CHECK (swscanf (long_text (L"3.", L'3', L"e-1 9"), L"%lf%lf", &d, &e) == 2);
+  CHECK (d == 1. / 3 && e == 9);
+  CHECK (swscanf (long_text (L"-", L'7', L".5e3 9"), L"%lf%lf", &d, &e) == 2);
+  CHECK (d == -INFINITY && e == 9);
+  CHECK (swscanf (long_text (L"0x3.", L'5', L"p-1 9"), L"%lf%lf", &d, &e) == 2);
+  CHECK (d == 5. / 3 && e == 9);
+  CHECK (swscanf (long_text (L"0.", L'0', L"25e4999 9"), L"%lf%lf", &d, &e)
+	 == 2);
+  CHECK (d == .025 && e == 9);
+  CHECK (swscanf (long_text (L"2e-", L'0', L"1 9"), L"%lf%lf", &d, &e) == 2);
+  CHECK (d == .2 && e == 9);
+  CHECK (swscanf (long_text (L"2e-", L'1', L" 9"), L"%lf%lf", &d, &e) == 2);
+  CHECK (d == 0 && e == 9);
+  CHECK (swscanf (long_text (L"1.", L'0', L"9"), L"%5002lf%lf", &d, &e) == 2);
+  CHECK (d == 1 && e == 9);
+}
+
+TEST (float_limits, 5, "%f reads the largest numbers with all digits")
+{
+  wchar_t text[6000];
+  double d;
+  swprintf (text, 6000, L"%.500f", -DBL_MAX);
+  CHECK (swscanf (text, L"%lf", &d) == 1 && d == -DBL_MAX);
+  swprintf (text, 6000, L"%.1074f", DBL_TRUE_MIN);
+  CHECK (swscanf (text, L"%lf", &d) == 1 && d == DBL_TRUE_MIN);
 }
 
 TEST (floats, 5, "%f, %lf and %g store the number")

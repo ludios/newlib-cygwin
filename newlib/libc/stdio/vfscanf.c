@@ -145,6 +145,9 @@ Supporting OS subroutines required:
 /* An upper bound for how long a long prints in decimal.  4 / 13 approximates
    log (2).  Add one char for roundoff compensation and one for the sign.  */
 #define MAX_LONG_LEN ((CHAR_BIT * sizeof (long)  - 1) * 4 / 13 + 2)
+
+/* The room that buf keeps for a decimal point and an exponent.  */
+#define EXPROOM (MAX_LONG_LEN + 2 + MB_LEN_MAX)
 #else
 #define	BUF	40
 #endif
@@ -1543,23 +1546,14 @@ __SVFSCANF_R (struct _reent *rptr,
 	  long leading_zeroes = 0;
 	  long zeroes, exp_adjust;
 	  char *exp_start = NULL;
-	  unsigned width_left = 0;
 	  char nancount = 0;
 	  char infcount = 0;
 	  const char *decpt = _localeconv_r (rptr)->decimal_point;
 #ifdef _MB_CAPABLE
 	  int decptpos = 0;
 #endif
-#ifdef hardway
-	  if (width == 0 || width > sizeof (buf) - 1)
-#else
-	  /* size_t is unsigned, hence this optimisation */
-	  if (width - 1 > sizeof (buf) - 2)
-#endif
-	    {
-	      width_left = width - (sizeof (buf) - 1);
-	      width = sizeof (buf) - 1;
-	    }
+	  if (width == 0)
+	    width = SIZE_MAX;
 	  flags |= SIGNOK | NDIGITS | DPTOK | EXPOK;
 	  zeroes = 0;
 	  exp_adjust = 0;
@@ -1577,12 +1571,6 @@ __SVFSCANF_R (struct _reent *rptr,
 		    {
 		      flags &= ~SIGNOK;
 		      zeroes++;
-		      /* Keep room for the first one, see below. */
-		      if (width_left && zeroes > 1)
-			{
-			  width_left--;
-			  width++;
-			}
 		      goto fskip;
 		    }
 		  /* Fall through.  */
@@ -1778,7 +1766,8 @@ __SVFSCANF_R (struct _reent *rptr,
 			      /* We read the complete decpt seq. */
 			      flags &= ~(SIGNOK | DPTOK);
 			      leading_zeroes = zeroes;
-			      p = stpncpy (p, decpt, decptpos);
+			      if (p < buf + BUF - 1 - EXPROOM)
+				p = stpncpy (p, decpt, decptpos);
 			      decptpos = 0;
 			      goto fskip;
 			    }
@@ -1807,7 +1796,12 @@ __SVFSCANF_R (struct _reent *rptr,
 		}
 	      break;
 	    fok:
-	      *p++ = c;
+	      /* A digit that finds no room doesn't matter: before the decimal
+		 point, the number is infinite anyway, and after it, precise
+		 enough.  (Except after thousands of zeroes that follow 0x.)
+		 EXPOK isn't set any more in the exponent.  */
+	      if (p < buf + BUF - 1 - ((flags & EXPOK) ? EXPROOM : 0))
+		*p++ = c;
 	    fskip:
 	      width--;
 	      ++nread;
@@ -1913,14 +1907,7 @@ __SVFSCANF_R (struct _reent *rptr,
 		  new_exp -= exp_adjust;
 		}
 	      if (exp_adjust)
-		{
-
-		  /* If there might not be enough space for the new exponent,
-		     truncate some trailing digits to make room.  */
-		  if (exp_start >= buf + sizeof (buf) - MAX_LONG_LEN)
-		    exp_start = buf + sizeof (buf) - MAX_LONG_LEN - 1;
-                 sprintf (exp_start, "e%ld", new_exp);
-		}
+		sprintf (exp_start, "e%ld", new_exp);
 
 	      /* FIXME: Is that still true?
 	         Current _strtold routine is markedly slower than

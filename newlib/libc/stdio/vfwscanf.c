@@ -150,6 +150,9 @@ C99, POSIX-1.2008
 /* An upper bound for how long a long prints in decimal.  4 / 13 approximates
    log (2).  Add one char for roundoff compensation and one for the sign.  */
 #define MAX_LONG_LEN ((CHAR_BIT * sizeof (long)  - 1) * 4 / 13 + 2)
+
+/* The room that buf keeps for a decimal point and an exponent.  */
+#define EXPROOM (MAX_LONG_LEN + 2 + MB_LEN_MAX)
 #else
 #define	BUF	40
 #endif
@@ -1375,19 +1378,10 @@ __SVFWSCANF_R (struct _reent *rptr,
 	  long leading_zeroes = 0;
 	  long zeroes, exp_adjust;
 	  wchar_t *exp_start = NULL;
-	  unsigned width_left = 0;
 	  char nancount = 0;
 	  char infcount = 0;
-#ifdef hardway
-	  if (width == 0 || width > sizeof (buf) / sizeof (*buf) - 1)
-#else
-	  /* size_t is unsigned, hence this optimisation */
-	  if (width - 1 > sizeof (buf) / sizeof (*buf) - 2)
-#endif
-	    {
-	      width_left = width - (sizeof (buf) / sizeof (*buf) - 1);
-	      width = sizeof (buf) / sizeof (*buf) - 1;
-	    }
+	  if (width == 0)
+	    width = SIZE_MAX;
 	  flags |= SIGNOK | NDIGITS | DPTOK | EXPOK;
 	  zeroes = 0;
 	  exp_adjust = 0;
@@ -1405,12 +1399,6 @@ __SVFWSCANF_R (struct _reent *rptr,
 		    {
 		      flags &= ~SIGNOK;
 		      zeroes++;
-		      /* Keep room for the first one, see below. */
-		      if (width_left && zeroes > 1)
-			{
-			  width_left--;
-			  width++;
-			}
 		      goto fskip;
 		    }
 		  /* Fall through.  */
@@ -1594,7 +1582,12 @@ __SVFWSCANF_R (struct _reent *rptr,
 		_ungetwc_r (rptr, c, fp);
 	      break;
 	    fok:
-	      *p++ = c;
+	      /* A digit that finds no room doesn't matter: before the decimal
+		 point, the number is infinite anyway, and after it, precise
+		 enough.  (Except after thousands of zeroes that follow 0x.)
+		 EXPOK isn't set any more in the exponent.  */
+	      if (p < buf + BUF - 1 - ((flags & EXPOK) ? EXPROOM : 0))
+		*p++ = c;
 	    fskip:
 	      width--;
 	      ++nread;
@@ -1697,16 +1690,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		  new_exp -= exp_adjust;
 		}
 	      if (exp_adjust)
-		{
-
-		  /* If there might not be enough space for the new exponent,
-		     truncate some trailing digits to make room.  */
-		  if (exp_start >= buf + sizeof (buf) / sizeof (*buf)
-				   - MAX_LONG_LEN)
-		    exp_start = buf + sizeof (buf) / sizeof (*buf)
-				- MAX_LONG_LEN - 1;
-                 swprintf (exp_start, MAX_LONG_LEN, L"e%ld", new_exp);
-		}
+		swprintf (exp_start, MAX_LONG_LEN + 1, L"e%ld", new_exp);
 
 #ifndef _NO_LONGDBL /* !_NO_LONGDBL */
 	      if (flags & LONGDBL)
