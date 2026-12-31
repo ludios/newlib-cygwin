@@ -662,16 +662,23 @@ int
 select_stuff::poll (fd_set *readfds, fd_set *writefds, fd_set *exceptfds)
 {
   int n = 0;
+  bool closed = false;
   select_record *s = &start;
   while ((s = s->next))
     {
       int ret = s->peek ? s->peek (s, true) : 1;
-      if (ret < 0)
-	{
-	  set_errno (s->thread_errno);
-	  return -1;
-	}
-      n += (ret > 0) ?  set_bits (s, readfds, writefds, exceptfds) : 0;
+      /* If another thread closed it during peek(), that might have looked at an
+	 invalid handle, so its result means nothing. */
+      if (ret < 0 || (ret > 0 && !s->is_open ()))
+	closed = true;
+      else if (ret > 0)
+	n += set_bits (s, readfds, writefds, exceptfds);
+    }
+  /* Don't forget the others if some of them are ready. */
+  if (closed && !n)
+    {
+      set_errno (EBADF);
+      return -1;
     }
   return n;
 }
