@@ -199,3 +199,69 @@ FIX (casin_zeros, 10, "casin() and casinh() keep zeros and their signs")
   CHECK (BOTH_GIVE (casinh, NAN, -0.0, NAN, -0.0));
   CHECK (BOTH_GIVE (cacosh, 0, NAN, NAN, M_PI_2));
 }
+
+/*** Tangent ***/
+
+TEST (ctan, 10, "ctan() and ctanh() of ordinary numbers")
+{
+  CHECK (BOTH_GIVE (ctan, 1, 0.5, 0.80687741216308497, 1.0428307283443611));
+  CHECK (BOTH_GIVE (ctan, 0.75, -2, 0.036432889375718317,
+		    -0.99674739990460322));
+  CHECK (BOTH_GIVE (ctanh, 0.5, 1, 1.0428307283443611, 0.80687741216308497));
+  CHECK (BOTH_GIVE (ctanh, -2, 0.75, -0.99674739990460322,
+		    0.036432889375718317));
+}
+
+FIX (ctan_overflow, 10, "ctan() is +-i far away from the real axis")
+{
+  CHECK (BOTH_GIVE (ctan, 1, 400, 0, 1));
+  CHECK (BOTH_GIVE (ctan, 1, -INFINITY, 0, -1));
+  CHECK (BOTH_GIVE (ctanh, 400, 1, 1, 0));
+  CHECK (BOTH_GIVE (ctanh, -INFINITY, INFINITY, -1, 0));
+}
+
+FIX (ctan_poles, 10, "ctan() and ctanh() are exact around their poles")
+{
+  CHECK (GIVES (ctan, M_PI_2 + 0.2, 0.2, -2.433691576037943,
+		2.5670194917320907));
+  CHECK (GIVES (ctanh, 0, M_PI_2, 0, 16331239353195370));
+  CHECK (GIVES (ctanh, 0x1p-20, M_PI_2, 1048576.0000003179,
+		0.000067325669779038310));
+  CHECK (GIVES_FLOAT (ctanf, M_PI_2 + 0.2, 0.2, -2.4336915480704144,
+		      2.5670198402542924));
+  CHECK (GIVES_FLOAT (ctanhf, 0, M_PI_2, 0, -22877332.42885646));
+  CHECK (GIVES_FLOAT (ctanhf, 0x1p-20, M_PI_2, 1046377.7476001289,
+		      -47960.425302161424));
+}
+
+FIX (ctan_far, 10, "ctan() is the same as tan() for large real numbers")
+{
+  CHECK (GIVES (ctan, 1000000000000006, 0, tan (unknown (1000000000000006)),
+		0));
+  CHECK (GIVES_FLOAT (ctanf, 13176796, 0, tanf (unknown (13176796)), 0));
+}
+
+FIX (ctan_farthest, 10, "ctan() and ctanh() of the largest finite numbers")
+{
+  CHECK (GIVES (ctan, DBL_MAX, 0, tan (unknown (DBL_MAX)), 0));
+  CHECK (GIVES (ctanh, 1, 0x1p1023, 0.87860631188830687,
+		-0.22546279249975451));
+  CHECK (GIVES_FLOAT (ctanf, FLT_MAX, 0, tanf (unknown (FLT_MAX)), 0));
+  CHECK (GIVES_FLOAT (ctanhf, 1, 0x1p127, 0.91013340476761838,
+		      0.24463593911927909));
+}
+
+FIX (ctan_nan, 10, "ctan() and ctanh() keep a zero next to a NaN")
+{
+  CHECK (BOTH_GIVE (ctan, 0, NAN, 0, NAN));
+  CHECK (BOTH_GIVE (ctan, NAN, -0.0, NAN, -0.0));
+  CHECK (BOTH_GIVE (ctan, -0.0, INFINITY, -0.0, 1));
+  CHECK (BOTH_GIVE (ctanh, 0, INFINITY, 0, NAN));
+}
+
+FIX (ctan_zeros, 10, "ctan() and ctanh() keep the sign of zero")
+{
+  CHECK (BOTH_GIVE (ctan, -0.0, 0.5, -0.0, 0.46211715726000976));
+  CHECK (BOTH_GIVE (ctanh, -0.0, M_PI_4, -0.0, 1));
+  CHECK (BOTH_GIVE (ctanh, -0.0, 0, -0.0, 0));
+}
