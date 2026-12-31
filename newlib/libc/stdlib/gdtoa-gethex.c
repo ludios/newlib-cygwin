@@ -214,7 +214,8 @@ gethex (struct _reent *ptr, const char **sp, const FPI *fpi,
 			}
 		e1 = n - 0x10;
 		while((n = __get_hexdig(*++s)) !=0 && n <= 0x19)
-			e1 = 10*e1 + n - 0x10;
+			if (e1 < 100000000)	/* avoid overflow */
+				e1 = 10*e1 + n - 0x10;
 		if (esign)
 			e1 = -e1;
 		e += e1;
