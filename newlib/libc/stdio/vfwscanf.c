@@ -930,7 +930,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		  if (nconv == (size_t) -1)
 		    goto input_failure;
 		  /* Ignore high surrogate in width counting */
-		  if (nconv != 0 || mbs.__count != -4)
+		  if (nconv != 0)
 		    width--;
 		  if (!(flags & SUPPRESS))
 		    {
@@ -1035,7 +1035,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		  if (nconv == (size_t) -1)
 		    goto input_failure;
 		  /* Ignore high surrogate in width counting */
-		  if (nconv != 0 || mbs.__count != -4)
+		  if (nconv != 0)
 		    width--;
 		  if (!(flags & SUPPRESS))
 		    {
@@ -1134,7 +1134,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		  if (nconv == (size_t)-1)
 		    goto input_failure;
 		  /* Ignore high surrogate in width counting */
-		  if (nconv != 0 || mbs.__count != -4)
+		  if (nconv != 0)
 		    width--;
 		  if (!(flags & SUPPRESS))
 		    {

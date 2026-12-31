@@ -1,6 +1,7 @@
 /* wscanf.c: swscanf() and fwscanf() */
 
 #include "test.h"
+#include <locale.h>
 #include <wchar.h>
 
 /* Open a new file with that text. */
@@ -171,3 +172,32 @@ TEST (after_width, 5, "the next conversion goes on where a width has ended")
   CHECK (strcmp (s, "ab") == 0 && c == L'd');
   CHECK (swscanf (L"ab", L"%2s%3ls", s, w) == 1 && strcmp (s, "ab") == 0);
 }
+
+/* U+1F600, which is two wchar_t's on Cygwin */
+#define SMILEY L"\U0001F600"
+
+TEST (smiley_width, 5, "a character is one for the width of %s in UTF-8")
+{
+  char s[10], t[10], u[10];
+  wchar_t c;
+  CHECK (setlocale (LC_ALL, "C.UTF-8"));
+  CHECK (swscanf (SMILEY SMILEY SMILEY L"a", L"%1s%1c%1[^a]%lc", s, t, u, &c)
+	 == 4);
+  t[4] = 0;
+  CHECK (strcmp (s, "\360\237\230\200") == 0);
+  CHECK (strcmp (t, s) == 0 && strcmp (u, s) == 0 && c == L'a');
+}
+
+#ifdef __CYGWIN__
+FIX (smiley_width_gb18030, 5, "a character is one for the width in GB18030, too")
+{
+  char s[10], t[10], u[10];
+  wchar_t c;
+  CHECK (setlocale (LC_ALL, "zh_CN.GB18030"));
+  CHECK (swscanf (SMILEY SMILEY SMILEY L"a", L"%1s%1c%1[^a]%lc", s, t, u, &c)
+	 == 4);
+  t[4] = 0;
+  CHECK (strcmp (s, "\224\071\374\066") == 0);
+  CHECK (strcmp (t, s) == 0 && strcmp (u, s) == 0 && c == L'a');
+}
+#endif
