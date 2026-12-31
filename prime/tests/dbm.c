@@ -711,4 +711,19 @@ FIX (text_mode, 10, "a program that opens files as text can use databases")
   CHECK (has (db, text ("key"), 1000));
 }
 
+FIX (leaks, 10, "dbm_close() frees everything")
+{
+  DBM *db = create_db ();
+  store (db, text ("key"), 50000);
+  dbm_close (db);
+  size_t before = mallinfo ().uordblks;
+  for (int i = 0; i < 20; i++)
+    {
+      db = open_db (O_RDWR);
+      CHECK (has (db, dbm_firstkey (db), 50000));
+      dbm_close (db);
+    }
+  CHECK (mallinfo ().uordblks - before < 50000);
+}
+
 #endif

@@ -472,6 +472,11 @@ hdestroy(
 		if (hashp->mapp[i])
 			free(hashp->mapp[i]);
 
+	if (hashp->tmp_key)
+		free(hashp->tmp_key);
+	if (hashp->tmp_buf)
+		free(hashp->tmp_buf);
+
 	if (hashp->fp != -1)
 		(void)close(hashp->fp);
 
