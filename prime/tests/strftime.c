@@ -220,6 +220,8 @@ FIX (full_date, 10, "%F without a width is the same as %Y-%m-%d")
 #ifdef __CYGWIN__
   tm = TM (12345, 1, 2, 7, 8, 9);
   CHECK (writes (&tm, "%v", " 2-Jan-12345"));
+  tm = TM (2026, 1, 2, 7, 8, 9);
+  CHECK (writes (&tm, "%011v %012v", " 2-Jan-2026  2-Jan-02026"));
 #endif
 }
 

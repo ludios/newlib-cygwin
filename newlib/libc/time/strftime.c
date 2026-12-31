@@ -1198,9 +1198,9 @@ recurse:
 	    fmt += STRLEN (fmt);
 	    if (pad) /* '0' or '+' */
 	      *fmt++ = pad;
-	    if (width > 6)
+	    if (width > 7)
 	      {
-		len = snprintf (fmt, fmtbuf + 32 - fmt, CQ("%lu"), width - 6);
+		len = snprintf (fmt, fmtbuf + 32 - fmt, CQ("%lu"), width - 7);
 		if (len > 0)
 		  fmt += len;
 	      }
