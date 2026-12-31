@@ -1529,13 +1529,16 @@ number:			if ((dprec = prec) >= 0)
 	}
 done:
 	FLUSH ();
+	goto finish;
 error:
+	ret = EOF;
+finish:
 	if (malloc_buf != NULL)
 		_free_r (data, malloc_buf);
 #ifndef STRING_ONLY
 	_newlib_flockfile_end (fp);
 #endif
-	return (__sferror (fp) ? EOF : ret);
+	return (ret);
 	/* NOTREACHED */
 }
 

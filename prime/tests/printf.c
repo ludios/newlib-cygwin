@@ -108,3 +108,43 @@ FIX (numbered_after_invalid, 60, "bytes that aren't a character don't matter")
   CHECK (narrow ("K\xf6ln: hello, K\xf6ln: world", "K\xf6ln: %1$s, K\xf6ln: %2$s",
 		 "hello", "world"));
 }
+
+/*** Streams ***/
+
+/* Return a stream that writes to the file "file", and has this kind of buffer:
+   _IONBF as stderr, _IOLBF, or _IOFBF */
+static FILE *
+open_stream (int buffer)
+{
+  FILE *stream = fopen ("file", "w");
+  CHECK (stream && setvbuf (stream, NULL, buffer, 1024) == 0);
+  return stream;
+}
+
+/* Close the stream, and return whether the file contains this. */
+static bool
+wrote (FILE *stream, const char *expected)
+{
+  char data[500] = "";
+  CHECK (fclose (stream) == 0);
+  int fd = open ("file", O_RDONLY);
+  CHECK (read (fd, data, sizeof data - 1) >= 0 && close (fd) == 0);
+  return strcmp (data, expected) == 0;
+}
+
+FIX (after_error, 60, "after an error, a stream goes on working")
+{
+  FILE *stream = open_stream (_IONBF);
+  int file = dup (fileno (stream));
+  CHECK (dup2 (open ("/dev/full", O_WRONLY), fileno (stream)) >= 0);
+  CHECK (fprintf (stream, "%s\n", "lost") == -1 && errno == ENOSPC);
+  CHECK (dup2 (file, fileno (stream)) >= 0);
+  CHECK (fprintf (stream, "%s\n", "hello") == 6 && ferror (stream));
+  CHECK (wrote (stream, "hello\n"));
+
+  CHECK (setlocale (LC_ALL, "C.UTF-8"));
+  stream = open_stream (_IONBF);
+  CHECK (fwprintf (stream, L"%s\n", "K\xf6ln") == -1 && errno == EILSEQ);
+  CHECK (fwprintf (stream, L"%s\n", "hello") == 6);
+  CHECK (wrote (stream, "hello\n"));
+}
