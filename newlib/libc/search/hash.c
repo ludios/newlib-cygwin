@@ -698,6 +698,10 @@ hash_access(
 				bufp = rbufp;
 				if (!(pageno =
 				    __find_last_page(hashp, &bufp))) {
+					if (!bufp) {
+						save_bufp->flags &= ~BUF_PIN;
+						return (ERROR);
+					}
 					ndx = 0;
 					rbufp = bufp;
 					break;	/* FOR */
@@ -800,7 +804,8 @@ found:
 /*
  * Return the address of the overflow page after this one, or after the big
  * pair that begins on this page, or 0 if there is none.  In the case of a big
- * pair, this will set bpp to the buffer header of its last page.
+ * pair, this will set bpp to the buffer header of its last page, or to NULL
+ * if there is an error.
  */
 static __uint16_t
 next_page(
@@ -869,6 +874,10 @@ hash_seq(
 			break;
 
 		pageno = next_page(hashp, &bufp);
+		if (!bufp) {
+			save_bufp->flags &= ~BUF_PIN;
+			return (save_error(hashp, ERROR));
+		}
 		if (is_current) {
 			hashp->cpage = pageno;
 			hashp->cndx = 1;
@@ -890,11 +899,12 @@ hash_seq(
 
 	ndx = hashp->cndx;
 	if (bp[ndx + 1] < REAL_KEY) {
-		if (__big_keydata(hashp, bufp, key, data)) {
+		if (__big_keydata(hashp, bufp, key, data) ||
+		    (!(pageno = next_page(hashp, &bufp)) && !bufp)) {
 			save_bufp->flags &= ~BUF_PIN;
 			return (save_error(hashp, ERROR));
 		}
-		hashp->cpage = next_page(hashp, &bufp);
+		hashp->cpage = pageno;
 		if (!hashp->cpage)
 			hashp->cbucket++;
 	} else {

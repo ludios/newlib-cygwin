@@ -203,6 +203,12 @@ __big_delete(
 	__uint16_t *bp, pageno;
 	int key_done, n;
 
+	/* Read all pages first, to change nothing if that fails. */
+	rbufp = bufp;
+	__find_last_page(hashp, &rbufp);
+	if (!rbufp)
+		return (-1);
+
 	rbufp = bufp;
 	last_bfp = NULL;
 	bp = (__uint16_t *)bufp->page;
@@ -324,7 +330,7 @@ __find_bigpair(
  * This will set bpp to the buffer header of the last page of the big pair.
  * It will return the pageno of the overflow page following the last page
  * of the pair; 0 if there isn't any (i.e. big pair is the last key in the
- * bucket)
+ * bucket).  If there is an error, it sets bpp to NULL and returns 0.
  */
 extern __uint16_t
 __find_last_page(
@@ -351,13 +357,12 @@ __find_last_page(
 			break;
 
 		pageno = bp[n - 1];
-		bufp = __get_buf(hashp, pageno, bufp, 0);
+		*bpp = bufp = __get_buf(hashp, pageno, bufp, 0);
 		if (!bufp)
-			return (0);	/* Need to indicate an error! */
+			return (0);
 		bp = (__uint16_t *)bufp->page;
 	}
 
-	*bpp = bufp;
 	if (bp[0] > 2)
 		return (bp[3]);
 	else
@@ -575,7 +580,9 @@ __big_split(
 		if (!(ret->nextp =
 		    __get_buf(hashp, ret->next_addr, big_keyp, 0)))
 			return (-1);;
-	} else
+	} else if (!big_keyp)
+		return (-1);
+	else
 		ret->nextp = NULL;
 
 	/* Now make one of np/op point to the big key/data pair */

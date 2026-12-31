@@ -620,6 +620,38 @@ FIX (unreadable_bitmap, 10, "after an error, dbm_close() frees only its memory")
   CHECK (block[2000] == 'x');
 }
 
+FIX (skip_unreadable, 10, "dbm_error() tells that a big record is unreadable")
+{
+  int sizes[] = { 10000, 100, 0 };
+  DBM *db = create_db ();
+  store_neighbors (db, sizes);
+  db = reopen (db);
+  /* This only reads the beginning of the big record. */
+  CHECK (dbm_store (db, neighbor (0), value (1), DBM_INSERT) == 1);
+  set_descriptor (db, O_WRONLY);
+  CHECK (!dbm_fetch (db, neighbor (1)).dptr);
+  CHECK (dbm_error (db));
+}
+
+FIX (failed_delete, 10, "if dbm_delete() fails, the record is still there")
+{
+  datum big = { calloc (1, 5000), 5000 }, other = key_in (1, 0);
+  DBM *db = create_db ();
+  store (db, big, 10000);
+  store (db, other, 10000);
+  db = reopen (db);
+  /* This reads the bitmap of overflow pages. */
+  CHECK (dbm_delete (db, other) == 0);
+  /* This only reads the pages of the key, not the last ones. */
+  CHECK (dbm_store (db, big, value (1), DBM_INSERT) == 1);
+  set_descriptor (db, O_WRONLY);
+  CHECK (dbm_delete (db, big) == -1);
+  set_descriptor (db, O_RDWR);
+  store (db, other, 30000);
+  db = reopen (db);
+  CHECK (has (db, big, 10000));
+}
+
 /*** Opening and closing ***/
 
 FIX (write_only, 10, "dbm_open() accepts O_WRONLY")
