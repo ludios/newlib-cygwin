@@ -1703,6 +1703,7 @@ fhandler_socket_wsock::send_internal (struct _WSAMSG *wsamsg, int flags)
 	  in_off += out_buf[out_idx - 1].len;
 	}
 
+      bool retry = false;
       do
 	{
 	  if (use_sendmsg)
@@ -1716,13 +1717,26 @@ fhandler_socket_wsock::send_internal (struct _WSAMSG *wsamsg, int flags)
 			     wsamsg->name, wsamsg->namelen, NULL, NULL);
 	  if (res && (WSAGetLastError () == WSAEWOULDBLOCK))
 	    {
+	      /* If FD_WRITE is set, another thread or process might have recorded
+		 it just now.  There won't be another one then, so try again
+		 instead of waiting for it. */
 	      LOCK_EVENTS;
+	      retry = wsock_events->events & FD_WRITE;
 	      wsock_events->events &= ~FD_WRITE;
 	      UNLOCK_EVENTS;
 	    }
+	  else if (retry)
+	    {
+	      retry = false;
+	      LOCK_EVENTS;
+	      wsock_events->events |= FD_WRITE;
+	      UNLOCK_EVENTS;
+	    }
 	}
-      while (res && (WSAGetLastError () == WSAEWOULDBLOCK)
-	     && !(res = wait_for_events (FD_WRITE | FD_CLOSE, wait_flags)));
+      while (retry
+	     || (res && (WSAGetLastError () == WSAEWOULDBLOCK)
+		 && !(res = wait_for_events (FD_WRITE | FD_CLOSE,
+					     wait_flags))));
 
       if (!res)
 	{
