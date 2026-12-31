@@ -17,7 +17,7 @@ An earlier search in 41 suspicious newlib files found 184 bugs, 180 of which aff
 
 | Group | Bugs | Tests | State |
 |---|---|---|---|
-| wscanf | 1-21 | wscanf.c | agent |
+| wscanf | 1-21 | scanf.c, wscanf.c | reviewed, in copies/all; skipped 18 (strtof itself rounds twice) |
 | printf | 22-35 | printf.c | agent |
 | strtod | 36-56 | strtod.c | agent |
 | complex | 57-74 | complex.c | reviewed, in copies/all |
