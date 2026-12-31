@@ -647,6 +647,8 @@ __SVFSCANF_R (struct _reent *rptr,
       switch (c)
 	{
 	case '%':
+	  while (!BufferEmpty && isspace (*fp->_p))
+	    nread++, fp->_r--, fp->_p++;
 	literal:
           lptr = fmt - nbytes;
           for (n = 0; n < nbytes; ++n)

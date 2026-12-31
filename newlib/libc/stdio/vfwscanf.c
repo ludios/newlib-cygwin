@@ -558,6 +558,10 @@ __SVFWSCANF_R (struct _reent *rptr,
       switch (c)
 	{
 	case L'%':
+	  while ((wi = _fgetwc_r (rptr, fp)) != WEOF && iswspace (wi))
+	    nread++;
+	  if (wi != WEOF)
+	    _ungetwc_r (rptr, wi, fp);
 	literal:
 	  if ((wi = _fgetwc_r (rptr, fp)) == WEOF)
 	    goto input_failure;
