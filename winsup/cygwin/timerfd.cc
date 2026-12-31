@@ -675,7 +675,10 @@ timerfd_tracker::settime (int flags, const struct itimerspec *new_value,
 	  __leave;
 	}
       if (new_value->it_value.tv_sec == 0 && new_value->it_value.tv_nsec == 0)
-	ret = disarm_timer ();
+	{
+	  ret = disarm_timer ();
+	  read_and_reset_expiration_count ();
+	}
       else
 	ret = arm_timer (flags, new_value);
       leave_critical_section ();
