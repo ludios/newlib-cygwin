@@ -192,3 +192,24 @@ FIX (after_error, 60, "after an error, a stream goes on working")
   CHECK (fwprintf (stream, L"%s\n", "hello") == 6);
   CHECK (wrote (stream, "hello\n"));
 }
+
+/*** Errors ***/
+
+FIX (invalid_string, 60, "swprintf() fails with EILSEQ if a string is invalid")
+{
+  CHECK (setlocale (LC_ALL, "C.UTF-8"));
+  CHECK (swprintf (wide_text, 500, L"%s", "K\xf6ln") == -1 && errno == EILSEQ);
+  CHECK (!wide ("", "%s", "K\xf6ln") && errno == EILSEQ);
+}
+
+TEST (too_long, 60, "swprintf() fails if the text doesn't fit")
+{
+  CHECK (swprintf (wide_text, 6, L"%s", "hello") == 5);
+  CHECK (swprintf (wide_text, 5, L"%s", "hello") == -1);
+  CHECK (wcsncmp (wide_text, L"hell", 5) == 0);
+  CHECK (swprintf (wide_text, 0, L"") == -1);
+#ifdef __CYGWIN__
+  /* POSIX requires that.  In glibc, it's E2BIG. */
+  CHECK (swprintf (wide_text, 5, L"%s", "hello") == -1 && errno == EOVERFLOW);
+#endif
+}
