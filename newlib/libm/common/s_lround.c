@@ -100,7 +100,7 @@ ANSI C, POSIX
 	/* 64bit long: shift amt in [32,42] */
         result = ((long int) msw << (exponent_less_1023 - 20))
 		/* 64bit long: shift amt in [0,10] */
-                | (lsw << (exponent_less_1023 - 52));
+                | ((long int) lsw << (exponent_less_1023 - 52));
       else
         {
 	  /* 32bit long: exponent_less_1023 in [20,30] */
