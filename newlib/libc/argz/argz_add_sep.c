@@ -18,18 +18,13 @@ argz_add_sep (char **argz,
 {
   char *str_argz = 0;
   size_t str_argz_len = 0;
-  size_t last = *argz_len;
+  error_t retval;
 
-  argz_create_sep (str, sep, &str_argz, &str_argz_len);
+  retval = argz_create_sep (str, sep, &str_argz, &str_argz_len);
+  if (retval)
+    return retval;
 
-  if (str_argz_len)
-    {
-      *argz_len += str_argz_len;
-
-      if(!(*argz = (char *)realloc(*argz, *argz_len)))
-	return ENOMEM;
-
-      memcpy(*argz + last, str_argz, str_argz_len);
-    }
-  return 0;
+  retval = argz_append (argz, argz_len, str_argz, str_argz_len);
+  free (str_argz);
+  return retval;
 }

@@ -16,53 +16,29 @@ argz_create_sep (const char *string,
        char **argz,
        size_t *argz_len)
 {
-  int len = 0;
-  int i = 0;
-  int num_strings = 0;
-  char delim[2];
-  char *running = 0;
-  char *old_running = 0;
-  char *token = 0;
-  char *iter = 0;
+  char *iter;
 
+  *argz = NULL;
   *argz_len = 0;
 
   if (!string || string[0] == '\0')
-    {
-      *argz= NULL;
-      return 0;
-    }
+    return 0;
 
-  delim[0] = sep;
-  delim[1] = '\0';
-
-  running = strdup(string);
-  old_running = running;
-
-  while ((token = strsep(&running, delim)))
-    {
-      len = strlen(token);
-      *argz_len += (len + 1);
-      num_strings++;
-    }
-
-  if(!(*argz = (char *)malloc(*argz_len)))
+  if(!(*argz = (char *)malloc(strlen(string) + 1)))
     return ENOMEM;
 
-  free(old_running);
-
-  running = strdup(string);
-  old_running = running;
-
   iter = *argz;
-  for (i = 0; i < num_strings; i++)
+  for (; *string; string++)
     {
-      token = strsep(&running, delim);
-      len = strlen(token) + 1;
-      memcpy(iter, token, len);
-      iter += len;
+      if (*string != (char) sep)
+        *iter++ = *string;
+      /* As in glibc, leading and adjacent separators don't add empty
+         strings. */
+      else if (iter != *argz && iter[-1] != '\0')
+        *iter++ = '\0';
     }
+  *iter++ = '\0';
 
-  free(old_running);
+  *argz_len = iter - *argz;
   return 0;
 }
