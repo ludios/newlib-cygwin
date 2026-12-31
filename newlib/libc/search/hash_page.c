@@ -72,6 +72,7 @@ static char sccsid[] = "@(#)hash_page.c	8.7 (Berkeley) 8/16/94";
 
 static __uint32_t	*fetch_bitmap(HTAB *, int);
 static __uint32_t	 first_free(__uint32_t);
+static void	 free_page(HTAB *, __uint16_t);
 static int	 open_temp(HTAB *);
 static __uint16_t	 overflow_page(HTAB *);
 static void	 putpair(char *, const DBT *, const DBT *);
@@ -529,8 +530,12 @@ __add_ovflpage(
 	tmp1 = bufp->addr;
 	tmp2 = bufp->ovfl ? bufp->ovfl->addr : 0;
 #endif
-	if (!ovfl_num || !(bufp->ovfl = __get_buf(hashp, ovfl_num, bufp, 1)))
+	if (!ovfl_num)
 		return (NULL);
+	if (!(bufp->ovfl = __get_buf(hashp, ovfl_num, bufp, 1))) {
+		free_page(hashp, ovfl_num);
+		return (NULL);
+	}
 	bufp->ovfl->flags |= BUF_MOD;
 #ifdef DEBUG1
 	(void)fprintf(stderr, "ADDOVFLPAGE: %d->ovfl was %d is now %d\n",
@@ -822,6 +827,7 @@ overflow_page(
 			if (++splitnum >= NCACHED) {
 				(void)write(STDERR_FILENO, OVMSG,
 				    sizeof(OVMSG) - 1);
+				hashp->SPARES[splitnum-1]--;
 				errno = EFBIG;
 				return (0);
 			}
@@ -881,20 +887,18 @@ found:
 }
 
 /*
- * Mark this overflow page as free.
+ * Mark the overflow page with this address as free.
  */
-extern void
-__free_ovflpage(
+static void
+free_page(
 	HTAB *hashp,
-	BUFHEAD *obufp
+	__uint16_t addr
 )
 {
-	__uint16_t addr;
 	__uint32_t *freep;
 	int bit_address, free_page, free_bit;
 	__uint16_t ndx;
 
-	addr = obufp->addr;
 #ifdef DEBUG1
 	(void)fprintf(stderr, "Freeing %d\n", addr);
 #endif
@@ -921,8 +925,20 @@ __free_ovflpage(
 		CLRBIT(freep, free_bit);
 #ifdef DEBUG2
 	(void)fprintf(stderr, "FREE_OVFLPAGE: ADDR: %d BIT: %d PAGE %d\n",
-	    obufp->addr, free_bit, free_page);
+	    addr, free_bit, free_page);
 #endif
+}
+
+/*
+ * Free this overflow page and its buffer.
+ */
+extern void
+__free_ovflpage(
+	HTAB *hashp,
+	BUFHEAD *obufp
+)
+{
+	free_page(hashp, obufp->addr);
 	__reclaim_buf(hashp, obufp);
 }
 

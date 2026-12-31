@@ -834,6 +834,25 @@ FIX (failed_delete, 10, "if dbm_delete() fails, the record is still there")
   CHECK (has (db, big, 10000));
 }
 
+FIX (failed_store, 10, "a dbm_store() that fails doesn't use up any pages")
+{
+  struct stat st;
+  DBM *db = create_db ();
+  for (int i = 0; i < 100; i++)
+    {
+      store (db, number (i), 1000);
+    }
+  set_descriptor (db, O_RDONLY);
+  for (int i = 0; i < 1000; i++)
+    {
+      CHECK (dbm_store (db, text ("big"), value (100000), DBM_REPLACE) == -1);
+    }
+  set_descriptor (db, O_RDWR);
+  store (db, text ("big"), 100000);
+  dbm_close (db);
+  CHECK (stat ("test.db", &st) == 0 && st.st_size < 1000000);
+}
+
 FIX (cache_size, 10, "after an error, the cache doesn't grow forever")
 {
   datum big = { calloc (1, 1), 1 };
