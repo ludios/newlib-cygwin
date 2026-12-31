@@ -107,8 +107,8 @@ FIX (one_free_descriptor, 60, "pipe() needs two descriptors, or takes none")
   CHECK (fds[0] == last - 5 && fds[1] == last);
 }
 
-/* popen() moves its pipe away from the descriptors 0 to 2, and back.  Linux
-   doesn't have to, so it needs fewer. */
+/* popen() moves its pipe away from the descriptors 0 to 2 while it starts the
+   shell.  Linux doesn't have to, so it needs fewer. */
 FIX (popen_needs_space, 60, "if popen() lacks descriptors, it keeps none")
 {
   static const int sets[][5] = {

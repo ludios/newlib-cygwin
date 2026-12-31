@@ -35,6 +35,39 @@ TEST (both_directions, 60, "popen() can read from a program and write to it")
 
 static volatile bool done;
 
+/* Open files until the main thread is done, and look at each for a while. */
+static void *
+open_files (void *unused UNUSED)
+{
+  struct stat st;
+  while (!done)
+    {
+      int fd = open ("/dev/null", O_RDONLY);
+      for (int i = 0; i < 20; i++)
+	{
+	  CHECK (fstat (fd, &st) == 0 && S_ISCHR (st.st_mode));
+	  sleep_ms (1);
+	}
+      CHECK (close (fd) == 0);
+    }
+  return NULL;
+}
+
+/* popen() moves its pipe away from descriptor 0 while it starts the shell, and
+   back.  Until then, nobody else can open a file. */
+TEST (others_open, 10, "popen() leaves the files of other threads alone")
+{
+  CHECK (close (0) == 0);
+  pthread_t thread = start_thread (open_files, NULL);
+  double end = now () + 1000;
+  while (now () < end)
+    {
+      CHECK (popen_works ("r") && popen_works ("w"));
+    }
+  done = true;
+  CHECK (ends (thread, 5000));
+}
+
 /* Start processes until the main thread is done, with fork() and posix_spawn()
    in turn. */
 static void *
