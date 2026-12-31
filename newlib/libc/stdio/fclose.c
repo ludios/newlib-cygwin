@@ -60,6 +60,7 @@ _fclose_r (struct _reent *rptr,
       register FILE * fp)
 {
   int r;
+  int nofile;
 
   if (fp == NULL)
     return (0);			/* on NULL */
@@ -72,7 +73,14 @@ _fclose_r (struct _reent *rptr,
   int __oldcancel;
   pthread_setcancelstate (PTHREAD_CANCEL_DISABLE, &__oldcancel);
 #endif
-  __sfp_lock_acquire ();
+  /* __fp_lock_all takes the sfp lock, then those of all streams with a
+     descriptor, so take them in the same order here, or two threads can wait
+     for each other.  A stream without a descriptor has functions of the
+     program (see fopencookie), which can wait for a thread that needs the sfp
+     lock, so take that only after they have been called.  */
+  nofile = fp->_file == -1;
+  if (!nofile)
+    __sfp_lock_acquire ();
   if (!(fp->_flags2 & __SNLK))
     _flockfile (fp);
 
@@ -80,7 +88,8 @@ _fclose_r (struct _reent *rptr,
     {
       if (!(fp->_flags2 & __SNLK))
 	_funlockfile (fp);
-      __sfp_lock_release ();
+      if (!nofile)
+	__sfp_lock_release ();
 #ifdef _STDIO_WITH_THREAD_CANCELLATION_SUPPORT
       pthread_setcancelstate (__oldcancel, &__oldcancel);
 #endif
@@ -103,6 +112,8 @@ _fclose_r (struct _reent *rptr,
     FREEUB (rptr, fp);
   if (HASLB (fp))
     FREELB (rptr, fp);
+  if (nofile)
+    __sfp_lock_acquire ();
   fp->_flags = 0;		/* release this FILE for reuse */
   if (!(fp->_flags2 & __SNLK))
     _funlockfile (fp);
