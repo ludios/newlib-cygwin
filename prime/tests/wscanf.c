@@ -555,6 +555,15 @@ FIX (long_float, 5, "%f reads numbers with any count of digits")
   CHECK (d == 0 && e == 9);
   CHECK (swscanf (long_text (L"1.", L'0', L"9"), L"%5002lf%lf", &d, &e) == 2);
   CHECK (d == 1 && e == 9);
+  CHECK (swscanf (long_text (L"1", L'0', L"e-5000"), L"%lf", &d) == 1);
+  CHECK (d == 1);
+  CHECK (swscanf (long_text (L"2", L'0', L".5e-05001"), L"%lf", &d) == 1);
+  CHECK (d == .2);
+  CHECK (swscanf (long_text (L"0x3", L'0', L".fP-20001"), L"%lf", &d) == 1);
+  CHECK (d == 1.5);
+  CHECK (swscanf (long_text (L"-1", L'0', L"e9999999999999999999"), L"%lf", &d)
+	 == 1);
+  CHECK (d == -INFINITY);
 }
 
 TEST (float_limits, 5, "%f reads the largest numbers with all digits")

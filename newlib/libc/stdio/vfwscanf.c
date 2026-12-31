@@ -1377,7 +1377,9 @@ __SVFWSCANF_R (struct _reent *rptr,
 	     leading zeroes.  */
 	  long leading_zeroes = 0;
 	  long zeroes, exp_adjust;
+	  long dropped = 0;
 	  wchar_t *exp_start = NULL;
+	  wchar_t exp_char = L'e';
 	  char nancount = 0;
 	  char infcount = 0;
 	  if (width == 0)
@@ -1558,10 +1560,10 @@ __SVFWSCANF_R (struct _reent *rptr,
 		      || ((flags & EXPOK) && zeroes))
 		    {
 		      if (! (flags & DPTOK))
-			{
-			  exp_adjust = zeroes - leading_zeroes;
-			  exp_start = p;
-			}
+			exp_adjust = zeroes - leading_zeroes;
+		      exp_adjust -= (flags & HEXFLT) ? 4 * dropped : dropped;
+		      exp_start = p;
+		      exp_char = c;
 		      flags =
 			(flags & ~(EXPOK | DPTOK | HEXFLT)) |
 			SIGNOK | NDIGITS;
@@ -1582,12 +1584,15 @@ __SVFWSCANF_R (struct _reent *rptr,
 		_ungetwc_r (rptr, c, fp);
 	      break;
 	    fok:
-	      /* A digit that finds no room doesn't matter: before the decimal
-		 point, the number is infinite anyway, and after it, precise
-		 enough.  (Except after thousands of zeroes that follow 0x.)
-		 EXPOK isn't set any more in the exponent.  */
+	      /* A digit that finds no room only matters before the decimal
+		 point: the exponent has to make up for it.  After the point,
+		 the number is precise enough.  (Except after thousands of
+		 zeroes that follow 0x.)  EXPOK isn't set any more in the
+		 exponent, and DPTOK neither there nor after the point.  */
 	      if (p < buf + BUF - 1 - ((flags & EXPOK) ? EXPROOM : 0))
 		*p++ = c;
+	      else if (flags & DPTOK)
+		dropped++;
 	    fskip:
 	      width--;
 	      ++nread;
@@ -1687,10 +1692,13 @@ __SVFWSCANF_R (struct _reent *rptr,
 		  new_exp = _wcstol_r (rptr, (exp_start + 1), NULL, 10);
 		  if (new_exp < LONG_MIN / 10) /* avoid an overflow */
 		    new_exp = LONG_MIN / 10;
+		  else if (new_exp > LONG_MAX / 10)
+		    new_exp = LONG_MAX / 10;
 		  new_exp -= exp_adjust;
 		}
 	      if (exp_adjust)
-		swprintf (exp_start, MAX_LONG_LEN + 1, L"e%ld", new_exp);
+		swprintf (exp_start, MAX_LONG_LEN + 1, L"%lc%ld",
+			  (wint_t) exp_char, new_exp);
 
 #ifndef _NO_LONGDBL /* !_NO_LONGDBL */
 	      if (flags & LONGDBL)
