@@ -755,7 +755,7 @@ reswitch:	switch (ch) {
 						is_pos_arg = 1;
 					}
 					else
-						goto error;
+						goto invalid;
 				}
 				else {
 					fmt = old_fmt;
@@ -809,7 +809,7 @@ reswitch:	switch (ch) {
 							is_pos_arg = 1;
 						}
 						else
-							goto error;
+							goto invalid;
 					}
 					else {
 						fmt = old_fmt;
@@ -855,7 +855,7 @@ reswitch:	switch (ch) {
 					goto rflag;
 				}
 				else
-					goto error;
+					goto invalid;
 			}
 #endif /* !_NO_POS_ARGS */
 			width = n;
@@ -1587,6 +1587,11 @@ done:
 	goto finish;
 overflow:
 	_REENT_ERRNO (data) = EOVERFLOW;
+	goto error;
+#ifndef _NO_POS_ARGS
+invalid:
+	_REENT_ERRNO (data) = EINVAL;
+#endif
 error:
 	ret = EOF;
 finish:

@@ -137,7 +137,7 @@ FIX (numbered_unfinished, 60, "a format can end in the middle of a conversion")
 }
 
 #ifdef __CYGWIN__
-/* Linux has no limit. */
+/* glibc has no such limit. */
 FIX (numbered_too_large, 60, "printf() fails for 0 and above NL_ARGMAX")
 {
   static const char *const formats[] = {
@@ -146,9 +146,13 @@ FIX (numbered_too_large, 60, "printf() fails for 0 and above NL_ARGMAX")
   wchar_t format[100];
   for (size_t i = 0; i < sizeof formats / sizeof *formats; i++)
     {
+      errno = 0;
       CHECK (snprintf (text, sizeof text, formats[i], "a", 2) == -1);
+      CHECK (errno == EINVAL);
+      errno = 0;
       mbstowcs (format, formats[i], 100);
       CHECK (swprintf (wide_text, 500, format, "a", 2) == -1);
+      CHECK (errno == EINVAL);
     }
 }
 #endif
