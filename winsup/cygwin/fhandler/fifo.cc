@@ -1877,8 +1877,10 @@ fhandler_fifo::set_close_on_exec (bool val)
   set_no_inheritance (read_ready, val);
   set_no_inheritance (write_ready, val);
   set_no_inheritance (writer_opening, val);
+  set_no_inheritance (shmem_handle, val);
   if (reader)
     {
+      set_no_inheritance (shared_fc_hdl, val);
       set_no_inheritance (owner_needed_evt, val);
       set_no_inheritance (owner_found_evt, val);
       set_no_inheritance (update_needed_evt, val);
