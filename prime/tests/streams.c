@@ -602,3 +602,25 @@ FIX (write_nothing, 10, "fwrite() with a size of 0 returns 0 and does nothing")
   CHECK (fwrite ("abc", 3, 1, f) == 1 && fclose (f) == 0);
   CHECK (file_is ("file", "abc"));
 }
+
+/* "t" makes this a text file on Cygwin, where "\n" becomes "\r\n".  The '\r'
+   doesn't fit into the buffer any more. */
+FIX (write_text_fails, 10, "fwrite() notices if a '\\r' can't be written")
+{
+  FILE *f = fopen ("/dev/full", "wt");
+  char buffer[16];
+  CHECK (f && setvbuf (f, buffer, _IOFBF, sizeof buffer) == 0);
+  CHECK (fwrite ("0123456789abcdef\n", 1, 17, f) < 17 && ferror (f));
+}
+
+#ifdef __CYGWIN__
+TEST (write_text, 10, "Text files have \"\\r\\n\" at the end of a line")
+{
+  FILE *f = fopen ("file", "wt");
+  CHECK (f && fwrite ("a\nb\n", 1, 4, f) == 4 && putc ('\n', f) == '\n');
+  CHECK (fclose (f) == 0 && file_is ("file", "a\r\nb\r\n\r\n"));
+  f = fopen ("file", "wt");
+  CHECK (f && fputws (L"a\nb\n", f) >= 0 && fputwc (L'\n', f) == L'\n');
+  CHECK (fclose (f) == 0 && file_is ("file", "a\r\nb\r\n\r\n"));
+}
+#endif

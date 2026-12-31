@@ -691,8 +691,9 @@ _ELIDABLE_INLINE int __sgetc_r(struct _reent *__ptr, FILE *__p)
 #ifdef __GNUC__
 _ELIDABLE_INLINE int __sputc_r(struct _reent *_ptr, int _c, FILE *_p) {
 #ifdef __SCLE
-	if ((_p->_flags & __SCLE) && _c == '\n')
-	  __sputc_r (_ptr, '\r', _p);
+	if ((_p->_flags & __SCLE) && _c == '\n'
+	    && __sputc_r (_ptr, '\r', _p) == EOF)
+	  return EOF;
 #endif
 	if (--_p->_w >= 0 || (_p->_w >= _p->_lbfsize && (char)_c != '\n'))
 		return (*_p->_p++ = _c);
@@ -713,9 +714,9 @@ _ELIDABLE_INLINE int __sputc_r(struct _reent *_ptr, int _c, FILE *_p) {
 		(*(__p)->_p = (__c), (int)*(__p)->_p++))
 #ifdef __SCLE
 #define __sputc_r(__ptr, __c, __p) \
-        ((((__p)->_flags & __SCLE) && ((__c) == '\n')) \
-          ? __sputc_raw_r(__ptr, '\r', (__p)) : 0 , \
-        __sputc_raw_r((__ptr), (__c), (__p)))
+        ((((__p)->_flags & __SCLE) && ((__c) == '\n') \
+          && __sputc_raw_r(__ptr, '\r', (__p)) == EOF) \
+          ? EOF : __sputc_raw_r((__ptr), (__c), (__p)))
 #else
 #define __sputc_r(__ptr, __c, __p) __sputc_raw_r(__ptr, __c, __p)
 #endif
