@@ -308,6 +308,24 @@ FIX (signal_handlers, 20, "signal handlers run while wordexp() waits")
     }
 }
 
+TEST (nested_deeply, 60, "deeply nested substitutions don't overflow the stack")
+{
+  static const char *const begins[] = { "${a:-", "\"${a:-", "$(", "$((" };
+  static char words[500000];
+  wordexp_t expansion;
+  check_words ("${a:-${a:-${a:-${a:-${a:-b}}}}}", 0, 0, "b|");
+  for (size_t i = 0; i < sizeof begins / sizeof *begins; i++)
+    {
+      words[0] = '\0';
+      for (char *p = words; p < words + sizeof words - 10;)
+	{
+	  p = stpcpy (p, begins[i]);
+	}
+      CHECK (wordexp (words, &expansion, WRDE_NOCMD) != 0);
+      CHECK (wordexp (words, &expansion, 0) != 0);
+    }
+}
+
 static void *
 start_sleepers (void *unused UNUSED)
 {

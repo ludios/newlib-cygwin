@@ -24,6 +24,11 @@
 #include <wordexp.h>
 #include "wordexp2.h"
 
+/* The upper bits of the flags count how deeply quotes and substitutions are
+   nested, because each level needs some space on the stack. */
+#define LEVEL 0x10000
+#define MAX_LEVELS 1000
+
 static int skip_to(const char **, char, int, int);
 
 /* Return the length of the first character of a string that isn't empty.  In
@@ -203,6 +208,9 @@ skip_to(const char **pp, char end, int quoted, int flags)
 {
   int err;
 
+  flags += LEVEL;
+  if (flags >= MAX_LEVELS * LEVEL)
+    return WRDE_NOSPACE;
   while (**pp != end)
     {
       if (!**pp)
