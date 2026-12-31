@@ -174,3 +174,16 @@ FIX (digits_space, 10, "strftime() writes nothing behind its buffer")
   CHECK (respects_size (&tm, "%x"));
   CHECK (respects_size (&tm, "%Om"));
 }
+
+FIX (digits_day, 10, "%Od and %Oe only write the digits of the locale")
+{
+  struct tm tm = TM (2026, 1, 5, 7, 8, 9);
+  use_locale ("fa_IR.UTF-8");
+  CHECK (writes (&tm, "%x", "۲۶/۰۱/۰۵"));
+  CHECK (writes (&tm, "%Od %Oe", "۰۵ ۰۵"));
+  use_locale ("ja_JP.UTF-8");
+  CHECK (writes (&tm, "%Od %Oe %Om", "五 五 一"));
+  /* This one has no digits of its own. */
+  use_locale ("en_US.UTF-8");
+  CHECK (writes (&tm, "%Od|%Oe", "05| 5"));
+}

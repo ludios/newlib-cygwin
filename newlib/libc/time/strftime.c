@@ -888,18 +888,6 @@ recurse:
 #ifdef _WANT_C99_TIME_FORMATS
 	  if (alt == CQ('O') && *alt_digits)
 	    {
-	      if (tim_p->tm_mday < 10)
-	      	{
-		  if (*format == CQ('d'))
-		    {
-		      if (maxsize - count < 2) return 0;
-		      len = conv_to_alt_digits (&s[count], maxsize - count,
-						0, *alt_digits);
-		      CHECK_LENGTH ();
-		    }
-		  if (*format == CQ('e') || len == 0)
-		    s[count++] = CQ(' ');
-		}
 	      len = conv_to_alt_digits (&s[count], maxsize - count,
 					tim_p->tm_mday, *alt_digits);
 	      CHECK_LENGTH ();
