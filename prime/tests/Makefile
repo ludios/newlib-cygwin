@@ -35,7 +35,7 @@ $(CYGWIN)/%.exe: %.c $(HEADERS)
 
 $(LINUX)/%: %.c $(HEADERS)
 	@mkdir -p $(@D)
-	gcc $(CFLAGS) -o $@ $<
+	gcc $(CFLAGS) -o $@ $< -lm
 
 $(WINSUP)/%.exe: $(SUITE)/winsup.api/%.c $(WINSUP)/libltp.a
 	@mkdir -p $(@D)
