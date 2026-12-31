@@ -542,15 +542,12 @@ string, except the concluding <<NUL>> is not counted.  <<printf>> and
 otherwise it returns an allocated string.
 
 If an error occurs, the result of <<printf>>, <<fprintf>>,
-<<snprintf>>, and <<asprintf>> is a negative value, and the result of
-<<asnprintf>> is NULL.  No error returns occur for <<sprintf>>.  For
-<<printf>> and <<fprintf>>, <<errno>> may be set according to
-<<fputc>>.  For <<asprintf>> and <<asnprintf>>, <<errno>> may be set
-to ENOMEM if allocation fails, and for <<snprintf>>, <<errno>> may be
-set to EOVERFLOW if <[size]> or the output length exceeds INT_MAX.
-
-BUGS
-The ``''' (quote) flag does not work when locale's thousands_sep is not empty.
+<<sprintf>>, <<snprintf>>, and <<asprintf>> is a negative value, and the
+result of <<asnprintf>> is NULL.  For <<printf>> and <<fprintf>>,
+<<errno>> may be set according to <<fputc>>.  For <<asprintf>> and
+<<asnprintf>>, <<errno>> may be set to ENOMEM if allocation fails.  All
+of them may set <<errno>> to EOVERFLOW if the output length exceeds
+INT_MAX, and <<snprintf>> also if <[size]> does.
 
 PORTABILITY
 ANSI C requires <<printf>>, <<fprintf>>, <<sprintf>>, and

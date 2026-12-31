@@ -118,6 +118,8 @@ DESCRIPTION
 		input field has fewer than <[width]> characters, <<wscanf>>
 		reads all the characters in the field, and then
 		proceeds with the next field and its format specification.
+		<<%c>> reads exactly <[width]> characters, and fails if there
+		are fewer.
 
 		If a whitespace or a non-convertable wide character occurs
 		before <[width]> character are read, the characters up
@@ -248,7 +250,8 @@ DESCRIPTION
 
 		o+
 		o %
-		No conversion is done; the percent character (<<%>>) is stored.
+		Matches a percent character (<<%>>), also after whitespace.
+		Nothing is stored.
 
 		o c
 		Scans one wide character.  Corresponding <[arg]>: <<(char *arg)>>.
@@ -312,8 +315,8 @@ DESCRIPTION
 	characters which define a search set of possible characters making up
 	the <<wscanf>> input field.  If the first character in the brackets is a
 	caret (<<^>>), the search set is inverted to include all ASCII characters
-	except those between the brackets.  There is no range facility as is
-	defined in the corresponding non-wide character scanf functions.
+	except those between the brackets.  There is also a range facility
+	which you can use as a shortcut.  <<%[0-9]>> matches all decimal digits.
 	Ranges are not part of the POSIX standard.
 
 	Here are some <[pattern]> examples:
@@ -327,17 +330,18 @@ DESCRIPTION
 		<<a>>, <<b>>, <<c>>, or <<d>>.
 
 		o %[A-DW-Z]
-		Note: No wide character ranges, so this expression matches wide
-		character strings containing <<A>>, <<->>, <<D>>, <<W>>, <<Z>>.
+		matches wide character strings containing <<A>>, <<B>>, <<C>>,
+		<<D>>, <<W>>, <<X>>, <<Y>>, <<Z>>.
 		o-
 
 	Floating point numbers (for field types <<e>>, <<f>>, <<g>>, <<E>>,
 	<<F>>, <<G>>) must correspond to the following general form:
 
 .		[+/-] ddddd[.]ddd [E|e[+|-]ddd]
+.		[+/-] 0x xxxxx[.]xxx [P|p[+|-]ddd]
 
-	where objects inclosed in square brackets are optional, and <<ddd>>
-	represents decimal, octal, or hexadecimal digits.
+	where objects inclosed in square brackets are optional, <<ddd>>
+	represents decimal digits, and <<xxx>> hexadecimal ones.
 	O-
 
 RETURNS

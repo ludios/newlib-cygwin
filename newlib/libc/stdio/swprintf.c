@@ -525,9 +525,6 @@ may be set to EOVERFLOW if <[size]> is greater than INT_MAX / sizeof (wchar_t),
 or when the output does not fit into <[size]> wide characters (including the
 terminating wide <<NULL>>).
 
-BUGS
-The ``''' (quote) flag does not work when locale's thousands_sep is not empty.
-
 PORTABILITY
 POSIX-1.2008 with extensions; C99 (compliant except for POSIX extensions).
 

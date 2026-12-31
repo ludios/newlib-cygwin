@@ -116,6 +116,8 @@ DESCRIPTION
 		input field has fewer than <[width]> characters, <<scanf>>
 		reads all the characters in the field, and then
 		proceeds with the next field and its format specification.
+		<<%c>> reads exactly <[width]> characters, and fails if there
+		are fewer.
 
 		If a whitespace or a non-convertable character occurs
 		before <[width]> character are read, the characters up
@@ -240,7 +242,8 @@ DESCRIPTION
 
 		o+
 		o %
-		No conversion is done; the percent character (<<%>>) is stored.
+		Matches a percent character (<<%>>), also after whitespace.
+		Nothing is stored.
 
 		o c
 		Scans one character.  Corresponding <[arg]>: <<(char *arg)>>.
@@ -341,9 +344,10 @@ DESCRIPTION
 	<<F>>, <<G>>) must correspond to the following general form:
 
 .		[+/-] ddddd[.]ddd [E|e[+|-]ddd]
+.		[+/-] 0x xxxxx[.]xxx [P|p[+|-]ddd]
 
-	where objects inclosed in square brackets are optional, and <<ddd>>
-	represents decimal, octal, or hexadecimal digits.
+	where objects inclosed in square brackets are optional, <<ddd>>
+	represents decimal digits, and <<xxx>> hexadecimal ones.
 	O-
 
 RETURNS
