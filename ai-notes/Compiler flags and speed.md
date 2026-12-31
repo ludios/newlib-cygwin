@@ -32,6 +32,6 @@ Also, in the VM, Defender's real-time protection made fork and exec take 14% lon
 
 ## How to measure
 
-- Sample the guest from the host with `perf kvm --guest record -e cycles:G -p QEMU_PID`, and tell the DLL's functions by its base address in `/proc/self/maps`, which can change each time the DLL is loaded again. Locked instructions get too many samples, because the interrupt waits for them. So trust A/B runs, not percentages.
-- A fresh VM is busy for a long time with Defender and updates. Put `restrict=on` into QEMU's `-netdev user`, and check with `perf stat -e cycles:G` that the VM is idle.
+- Sample the guest from its host, aclank, with `perf kvm --guest record -e cycles:G -p QEMU_PID`, and tell the DLL's functions by its base address in `/proc/self/maps`, which can change each time the DLL is loaded again. Locked instructions get too many samples, because the interrupt waits for them. So trust A/B runs, not percentages.
+- A fresh VM is busy for a long time with Defender and updates. Put `restrict=on` into QEMU's `-netdev user`, and check with `perf stat -e cycles:G` on aclank that the VM is idle.
 - Build variants by configuring with `CFLAGS_FOR_TARGET` and `CXXFLAGS_FOR_TARGET`, and `-Wno-error`, each in a build directory of its own. `./build-dll` doesn't pass these variables into the container, and doesn't configure again if its build directory exists.
