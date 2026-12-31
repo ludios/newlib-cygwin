@@ -107,6 +107,18 @@ _fputws_r (struct _reent *ptr,
   _newlib_flockfile_start (fp);
   if (ORIENT (fp, 1) != 1)
     goto error;
+  if (__SWMEM (fp))
+    {
+      nbytes = wcslen (ws) * sizeof (wchar_t);
+      if (nbytes > 0
+	  && fp->_write (ptr, fp->_cookie, (const char *) ws, nbytes) <= 0)
+	{
+	  fp->_flags |= __SERR;
+	  goto error;
+	}
+      _newlib_flockfile_exit (fp);
+      return (0);
+    }
   if (cantwrite (ptr, fp) != 0)
     goto error;
   uio.uio_iov = &iov;
@@ -130,6 +142,18 @@ error:
   return (-1);
 #else
   _newlib_flockfile_start (fp);
+  if (__SWMEM (fp))
+    {
+      nbytes = wcslen (ws) * sizeof (wchar_t);
+      if (nbytes > 0
+	  && fp->_write (ptr, fp->_cookie, (const char *) ws, nbytes) <= 0)
+	{
+	  fp->_flags |= __SERR;
+	  goto error;
+	}
+      _newlib_flockfile_exit (fp);
+      return (0);
+    }
   if (cantwrite (ptr, fp) != 0)
     goto error;
 

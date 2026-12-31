@@ -252,6 +252,11 @@ extern _READ_WRITE_RETURN_TYPE __swrite64 (struct _reent *, void *,
 #define ORIENT(fp,ori) (-1)
 #endif
 
+/* True for a stream of open_wmemstream, whose write function takes wide
+   characters as they are.  */
+#define __SWMEM(fp) \
+  (((fp)->_flags2 & (__SMEM | __SWID)) == (__SMEM | __SWID))
+
 /* Same thing as the functions in stdio.h, but these are to be called
    from inside the wide-char functions. */
 int	__swbufw_r (struct _reent *, int, FILE *);

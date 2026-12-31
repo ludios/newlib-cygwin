@@ -2,6 +2,8 @@
    in memory, and what fwrite() and getline() do with any of them?  */
 
 #include "test.h"
+#include <locale.h>
+#include <wchar.h>
 
 /* Return whether a file has these contents. */
 static bool
@@ -539,4 +541,49 @@ FIX (memstream_seek, 10, "A seek doesn't change the string that fflush() gave")
   CHECK (size == 1 && strcmp (data, "jello") == 0);
   CHECK (fclose (f) == 0 && size == 1 && strcmp (data, "j") == 0);
   free (data);
+}
+
+/* Fill the free memory of the heap, so that a missing terminator shows. */
+static void
+fill_heap (void)
+{
+  char *blocks[100];
+  for (int i = 0; i < 100; i++)
+    {
+      CHECK ((blocks[i] = malloc (i * 20)));
+      memset (blocks[i], 'x', i * 20);
+    }
+  for (int i = 0; i < 100; i++)
+    {
+      free (blocks[i]);
+    }
+}
+
+FIX (wmemstream, 10, "open_wmemstream() stores wide characters")
+{
+  static const char *const locales[] = { "C", "C.UTF-8" };
+  for (int i = 0; i < 2; i++)
+    {
+      wchar_t *data;
+      size_t size;
+      CHECK (setlocale (LC_ALL, locales[i]));
+      fill_heap ();
+      FILE *f = open_wmemstream (&data, &size);
+      CHECK (f && fwide (f, 0) > 0);
+      CHECK (fputws (L"ab\u20ac", f) >= 0 && fwprintf (f, L"%d", 42) == 2);
+      CHECK (fputwc (0xe9, f) == 0xe9 && ftell (f) == 6);
+      CHECK (fflush (f) == 0 && size == 6);
+      CHECK (wcscmp (data, L"ab\u20ac42\u00e9") == 0);
+
+      CHECK (fseek (f, 2, SEEK_SET) == 0 && size == 6);
+      CHECK (fflush (f) == 0 && size == 2);
+      CHECK (fputwc (L'c', f) == L'c' && fflush (f) == 0 && size == 3);
+      CHECK (wcscmp (data, L"abc42\u00e9") == 0);
+
+      CHECK (fseek (f, 8, SEEK_SET) == 0 && ftell (f) == 8);
+      CHECK (fputws (L"\U0001f600", f) >= 0 && fclose (f) == 0);
+      CHECK (size == 8 + wcslen (L"\U0001f600"));
+      CHECK (wmemcmp (data, L"abc42\u00e9\0\0\U0001f600", size + 1) == 0);
+      free (data);
+    }
 }

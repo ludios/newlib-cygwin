@@ -135,6 +135,16 @@ __fputwc (struct _reent *ptr,
   char buf[MB_LEN_MAX];
   size_t i, len;
 
+  if (__SWMEM (fp))
+    {
+      if (fp->_write (ptr, fp->_cookie, (char *) &wc, sizeof (wc)) <= 0)
+	{
+	  fp->_flags |= __SERR;
+	  return WEOF;
+	}
+      return (wint_t) wc;
+    }
+
   if (wc > 0 && wc < 0x80 && MB_CUR_MAX == 1)
     {
       /* Fast path for ASCII in single-byte encodings. */

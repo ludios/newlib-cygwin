@@ -159,15 +159,15 @@ memseeker (struct _reent *ptr,
   OFF_T offset = (OFF_T) pos;
 
   if (whence == SEEK_CUR)
-    offset += c->pos;
+    offset += c->pos / c->width;
   else if (whence == SEEK_END)
-    offset += c->eof;
+    offset += c->eof / c->width;
   if (offset < 0)
     {
       _REENT_ERRNO(ptr) = EINVAL;
       offset = -1;
     }
-  else if ((size_t) offset != offset)
+  else if (offset > SIZE_MAX / 2 / c->width)
     {
       _REENT_ERRNO(ptr) = ENOSPC;
       offset = -1;
@@ -180,7 +180,7 @@ memseeker (struct _reent *ptr,
     }
 #endif /* __LARGE64_FILES */
   else
-    c->pos = offset;
+    c->pos = offset * c->width;
   return (_fpos_t) offset;
 }
 
@@ -197,21 +197,21 @@ memseeker64 (struct _reent *ptr,
   memstream *c = (memstream *) cookie;
 
   if (whence == SEEK_CUR)
-    offset += c->pos;
+    offset += c->pos / c->width;
   else if (whence == SEEK_END)
-    offset += c->eof;
+    offset += c->eof / c->width;
   if (offset < 0)
     {
       _REENT_ERRNO(ptr) = EINVAL;
       offset = -1;
     }
-  else if ((size_t) offset != offset)
+  else if (offset > SIZE_MAX / 2 / c->width)
     {
       _REENT_ERRNO(ptr) = ENOSPC;
       offset = -1;
     }
   else
-    c->pos = offset;
+    c->pos = offset * c->width;
   return (_fpos64_t) offset;
 }
 #endif /* __LARGE64_FILES */
