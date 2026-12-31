@@ -176,6 +176,7 @@ FIX (nan_text, 5, "\"nan(...)\" can contain letters, digits and underscores")
 		{ "NAN(a_Z09z)x", "x" }, { "nan(12zz)", "" }, { "nan()", "" },
 		{ "nan(ind", "(ind" }, { "nan(i-d)", "(i-d)" },
 		{ "nan(12", "(12" }, { "nan(", "(" }, { "nan(-1)", "(-1)" },
+		{ "nan(1 2)", "(1 2)" }, { "nan( )", "( )" },
 		{ "nan)", ")" }, { "nano", "o" } };
   for (size_t i = 0; i < sizeof tests / sizeof *tests; i++)
     {

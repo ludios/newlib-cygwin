@@ -84,7 +84,7 @@ hexnan (const char **sp,
 {
 	__ULong c, h, *x, *x1, *xe;
 	const char *s;
-	int havedig, hd0, i, nbits;
+	int havedig, i, nbits;
 
 	nbits = fpi->nbits;
 	x = x0 + (nbits >> kshift);
@@ -92,25 +92,10 @@ hexnan (const char **sp,
 		x++;
 	*--x = 0;
 	x1 = xe = x;
-	havedig = hd0 = i = 0;
+	havedig = i = 0;
 	s = *sp;
 	while((c = *(const unsigned char*)++s)) {
 		if (!(h = __get_hexdig(c))) {
-			if (c <= ' ') {
-				if (hd0 < havedig) {
-					if (x < x1 && i < 8)
-						L_shift(x, x1, i);
-					if (x <= x0) {
-						i = 8;
-						continue;
-						}
-					hd0 = havedig;
-					*--x = 0;
-					x1 = x;
-					i = 0;
-					}
-				continue;
-				}
 			if (/*(*/ c == ')') {
 				*sp = s + 1;
 				break;
