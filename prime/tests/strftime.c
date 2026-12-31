@@ -143,6 +143,18 @@ TEST (no_space, 10, "strftime() returns 0 if the result doesn't fit")
     }
 }
 
+FIX (zero_size, 10, "strftime() with a size of 0 writes nothing, and returns 0")
+{
+  struct tm tm = TM (2026, 1, 5, 7, 8, 9);
+  const volatile size_t zero = 0;
+  char result[] = "xxx";
+  wchar_t wide[] = L"xxx";
+  CHECK (strftime (result, zero, "ab%a%n", &tm) == 0);
+  CHECK (strcmp (result, "xxx") == 0);
+  CHECK (wcsftime (wide, zero, L"ab%a%n", &tm) == 0);
+  CHECK (wcscmp (wide, L"xxx") == 0);
+}
+
 FIX (seconds, 10, "%s writes what mktime() returns")
 {
   static const time_t times[] = {

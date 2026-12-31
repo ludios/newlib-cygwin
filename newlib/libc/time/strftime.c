@@ -696,6 +696,10 @@ __strftime (CHAR *s, size_t maxsize, const CHAR *format,
   int tzset_called = 0;
 
   const struct lc_time_T *_CurrentTimeLocale = __get_time_locale (locale);
+
+  if (maxsize == 0)
+    return 0;
+
   for (;;)
     {
       while (*format && *format != CQ('%'))
@@ -1384,8 +1388,7 @@ recurse:
       else
 	break;
     }
-  if (maxsize)
-    s[count] = CQ('\0');
+  s[count] = CQ('\0');
 
   return count;
 }
