@@ -75,6 +75,26 @@ FIX (tgamma_error, 5, "tgamma() returns NaN for negative integers")
   CHECK (RETURNS (tgammal (opaque (-2000.5)), -0.0L, ERANGE));
 }
 
+FIX (sincos, 5, "sincos() returns the same as sin() and cos()")
+{
+  static const double numbers[] =
+    { 0, -0.0, 0.5, M_PI, M_PI_2, -100, 1e5, 1e22, -DBL_MAX, 0x1p-1074 };
+  for (size_t i = 0; i < sizeof numbers / sizeof *numbers; i++)
+    {
+      double x = opaque (numbers[i]), s, c;
+      float sf, cf;
+      sincos (x, &s, &c);
+      CHECK (is_same (s, sin (opaque (x))) && is_same (c, cos (opaque (x))));
+      sincosf (x, &sf, &cf);
+      CHECK (is_same (sf, sinf (opaque (x))));
+      CHECK (is_same (cf, cosf (opaque (x))));
+    }
+  double s, c;
+  sincos (opaque (1e22), &s, &c);
+  CHECK (fabs (s + 0.8522008497671888) < 1e-15);
+  CHECK (fabs (c - 0.5232147853951389) < 1e-15);
+}
+
 static const int modes[] =
   { FE_TONEAREST, FE_TOWARDZERO, FE_UPWARD, FE_DOWNWARD };
 
