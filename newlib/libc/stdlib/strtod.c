@@ -344,7 +344,7 @@ _strtod_l (struct _reent *ptr, const char *__restrict s00, char **__restrict se,
 	for(nd = nf = 0; (c = *s) >= '0' && c <= '9'; nd++, s++)
 		if (nd < 9)
 			y = 10*y + c - '0';
-		else
+		else if (nd < DBL_DIG + 1)
 			z = 10*z + c - '0';
 	nd0 = nd;
 	if (strncmp (s, decimal_point, dec_len) == 0)

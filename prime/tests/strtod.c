@@ -80,6 +80,18 @@ TEST (hex_syntax, 5, "hexadecimal numbers end where they should")
     }
 }
 
+/*** Decimal numbers ***/
+
+FIX (many_digits, 5, "numbers with many digits just below DBL_MIN are precise")
+{
+  CHECK (strtod ("169838581027578018454e-328", NULL)
+	 == 0xc.3673e746e4cdp-1026);
+  CHECK (strtod ("-17558156761186480484336486e-333", NULL)
+	 == -0xc.a02bfbff6f3fp-1026);
+  CHECK (strtod ("155075109110411626984365330203135581500e-346", NULL)
+	 == 0xb.26ae61d8d4e5p-1026);
+}
+
 /*** float ***/
 
 FIX (float_range, 5,
