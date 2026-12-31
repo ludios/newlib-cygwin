@@ -383,3 +383,49 @@ FIX (incomplete_at_end, 5, "an exponent without digits stays in the input")
   CHECK (swscanf (L"1.5e ", L"%lf%ls", &d, w) == 2 && wcscmp (w, L"e") == 0);
 }
 #endif
+
+/*** Characters that need several bytes ***/
+
+/* Read words from a file with fwscanf(), of which the buffer is that small. */
+static void
+read_words (int buffer_size)
+{
+  char buffer[100];
+  wchar_t v[10], w[10];
+  int i;
+  FILE *file = open_text (" \360\237\230\200z 5\360\237\230\200 "
+			  "ab\360\237\230\200\342\202\254");
+  CHECK (setvbuf (file, buffer, _IOFBF, buffer_size) == 0);
+  CHECK (fwscanf (file, L"%ls", w) == 1 && wcscmp (w, SMILEY L"z") == 0);
+  CHECK (fwscanf (file, L"%d%ls", &i, w) == 2);
+  CHECK (i == 5 && wcscmp (w, SMILEY) == 0);
+  CHECK (fwscanf (file, L" %l[ab]%ls", v, w) == 2);
+  CHECK (wcscmp (v, L"ab") == 0 && wcscmp (w, SMILEY L"\x20ac") == 0);
+  CHECK (fwscanf (file, L"%ls", w) == EOF && !ferror (file));
+  CHECK (fclose (file) == 0);
+}
+
+FIX (smiley_word, 5, "fwscanf() reads words that begin with a smiley")
+{
+  CHECK (setlocale (LC_ALL, "C.UTF-8"));
+  for (int size = 1; size <= 100; size++)
+    {
+      read_words (size);
+    }
+}
+
+FIX (smiley_push_back, 5, "ungetwc() pushes back what fgetwc() has just read")
+{
+  static const char text[] = "a\360\237\230\200\342\202\254\303\244";
+  wchar_t expected[10], c;
+  CHECK (setlocale (LC_ALL, "C.UTF-8"));
+  CHECK (mbstowcs (expected, text, 10) < 10);
+  FILE *file = open_text (text);
+  for (int i = 0; expected[i]; i++)
+    {
+      CHECK ((c = fgetwc (file)) == expected[i]);
+      CHECK (ungetwc (c, file) == (wint_t) c && fgetwc (file) == (wint_t) c);
+    }
+  CHECK (fgetwc (file) == WEOF && feof (file) && !ferror (file));
+  CHECK (fclose (file) == 0);
+}

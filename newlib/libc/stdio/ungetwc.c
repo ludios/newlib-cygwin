@@ -70,6 +70,7 @@ C99
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wchar.h>
 #include "local.h"
 
@@ -84,19 +85,28 @@ _ungetwc_r (struct _reent *ptr,
   _newlib_flockfile_start (fp);
   (void) ORIENT (fp, 1);
   if (wc == WEOF)
-    wc = WEOF;
+    len = 0;
+  else if (sizeof (wchar_t) == 2 && fp->_mbstate.__count == 4
+	   && wc >= 0xd800 && wc <= 0xdbff)
+    {
+      /* The first half of a surrogate pair.  To read it, __utf8_mbtowc took
+	 three bytes, and left them in the state for the second half.  */
+      len = 3;
+      memcpy (buf, fp->_mbstate.__value.__wchb, len);
+      fp->_mbstate.__count = 0;
+    }
   else if ((len = _wcrtomb_r(ptr, buf, wc, &fp->_mbstate)) == (size_t)-1)
     {
       fp->_flags |= __SERR;
       wc = WEOF;
+      len = 0;
     }
-  else
-    while (len-- != 0)
-      if (_ungetc_r(ptr, (unsigned char)buf[len], fp) == EOF)
-	{
-	  wc = WEOF;
-	  break;
-	}
+  while (len-- != 0)
+    if (_ungetc_r(ptr, (unsigned char)buf[len], fp) == EOF)
+      {
+	wc = WEOF;
+	break;
+      }
   _newlib_flockfile_end (fp);
   return wc;
 }
