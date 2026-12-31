@@ -1808,6 +1808,16 @@ wait_retry:
 			     process_state);
       if (waited_for_closed_handle (res))
 	{
+	  /* That released the mutex if the wait took one, but not if the handle
+	     was closed again in the meantime.  So use their names, too. */
+	  static const char *const names[]
+	    = { INPUT_MUTEX, OUTPUT_MUTEX, PIPE_SW_MUTEX };
+	  for (const char *name : names)
+	    {
+	      HANDLE mutex = get_ttyp ()->open_mutex (name, MAXIMUM_ALLOWED);
+	      ReleaseMutex (mutex);
+	      CloseHandle (mutex);
+	    }
 	  if (!totalread)
 	    {
 	      set_errno (EBADF);
