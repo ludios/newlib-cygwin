@@ -22,7 +22,7 @@ An earlier search in 41 suspicious newlib files found 184 bugs, 180 of which aff
 | strtod | 36-56 | strtod.c | reviewed, in copies/all; none skipped, but strtof still rounds twice (18) |
 | complex | 57-74 | complex.c | reviewed, in copies/all |
 | dbm | 83-106 | dbm.c | reviewed, in copies/all; none skipped, but errors in the middle of a split can still lose records |
-| streams | 119-139 | streams.c | agent |
+| streams | 119-139 | streams.c | reviewed, in copies/all; skipped 131, 135 (glibc does the same) |
 | strftime | 140-160 | strftime.c, ecvt.c | reviewed, in copies/all; skipped 151, 152 (glibc does the same) |
 | wordexp | 161-173 | wordexp.c | agent |
 | small | 75-82, 107-118, 174-184 | libm.c, argz.c, xdr.c, libc.c | done and tested, not applied here yet |
