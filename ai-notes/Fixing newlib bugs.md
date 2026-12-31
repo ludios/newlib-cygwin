@@ -32,3 +32,8 @@ An earlier search in 41 suspicious newlib files found 184 bugs, 180 of which aff
 - Skipped, because they don't affect Cygwin: 30, 56, 76, 124.
 - Skipped, because glibc does the same: 177, 180-182 (its xdr_rec.c, up to 2.31).
 - The main session started the agents of the table at 11:05 UTC on 2026-12-31, with the Agent tool. `SendMessage` reaches them as long as that session lives.
+
+## Clean up at the end
+
+- In the VM: `C:\Temp\newlib-fix` and `C:\Temp\newlib-bugs`.
+- Here: `~/.cache/newlib-fix/copies` and the build directories in `~/.cache/newlib-cygwin-build/*newlib-fix*`. Keep `~/.cache/newlib-fix/{bugs,notes}`.
