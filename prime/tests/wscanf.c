@@ -2,6 +2,7 @@
 
 #include "test.h"
 #include <locale.h>
+#include <math.h>
 #include <wchar.h>
 
 /* Our own malloc() etc., which on Cygwin the DLL uses, too.  free() and
@@ -366,6 +367,31 @@ TEST (m_mixed, 5, "%m keeps what it has read if another conversion fails")
 }
 
 /*** Numbers ***/
+
+FIX (long_double, 5, "%Lf stores the number")
+{
+  long double a, b;
+  CHECK (swscanf (L"-1.5 0.1", L"%Lf%Lg", &a, &b) == 2);
+  CHECK (a == -1.5 && b == 0.1L);
+  CHECK (swscanf (L"0.05e1 1e4000", L"%Lf%Lf", &a, &b) == 2);
+  CHECK (a == 0.5 && b == 1e4000L);
+  CHECK (swscanf (L"inf -nan", L"%Lf%Lf", &a, &b) == 2);
+  CHECK (isinf (a) && isnan (b));
+}
+
+TEST (floats, 5, "%f, %lf and %g store the number")
+{
+  float f, g;
+  double d, e;
+  CHECK (swscanf (L"0.1 -5e-3 +100. .5e2x", L"%f%lf%le%G", &f, &d, &e, &g)
+	 == 4);
+  CHECK (f == 0.1f && d == -5e-3 && e == 100 && g == 50);
+  CHECK (swscanf (L"000.00012345e+2", L"%lf", &d) == 1 && d == .012345);
+  CHECK (swscanf (L"inf nan", L"%f%f", &f, &g) == 2);
+  CHECK (isinf (f) && isnan (g));
+  CHECK (swscanf (L"x", L"%f", &f) == 0 && swscanf (L"+", L"%f", &f) == 0);
+  CHECK (swscanf (L".", L"%f", &f) == 0 && swscanf (L"", L"%f", &f) == EOF);
+}
 
 #ifdef __CYGWIN__
 /* In glibc, these numbers aren't valid at all. */

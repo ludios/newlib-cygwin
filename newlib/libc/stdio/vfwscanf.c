@@ -137,7 +137,6 @@ C99, POSIX-1.2008
 #define _NO_LONGDBL
 #if defined _WANT_IO_LONG_DOUBLE && (LDBL_MANT_DIG > DBL_MANT_DIG)
 #undef _NO_LONGDBL
-extern _LONG_DOUBLE _wcstold_r (wchar_t *s, wchar_t **sptr);
 #endif
 
 #include "floatio.h"
@@ -1636,10 +1635,9 @@ __SVFWSCANF_R (struct _reent *rptr,
                  swprintf (exp_start, MAX_LONG_LEN, L"e%ld", new_exp);
 		}
 
-	      /* FIXME: We don't have wcstold yet. */
-#if 0//ndef _NO_LONGDBL /* !_NO_LONGDBL */
+#ifndef _NO_LONGDBL /* !_NO_LONGDBL */
 	      if (flags & LONGDBL)
-		qres = _wcstold_r (rptr, buf, NULL);
+		qres = wcstold (buf, NULL);
 	      else
 #endif
 	        res = _wcstod_r (rptr, buf, NULL);
