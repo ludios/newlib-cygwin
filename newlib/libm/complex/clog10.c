@@ -41,6 +41,6 @@ clog10(double complex z)
 	rr = cabs(z);
 	p = log10(rr);
 	rr = atan2(cimag(z), creal(z)) * M_IVLN10;
-	w = p + rr * I;
+	w = CMPLX(p, rr);
 	return w;
 }

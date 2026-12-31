@@ -54,6 +54,6 @@ cpowf(float complex a, float complex z)
 		r = r * expf(-y * arga);
 		theta = theta + y * logf(absa);
 	}
-	w = r * cosf(theta) + (r * sinf(theta)) * I;
+	w = CMPLXF(r * cosf(theta), r * sinf(theta));
 	return w;
 }

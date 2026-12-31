@@ -96,6 +96,6 @@ cpow(double complex a, double complex z)
 		r = r * exp(-y * arga);
 		theta = theta + y * log(absa);
 	}
-	w = r * cos(theta) + (r * sin(theta)) * I;
+	w = CMPLX(r * cos(theta), r * sin(theta));
 	return w;
 }

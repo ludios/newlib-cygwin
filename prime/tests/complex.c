@@ -346,3 +346,25 @@ FIX (cexp_zeros, 10, "csin(), cexp() etc. keep zeros and their signs")
   CHECK (BOTH_GIVE (csinh, -0.0, INFINITY, -0.0, NAN));
   CHECK (BOTH_GIVE (cexp, NAN, -0.0, NAN, -0.0));
 }
+
+/*** Logarithm and power ***/
+
+TEST (clog, 10, "clog(), clog10() and cpow() of ordinary numbers")
+{
+  CHECK (BOTH_GIVE (clog, 3, 4, 1.6094379124341004, 0.92729521800161223));
+  CHECK (BOTH_GIVE (clog, -1, -0.0, 0, -M_PI));
+  CHECK (BOTH_GIVE (clog, 0, 0, -INFINITY, 0));
+  CHECK (BOTH_GIVE (clog10, 60, 80, 2, 0.40271919627337306));
+  CHECK (compare ("cpow", 1, 2, cpow (CMPLX (unknown (1), 2), 2), -3, 4,
+		  DBL_EPSILON));
+  CHECK (compare ("cpowf", 1, 2, cpowf (CMPLXF (unknown (1), 2), 2), -3, 4,
+		  FLT_EPSILON));
+}
+
+FIX (clog_infinite, 10, "clog() and cpow() don't replace infinity by a NaN")
+{
+  CHECK (BOTH_GIVE (clog, -INFINITY, NAN, INFINITY, NAN));
+  CHECK (BOTH_GIVE (clog10, NAN, INFINITY, INFINITY, NAN));
+  CHECK (creal (cpow (unknown (10), 10000)) == INFINITY);
+  CHECK (crealf (cpowf (unknown (10), 10000)) == INFINITY);
+}

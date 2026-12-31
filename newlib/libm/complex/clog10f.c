@@ -10,6 +10,6 @@ clog10f(float complex z)
 	rr = cabsf(z);
 	p = log10f(rr);
 	rr = atan2f(cimagf(z), crealf(z)) * (float) M_IVLN10;
-	w = p + rr * I;
+	w = CMPLXF(p, rr);
 	return w;
 }
