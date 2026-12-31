@@ -87,3 +87,42 @@ FIX (infinite, 10, "ecvt() and fcvt() add no zeros to \"inf\" and \"nan\"")
 	}
     }
 }
+
+FIX (few_digits, 10, "ecvt() and fcvt() can round to 0 digits, or to tens")
+{
+  CHECK (gives (ecvt, 1.5, 0, "", 1));
+  CHECK (gives (ecvt, -123.4, 0, "", 3));
+  CHECK (gives (ecvt, 0.05, -1, "", -1));
+  CHECK (gives (ecvt, 0, 0, "", 1));
+  CHECK (gives (fcvt, 0.3, 0, "0", 1));
+  CHECK (gives (fcvt, -12345, -2, "12300", 5));
+  CHECK (gives (fcvt, 12399.5, -2, "12400", 5));
+  CHECK (gives (fcvt, 996, -1, "1000", 4));
+  /* One digit is always left. */
+  CHECK (gives (fcvt, 126.71, -4, "100", 3));
+  CHECK (gives (fcvt, 600, -3, "600", 3));
+  CHECK (gives (fcvt, 0.3, -1, "0", 1));
+  CHECK (gives (fcvt, 7e15, INT_MIN, "7000000000000000", 16));
+}
+
+FIX (too_many_digits, 10, "ecvt() and fcvt() return fewer digits than INT_MAX")
+{
+  int decpt, sign;
+  CHECK (strncmp (ecvt (1.5, INT_MAX, &decpt, &sign), "1500000", 7) == 0);
+  CHECK (decpt == 1);
+  CHECK (strncmp (fcvt (12.5, INT_MAX, &decpt, &sign), "1250000", 7) == 0);
+  CHECK (decpt == 2);
+}
+
+#ifdef __CYGWIN__
+TEST (exact, 10, "ecvt() and fcvt() return all digits of a number")
+{
+  /* glibc returns up to 17 of them. */
+  int decpt, sign;
+  CHECK (gives (ecvt, 0.1, 60, "1000000000000000055511151231257827021181583404"
+		"54101562500000", 0));
+  CHECK (gives (fcvt, 1e23, 1, "999999999999999916113920", 23));
+  CHECK (strlen (fcvt (0x1p-1074, 1074, &decpt, &sign)) == 751);
+  CHECK (decpt == -323);
+}
+#endif

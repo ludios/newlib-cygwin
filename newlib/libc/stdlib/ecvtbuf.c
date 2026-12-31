@@ -57,6 +57,10 @@ Supporting OS subroutines required: <<close>>, <<fstat>>, <<isatty>>,
 #include "mprec.h"
 #include "local.h"
 
+/* _dtoa_r allocates memory for all digits that it is asked for.  No double has
+   more than 1074 digits after the decimal point, the others are 0.  */
+#define MAX_NDIGIT 10000
+
 #ifdef _REENT_THREAD_LOCAL
 _Thread_local char *_tls_cvtbuf;
 _Thread_local int _tls_cvtlen;
@@ -228,7 +232,12 @@ cvt (struct _reent *ptr,
 	int *sign,
 	char **end)
 {
-  char *p = _dtoa_r (ptr, invalue, mode, *ndigit, decpt, sign, end);
+  char *p;
+
+  if (*ndigit > MAX_NDIGIT)
+    *ndigit = MAX_NDIGIT;
+
+  p = _dtoa_r (ptr, invalue, mode, *ndigit, decpt, sign, end);
 
   if (*decpt == 9999)
     {
@@ -259,7 +268,19 @@ fcvtbuf (double invalue,
   char *end;
   int done = 0;
 
+  if (ndigit < 0)
+    {
+      /* Round to the left of the decimal point, but keep one digit.  */
+      _dtoa_r (reent, invalue, 0, 0, decpt, sign, &end);
+      if (ndigit <= -*decpt)
+	ndigit = *decpt > 0 ? 1 - *decpt : 0;
+    }
+
   p = cvt (reent, invalue, 3, &ndigit, decpt, sign, &end);
+
+  /* There are no digits if the value rounds to 0.  */
+  if (p == end && ndigit == 0)
+    *decpt = 1;
 
   if (fcvt_buf == NULL)
     {
@@ -292,7 +313,7 @@ fcvtbuf (double invalue,
       done++;
     }
   /* And unsuppress the trailing zeroes */
-  while (done < ndigit)
+  while (done < ndigit || done < 0)
     {
       *fcvt_buf++ = '0';
       done++;
@@ -314,7 +335,13 @@ ecvtbuf (double invalue,
   char *end;
   int done = 0;
 
-  p = cvt (reent, invalue, 2, &ndigit, decpt, sign, &end);
+  p = cvt (reent, invalue, ndigit > 0 ? 2 : 0, &ndigit, decpt, sign, &end);
+
+  if (ndigit <= 0)
+    {
+      ndigit = 0;
+      end = p;
+    }
 
   if (fcvt_buf == NULL)
     {

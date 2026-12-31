@@ -38,7 +38,8 @@ of characters to write (which is also the number of significant digits
 in the formatted string, since these two functions write only digits).
 For <<fcvt>>, the second argument <[decimals]> specifies the number of
 characters to write after the decimal point; all digits for the integer
-part of <[val]> are always included.
+part of <[val]> are always included.  If it is negative, <<fcvt>> rounds
+to tens, hundreds, etc.  More than 10000 counts as 10000 in both cases.
 
 Since <<ecvt>> and <<fcvt>> write only digits in the output string,
 they record the location of the decimal point in <<*<[decpt]>>>, and
