@@ -533,7 +533,7 @@ __SVFWSCANF_R (struct _reent *rptr,
       if (iswspace (c))
 	{
 	  while ((c = _fgetwc_r (rptr, fp)) != WEOF && iswspace(c))
-	    ;
+	    nread++;
 	  if (c != WEOF)
 	    _ungetwc_r (rptr, c, fp);
 	  continue;

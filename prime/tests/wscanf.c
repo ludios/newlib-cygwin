@@ -13,3 +13,10 @@ FIX (literal, 5, "a character that differs from the format isn't the end")
   CHECK (swscanf (L"", L"a=%d", &i) == EOF);
   CHECK (swscanf (L"a=5", L"a=%d", &i) == 1 && i == 5);
 }
+
+FIX (skipped_space, 5, "%n counts the white space that a space in the format skips")
+{
+  int i, j, n;
+  CHECK (swscanf (L"1 \n 2 ", L"%d %n%d %n", &i, &n, &j, &j) == 2);
+  CHECK (i == 1 && n == 4 && j == 6);
+}
