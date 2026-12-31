@@ -466,10 +466,6 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 		  case 'x':
 		  case 'X':
 			irv = gethex(p, &s, fpi, exp, &rvb, sign, loc);
-			if (irv == STRTOG_NoNumber) {
-				s = s00;
-				sign = 0;
-				}
 			goto ret;
 		  }
 #endif

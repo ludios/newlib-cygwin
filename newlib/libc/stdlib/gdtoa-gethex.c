@@ -221,8 +221,11 @@ gethex (struct _reent *ptr, const char **sp, const FPI *fpi,
 		e += e1;
 	  }
 	*sp = (char*)s;
-	if (zret)
-		return havedig ? STRTOG_Zero : STRTOG_NoNumber;
+	if (zret) {
+		if (!havedig)	/* the number is the 0 before the x */
+			*sp = (char*)s0 - 1;
+		return STRTOG_Zero;
+		}
 	n = s1 - s0 - 1;
 	for(k = 0; n > 7; n >>= 1)
 		k++;

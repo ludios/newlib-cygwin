@@ -41,3 +41,39 @@ FIX (hex_huge_exponent, 5, "huge exponents of hexadecimal numbers don't wrap")
       CHECK (strtold (small, NULL) == 0);
     }
 }
+
+FIX (hex_no_digits, 5, "\"0x\" without digits is the number 0, then an x")
+{
+  static const char *const texts[] = { "0xg", "0x", "0x.", "0x.g", "0xp1" };
+  char *end;
+  for (size_t i = 0; i < sizeof texts / sizeof *texts; i++)
+    {
+      CHECK (strtod (texts[i], &end) == 0 && end == texts[i] + 1);
+      CHECK (strtold (texts[i], &end) == 0 && end == texts[i] + 1);
+    }
+  CHECK (signbit (strtod ("-0xg", &end)) && *end == 'x');
+  CHECK (signbit (strtold ("-0xg", &end)) && *end == 'x');
+}
+
+TEST (hex_syntax, 5, "hexadecimal numbers end where they should")
+{
+  static const struct
+  {
+    const char *text;
+    double value;
+    const char *rest;
+  } tests[] = { { "0x1", 1, "" }, { "0X1P4", 16, "" }, { "0x.8", .5, "" },
+		{ "0x1.", 1, "" }, { "0x0", 0, "" }, { "0x0.", 0, "" },
+		{ "0x.0p1", 0, "" }, { "0x00.10p+4z", 1, "z" },
+		{ "0xap-1", 5, "" }, { "0x1.8.8", 1.5, ".8" },
+		{ "0x1p", 1, "p" }, { "0x1p+", 1, "p+" }, { "0x1pa", 1, "pa" },
+		{ " \t+0x1fg", 31, "g" } };
+  for (size_t i = 0; i < sizeof tests / sizeof *tests; i++)
+    {
+      char *end;
+      CHECK (strtod (tests[i].text, &end) == tests[i].value);
+      CHECK (strcmp (end, tests[i].rest) == 0);
+      CHECK (strtold (tests[i].text, &end) == tests[i].value);
+      CHECK (strcmp (end, tests[i].rest) == 0);
+    }
+}

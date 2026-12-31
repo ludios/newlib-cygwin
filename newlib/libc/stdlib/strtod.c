@@ -304,9 +304,6 @@ _strtod_l (struct _reent *ptr, const char *__restrict s00, char **__restrict se,
 		switch(s[1]) {
 		  case 'x':
 		  case 'X':
-			/* If the number is not hex, then the parse of
-                           0 is still valid.  */
-			s00 = s + 1;
 			{
 #if defined(FE_DOWNWARD) && defined(FE_TONEAREST) && defined(FE_TOWARDZERO) && defined(FE_UPWARD)
 			FPI fpi1 = fpi;
@@ -319,10 +316,6 @@ _strtod_l (struct _reent *ptr, const char *__restrict s00, char **__restrict se,
 #define fpi1 fpi
 #endif
 			switch((i = gethex(ptr, &s, &fpi1, &exp, &bb, sign, loc)) & STRTOG_Retmask) {
-			  case STRTOG_NoNumber:
-				s = s00;
-				sign = 0;
-				/* FALLTHROUGH */
 			  case STRTOG_Zero:
 				break;
 			  default:
