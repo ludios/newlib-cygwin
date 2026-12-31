@@ -223,6 +223,38 @@ FIX (keeps_errno, 10, "What works with a cookie stream doesn't clear errno")
   CHECK (fclose (f) == 0 && errno == ENOENT);
 }
 
+FIX (no_descriptor, 10, "fileno() fails with EBADF for a stream without a file")
+{
+  struct cookie cookie = {};
+  FILE *f = open_cookie (&cookie, "r"), *f2 = fmemopen (NULL, 10, "w+");
+  errno = 0;
+  CHECK (fileno (f) == -1 && errno == EBADF);
+  errno = 0;
+  CHECK (fileno_unlocked (f) == -1 && errno == EBADF);
+  errno = 0;
+  CHECK (fileno (f2) == -1 && errno == EBADF);
+  CHECK (fileno (stdin) == 0);
+}
+
+#ifdef __CYGWIN__
+static int
+write_funopen (void *cookie, const char *data, size_t size)
+{
+  return write_cookie (cookie, data, size);
+}
+
+FIX (funopen, 10, "Streams of funopen() behave like that, too")
+{
+  struct cookie cookie = {};
+  FILE *f = funopen (&cookie, NULL, write_funopen, NULL, close_cookie);
+  CHECK (f && fputs ("one", f) >= 0);
+  errno = ENOENT;
+  CHECK (fflush (NULL) == 0 && cookie.size == 3 && errno == ENOENT);
+  CHECK (fileno (f) == -1 && errno == EBADF);
+  CHECK (fclose (f) == 0 && cookie.closes == 1);
+}
+#endif
+
 /* Locks */
 
 static void *

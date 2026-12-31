@@ -46,7 +46,8 @@ ftrylockfile() functions.  If threads are disabled, then
 
 RETURNS
 <<fileno>> returns a non-negative integer when successful.
-If <[fp]> is not an open stream, <<fileno>> returns -1.
+If <[fp]> is not an open stream, or has no file descriptor,
+<<fileno>> returns -1 and sets <<errno>> to EBADF.
 
 PORTABILITY
 <<fileno>> is not part of ANSI C.
@@ -68,9 +69,7 @@ fileno (FILE * f)
   int result;
   CHECK_INIT (_REENT, f);
   _newlib_flockfile_start (f);
-  if (f->_flags)
-    result = __sfileno (f);
-  else
+  if (!f->_flags || (result = __sfileno (f)) < 0)
     {
       result = -1;
       _REENT_ERRNO(_REENT) = EBADF;

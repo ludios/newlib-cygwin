@@ -34,9 +34,7 @@ fileno_unlocked (FILE * f)
 {
   int result;
   CHECK_INIT (_REENT, f);
-  if (f->_flags)
-    result = __sfileno (f);
-  else
+  if (!f->_flags || (result = __sfileno (f)) < 0)
     {
       result = -1;
       _REENT_ERRNO(_REENT) = EBADF;
