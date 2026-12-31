@@ -43,7 +43,7 @@ FIX (l64a, 5, "l64a() ends its result with a NUL, also after six characters")
 {
   char *string = l64a (0x7fffffff);
   CHECK (strcmp (string, "zzzzz/") == 0);
-  strcat (string, "\n");
+  string[6] = '\n';
   CHECK (strcmp (l64a (0x40000000), "...../") == 0);
   CHECK (strcmp (l64a (0), "") == 0);
   CHECK (strcmp (l64a (65), "//") == 0);
