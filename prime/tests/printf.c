@@ -369,6 +369,20 @@ FIX (overflow_float, 60, "printf() fails if it can't store all digits")
 #endif
 }
 
+#ifdef __CYGWIN__
+/* It's the same with glibc, but takes long, too. */
+FIX (huge_precision, 5, "%g with a huge precision needs no huge buffer")
+{
+  char expected[2000];
+  double tiny = __DBL_DENORM_MIN__;
+  CHECK (snprintf (expected, sizeof expected, "%.1500g", tiny) == 757);
+  CHECK (snprintf (text, sizeof text, "%.*g", INT_MAX, tiny) == 757);
+  CHECK (strncmp (text, expected, sizeof text - 1) == 0);
+  CHECK (narrow ("1 1e+20", "%.*g %.*Lg", INT_MAX, 1.0, 20, 1e20L));
+  CHECK (wide ("0.5", "%.*g", INT_MAX, 0.5));
+}
+#endif
+
 /* The byte in ISO-8859-1 sets errno to EILSEQ. */
 FIX (error_text, 60, "\"%m\" is the error from before the call")
 {

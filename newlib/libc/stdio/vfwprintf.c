@@ -231,6 +231,9 @@ __sbwprintf (struct _reent *rptr,
    this: mostly the digits before it, with separators.  */
 # define MAXINTLEN		(LDBL_MAX_10_EXP * (1 + MB_LEN_MAX))
 
+/* No finite number has more significant digits than this.  */
+# define MAXSIGDIGITS		(LDBL_MANT_DIG - LDBL_MIN_EXP)
+
 # ifdef _NO_LONGDBL
 
 extern char *_dtoa_r (struct _reent *, double, int,
@@ -1039,9 +1042,11 @@ reswitch:	switch (ch) {
 # endif /* !_NO_LONGDBL */
 
 			cp = buf;
-			/* %g doesn't print all digits of a large precision. */
-			if (prec > INT_MAX - MAXINTLEN
-			    && ((ch != L'g' && ch != L'G') || flags & ALT))
+			if ((ch == L'g' || ch == L'G') && !(flags & ALT)) {
+				/* No number has more digits. */
+				if (prec > MAXSIGDIGITS)
+					prec = MAXSIGDIGITS;
+			} else if (prec > INT_MAX - MAXINTLEN)
 				goto overflow;
 
 # ifdef _WANT_IO_C99_FORMATS
