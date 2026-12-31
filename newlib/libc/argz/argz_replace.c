@@ -19,9 +19,9 @@ argz_replace (char **argz,
        const char *with,
        unsigned *replace_count)
 {
-  const int str_len = strlen(str);
-  const int with_len = strlen(with);
-  const int len_diff = with_len - str_len;
+  const size_t str_len = strlen(str);
+  const size_t with_len = strlen(with);
+  const size_t len_diff = with_len - str_len;
 
   char *buf_iter = *argz;
   size_t buf_len = *argz_len;
@@ -30,20 +30,25 @@ argz_replace (char **argz,
   size_t new_argz_len = 0;
   char *new_argz_iter = NULL;
   char *argz_realloc = NULL;
+  unsigned count = 0;
 
-  *replace_count = 0;
+  if (replace_count)
+    *replace_count = 0;
+  if (str_len == 0)
+    return 0;
+
   new_argz_len = *argz_len;
 
   while(buf_len)
     {
       if(_buf_findstr(str, &buf_iter, &buf_len))
         {
-          *replace_count += 1;
+          count++;
           new_argz_len += len_diff;
         }
     }
 
-  if (*replace_count)
+  if (count)
     {
       if (!(new_argz = (char *)malloc(new_argz_len)))
 	return ENOMEM;
@@ -87,6 +92,9 @@ argz_replace (char **argz,
           *argz = NULL;
         }
       free(new_argz);
+
+      if (replace_count)
+        *replace_count = count;
     }
 
   return 0;
