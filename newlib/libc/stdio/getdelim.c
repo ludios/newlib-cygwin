@@ -46,6 +46,7 @@ __getdelim (char **bufptr,
        FILE *fp)
 {
   char *buf;
+  char *newbuf;
   char *ptr;
   size_t newsize, numbytes, pos;
   int ch;
@@ -57,21 +58,19 @@ __getdelim (char **bufptr,
       return -1;
     }
 
+  CHECK_INIT (_REENT, fp);
+
+  _newlib_flockfile_start (fp);
+
   buf = *bufptr;
   if (buf == NULL || *n < MIN_LINE_SIZE) 
     {
       buf = (char *)realloc (*bufptr, DEFAULT_LINE_SIZE);
       if (buf == NULL)
-        {
-	  return -1;
-        }
+	goto nomem;
       *bufptr = buf;
       *n = DEFAULT_LINE_SIZE;
     }
-
-  CHECK_INIT (_REENT, fp);
-
-  _newlib_flockfile_start (fp);
 
   numbytes = *n;
   ptr = buf;
@@ -104,22 +103,19 @@ __getdelim (char **bufptr,
           /* Buffer is too small so reallocate a larger buffer.  */
           pos = ptr - buf;
           newsize = (*n << 1);
-          buf = realloc (buf, newsize);
-          if (buf == NULL)
-            {
-              cont = 0;
-              break;
-            }
+          newbuf = realloc (buf, newsize);
+          if (newbuf == NULL)
+	    goto nomem;
 
           /* After reallocating, continue in new buffer */          
-          *bufptr = buf;
+          *bufptr = buf = newbuf;
           *n = newsize;
           ptr = buf + pos;
           numbytes = newsize - pos;
         }
     }
 
-  _newlib_flockfile_end (fp);
+  _newlib_flockfile_exit (fp);
 
   /* if no input data, return failure */
   if (ptr == buf)
@@ -128,5 +124,10 @@ __getdelim (char **bufptr,
   /* otherwise, nul-terminate and return number of bytes read */
   *ptr = '\0';
   return (ssize_t)(ptr - buf);
+
+nomem:
+  fp->_flags |= __SERR;
+  _newlib_flockfile_end (fp);
+  return -1;
 }
 

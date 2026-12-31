@@ -4,6 +4,7 @@
 #include "test.h"
 #include <locale.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <wchar.h>
 
 /* Return whether a file has these contents. */
@@ -665,4 +666,38 @@ FIX (huge_line, 20, "fwrite() can write a line of 4 GiB to a line buffer")
   CHECK (setvbuf (f, NULL, _IOLBF, 1 << 20) == 0);
   CHECK (fwrite (data, 1, size - 1, f) == size - 1);
   CHECK (fclose (f) == 0 && written == size - 1);
+}
+
+/* getline() */
+
+TEST (getline, 10, "getline() reads lines of any length")
+{
+  char *line = NULL;
+  size_t size = 0;
+  FILE *f = tmpfile ();
+  CHECK (f);
+  for (int i = 0; i < 1000; i++)
+    {
+      CHECK (fprintf (f, "%*d\n", i + 1, i) >= 0);
+    }
+  CHECK (fputs ("end", f) >= 0);
+  rewind (f);
+  for (int i = 0; i < 1000; i++)
+    {
+      CHECK (getline (&line, &size, f) == i + 2);
+      CHECK (atoi (line) == i && line[strlen (line) - 1] == '\n');
+    }
+  CHECK (getline (&line, &size, f) == 3 && strcmp (line, "end") == 0);
+  CHECK (getline (&line, &size, f) == -1 && feof (f) && !ferror (f));
+  free (line);
+}
+
+FIX (getline_no_memory, 30, "getline() fails if it can't enlarge the buffer")
+{
+  char *line = NULL;
+  size_t size = 0;
+  struct rlimit limit = { 60 << 20, 60 << 20 };
+  FILE *f = fopen ("/dev/zero", "r");
+  CHECK (f && setrlimit (RLIMIT_AS, &limit) == 0);
+  CHECK (getline (&line, &size, f) == -1 && errno == ENOMEM && ferror (f));
 }
