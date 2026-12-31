@@ -119,6 +119,10 @@ _fwrite_r (struct _reent * ptr,
   struct __suio uio;
   struct __siov iov;
 
+  /* ISO C wants this, and that the state of the stream doesn't change.  */
+  if (size == 0 || count == 0)
+    return 0;
+
   iov.iov_base = buf;
   uio.uio_resid = iov.iov_len = n = count * size;
   uio.uio_iov = &iov;
@@ -127,7 +131,7 @@ _fwrite_r (struct _reent * ptr,
   /*
    * The usual case is success (__sfvwrite_r returns 0);
    * skip the divide if this happens, since divides are
-   * generally slow and since this occurs whenever size==0.
+   * generally slow.
    */
 
   CHECK_INIT(ptr, fp);
@@ -148,6 +152,10 @@ _fwrite_r (struct _reent * ptr,
 #else
   size_t i = 0;
   const char *p = buf;
+
+  if (size == 0 || count == 0)
+    return 0;
+
   n = count * size;
   CHECK_INIT (ptr, fp);
 

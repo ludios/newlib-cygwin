@@ -587,3 +587,18 @@ FIX (wmemstream, 10, "open_wmemstream() stores wide characters")
       free (data);
     }
 }
+
+/* fwrite() */
+
+FIX (write_nothing, 10, "fwrite() with a size of 0 returns 0 and does nothing")
+{
+  volatile size_t zero = 0;
+  FILE *f = fopen ("file", "w");
+  CHECK (f && fwrite ("abc", zero, 3, f) == 0);
+  CHECK (fwrite ("abc", 3, zero, f) == 0);
+  CHECK (fwrite_unlocked ("abc", zero, 3, f) == 0);
+  /* The stream still has no orientation. */
+  CHECK (fwide (f, 0) == 0);
+  CHECK (fwrite ("abc", 3, 1, f) == 1 && fclose (f) == 0);
+  CHECK (file_is ("file", "abc"));
+}
