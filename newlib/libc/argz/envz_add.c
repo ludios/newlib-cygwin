@@ -18,8 +18,8 @@ envz_add (char **envz,
        const char *value)
 {
   char *concat = NULL;
-  int name_len = 0;
-  int val_len = 0;
+  size_t name_len = 0;
+  size_t val_len = 0;
   int retval = 0;
 
   envz_remove(envz, envz_len, name);
