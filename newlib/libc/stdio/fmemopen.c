@@ -63,6 +63,7 @@ Supporting OS subroutines required: <<sbrk>>.
 
 #include <stdio.h>
 #include <errno.h>
+#include <stdint.h>
 #include <string.h>
 #include <sys/lock.h>
 #include "local.h"
@@ -240,6 +241,11 @@ _fmemopen_r (struct _reent *ptr,
   if (!size || !(buf || flags & __SRW))
     {
       _REENT_ERRNO(ptr) = EINVAL;
+      return NULL;
+    }
+  if (!buf && size > SIZE_MAX - sizeof *c)
+    {
+      _REENT_ERRNO(ptr) = ENOMEM;
       return NULL;
     }
   if ((fp = __sfp (ptr)) == NULL)

@@ -493,3 +493,9 @@ FIX (fmemopen_full, 10, "Writing at the end of the buffer of fmemopen() fails")
       CHECK (memcmp (data, "abc\000456789abcdef", 17) == 0);
     }
 }
+
+FIX (fmemopen_huge, 10, "fmemopen() can't allocate a buffer of SIZE_MAX bytes")
+{
+  volatile size_t size = SIZE_MAX;
+  CHECK (!fmemopen (NULL, size, "w+") && errno == ENOMEM);
+}
