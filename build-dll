@@ -38,5 +38,5 @@ if ! docker run --rm -v "$PWD:/src" -v "$build:/build" -w /build -e MAKEFLAGS="-
 fi
 
 cp prime/install.cmd prime/undo.cmd prime/install.ps1 dist/
-cp prime/tests/run-all dist/test/
+cp prime/tests/run-all prime/tests/programs.py dist/test/
 echo "Done. Next: copy dist/ to Windows, close all Cygwin programs, and double-click install.cmd in it."

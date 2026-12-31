@@ -11,3 +11,6 @@ RUN dnf install -y --quiet \
 # With a Docker that runs as root, /src belongs to someone else, and git would
 # refuse to tell the commit, which becomes part of the DLL's version
 RUN git config --system --add safe.directory /src
+
+# To compile the tests for Linux, too
+RUN dnf install -y --quiet gcc

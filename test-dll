@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Usage: ./test-dll [-o] [NAME [ARGUMENT]...]
+
+Tests dist/cygwin1.dll, which ./build-dll has made, on Windows. NAME is one of:
+
+  PROGRAM            a program in prime/tests, e.g. pty; test.h describes its
+                     arguments
+  random [FROM [TO]] do random things, for each number from FROM to TO (default:
+                     1 to 600), and compare what happens with Linux
+  programs [TEST]... use real programs, such as ssh and tmux, with programs.py
+  winsup             Cygwin's own tests, in winsup/testsuite
+
+Without NAME, it runs all of them, which takes about 15 minutes.
+
+  -o  test the official DLL instead. What this fork fixes should fail then. The
+      tests in flock.c need Cygwin 3.7, because 3.6 has no OFD locks.
+
+It needs an ssh server of Cygwin on Windows, which can be a virtual machine. The
+tests use a Cygwin of their own there, C:\\Temp\\cygwin-test, which this script
+installs the first time, and nothing else. TEST_SSH contains the arguments for
+ssh, by default those for the VM of ~/code/system/winvm.
+"""
+
+import os
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TESTS = HERE / "prime/tests"
+CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
+BUILD = CACHE / "newlib-cygwin-build" / str(HERE).replace("/", "%")
+
+SSH = shlex.split(os.environ.get(
+    "TEST_SSH", f"-F {Path.home()}/vm/winvm/ssh_config winvm"))
+ROOT = "/cygdrive/c/Temp/cygwin-test"
+WINDOWS_ROOT = r"C:\Temp\cygwin-test"
+MIRROR = "https://mirrors.kernel.org/sourceware/cygwin/"
+
+# What programs.py uses
+PACKAGES = """aria2 autossh bash curl dash expect gcc-core git gnupg2 httpd
+    httpd-tools less make nano netcat openssh perl pinentry procps-ng pv
+    python27 python312 python38 python39 rsync ruby screen socat tig tmux
+    util-linux vim wget zsh"""
+
+# Those of Cygwin's own tests that fail, whatever the DLL
+WINSUP_FAILURES = {
+    "console-mode": "needs a console",
+    "ltp/setgroups01": "known to upstream",
+    "ltp/setuid02": "known to upstream",
+    "ltp/unlink08": "known to upstream",
+    "msgtest": "needs cygserver",
+    "pty-background-native": "needs a program for Windows",
+    "samples/sample-fail": "fails on purpose",
+    "semtest": "needs cygserver",
+    "shmtest": "needs cygserver",
+}
+
+
+def ssh(command: str, **options) -> None:
+    """Run a command in the Cygwin that is installed on Windows."""
+    subprocess.run(["ssh", *SSH, command], check=True, **options)
+
+
+def upload(*sources: Path, to: str, options: tuple[str, ...] = ()) -> None:
+    *ssh_options, host = SSH
+    subprocess.run(
+        ["rsync", "-rt", "--chmod=755", *options, "-e",
+         shlex.join(["ssh", *ssh_options]), *map(str, sources),
+         f"{host}:{ROOT}/{to}"], check=True)
+
+
+def run_in_test_cygwin(script: str, **options) -> subprocess.CompletedProcess:
+    """Run a bash script in the Cygwin of the tests."""
+    # Without this, programs would find the installed cygwin1.dll in PATH.
+    script = f"export PATH=/bin:/usr/sbin:/sbin\n{script}"
+    ssh(f"cat > {ROOT}/tmp/script", input=script.encode())
+    # cmd.exe starts it, because two programs with different DLLs don't work
+    # together as parent and child.
+    bash = WINDOWS_ROOT + r"\bin\bash.exe"
+    return subprocess.run(
+        ["ssh", "-n", *SSH, f"cmd.exe /c '{bash} /tmp/script' < /dev/null"],
+        **options)
+
+
+def install_test_cygwin() -> None:
+    """Install Cygwin with PACKAGES, unless they are there."""
+    packages = ",".join(PACKAGES.split())
+    ssh(f"""
+        set -e
+        mkdir -p {ROOT} && cd {ROOT}
+        [ "$(cat packages 2>/dev/null)" != {packages} ] || exit 0
+        echo "Installing a Cygwin for the tests; the log is {ROOT}/setup.log"
+        curl -sSfo setup.exe https://cygwin.com/setup-x86_64.exe
+        chmod +x setup.exe
+        # Otherwise, setup keeps our DLL.
+        [ ! -e bin/cygwin1-official.dll ] || cp bin/cygwin1-official.dll bin/cygwin1.dll
+        cmd.exe /c 'setup.exe --quiet-mode --no-admin --no-write-registry --no-shortcuts --only-site --root {WINDOWS_ROOT} --local-package-dir {WINDOWS_ROOT}\\cache --site {MIRROR} --packages {packages}' > setup.log 2>&1
+        cp bin/cygwin1.dll bin/cygwin1-official.dll
+        mkdir -p home/"$USER"
+        echo {packages} > packages
+    """)
+
+
+def kill_leftovers() -> None:
+    ssh(r"""powershell -NoProfile -Command 'Get-Process |
+        Where-Object Path -Like "C:\Temp\cygwin-test\*" | Stop-Process -Force'""")
+
+
+def compile_tests(kind: str) -> Path:
+    """Compile the tests for Linux, or those of winsup/testsuite."""
+    output = BUILD / f"{kind}-tests"
+    output.mkdir(exist_ok=True)
+    subprocess.run(
+        ["docker", "run", "--rm", "-v", f"{HERE}:/src", "-v",
+         f"{BUILD}:/build", "newlib-cygwin-build", "make", "--silent",
+         f"-j{os.cpu_count()}", "-C", "/src/prime/tests", kind,
+         f"{kind.upper()}=/build/{output.name}", "BUILD=/build"], check=True)
+    return output
+
+
+def run_program(name: str, *arguments: str) -> bool:
+    command = shlex.join([f"./{name}", *arguments])
+    return run_in_test_cygwin(f"cd /test && {command}").returncode == 0
+
+
+def split_seeds(output: bytes) -> dict[str, list[str]]:
+    """Return the lines that "random" has printed for each number."""
+    seeds = re.split(r"^seed (\d+)\n", output.decode(errors="replace"), flags=re.M)
+    return {number: [line for line in lines.splitlines() if line]
+            for number, lines in zip(seeds[1::2], seeds[2::2])}
+
+
+def run_random(first: str = "1", last: str = "600") -> bool:
+    """Compare what random.c prints on Linux and on Windows."""
+    binaries = compile_tests("linux")
+    # Not as this user, because Linux makes small pipes for users with many.
+    linux = subprocess.Popen(
+        ["docker", "run", "--rm", "--user", "12345", "-v", f"{binaries}:/tests",
+         "newlib-cygwin-build", "/tests/random", first,
+         str(int(last) - int(first) + 1)], stdout=subprocess.PIPE)
+    cygwin = run_in_test_cygwin(f"""
+        seq {first} {last} | xargs -P 8 -n 25 sh -c '/test/random "$1" $# > /tmp/random.$1' x
+        cat /tmp/random.*
+        rm /tmp/random.*
+    """, stdout=subprocess.PIPE)
+    expected = split_seeds(linux.communicate()[0])
+    actual = split_seeds(cygwin.stdout)
+    different = 0
+    for number, lines in expected.items():
+        there = actual.get(number, [])
+        if there == lines:
+            continue
+        different += 1
+        for on_linux, on_cygwin in zip([*lines, "the end"], [*there, "the end"]):
+            if on_linux != on_cygwin:
+                print(f"random {number}: Linux: {on_linux}\n"
+                      f"random {number}: Cygwin: {on_cygwin}")
+                break
+    print(f"random: {len(expected) - different} of {len(expected)} are the same"
+          " on Linux")
+    return different == 0
+
+
+def run_winsup(*names: str) -> bool:
+    """Run Cygwin's own tests, each in a directory of its own."""
+    programs = compile_tests("winsup")
+    upload(programs, to="", options=("--delete", "--exclude=libltp*"))
+    names = names or tuple(sorted(
+        str(path.relative_to(programs).with_suffix(""))
+        for path in programs.rglob("*.exe")))
+    done = run_in_test_cygwin(f"""
+        export TMPDIR=/tmp
+        run () {{
+            mkdir -p /tmp/winsup/$1 && cd /tmp/winsup/$1
+            {{ timeout -k 5 90 /{programs.name}/$1 < /dev/null > log 2>&1; }} 2>/dev/null
+            status=$?
+            echo "$status $1 $(tail -c 200 log | tr -d '\\r' | tr '\\n' ' ')"
+        }}
+        export -f run
+        echo {shlex.join(names)} | xargs -P 8 -n 1 bash -c 'run $0'
+        rm -rf /tmp/winsup
+    """, stdout=subprocess.PIPE)
+    results = {}
+    for line in done.stdout.decode(errors="replace").splitlines():
+        status, name, log = line.split(" ", 2)
+        results[name] = status == "0"
+        if status != "0" and name not in WINSUP_FAILURES:
+            print(f"FAILED   winsup {name}: exit status {status}: {log}")
+        elif status == "0" and name in WINSUP_FAILURES:
+            print(f"ok       winsup {name} (unexpected)")
+    for name in names:
+        if name not in results:
+            print(f"FAILED   winsup {name}: didn't run")
+    bad = [name for name in names
+           if not results.get(name) and name not in WINSUP_FAILURES]
+    print(f"winsup: {len(names) - len(bad)} of {len(names)} as expected")
+    return not bad
+
+
+def run_programs(*names: str) -> bool:
+    command = shlex.join(["python3.12", "/test/programs.py", *names])
+    return run_in_test_cygwin(command).returncode == 0
+
+
+def main() -> int:
+    arguments = sys.argv[1:]
+    official = arguments[:1] == ["-o"]
+    if official:
+        arguments = arguments[1:]
+    name, *arguments = arguments or [""]
+    if name in ("-h", "--help"):
+        print(__doc__)
+        return 0
+
+    install_test_cygwin()
+    kill_leftovers()
+    upload(HERE / "dist/test", to="", options=("--delete",))
+    if official:
+        ssh(f"cp {ROOT}/bin/cygwin1-official.dll {ROOT}/bin/cygwin1.dll")
+    else:
+        upload(HERE / "dist/cygwin1.dll", to="bin/")
+    run_in_test_cygwin("echo Testing $(/bin/uname -r)", check=True)
+
+    others = {"random": run_random, "programs": run_programs,
+              "winsup": run_winsup}
+    options = ["-o"] if official else []
+    if name in others:
+        passed = others[name](*arguments)
+    elif name:
+        passed = run_program(name, *options, *arguments)
+    else:
+        passed = run_program("run-all", *options)
+        for run in others.values():
+            passed = run() and passed
+    print("All passed." if passed else "Some tests FAILED.")
+    return not passed
+
+
+if __name__ == "__main__":
+    sys.exit(main())

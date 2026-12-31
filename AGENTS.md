@@ -113,18 +113,19 @@ The fork changes Cygwin itself only in `winsup/cygwin/`, mostly in `select.cc` a
 
 - `README.md` tells users what the fork changes, and how to build, install and undo it. If a commit changes something that a user would notice, update the lists in it. (`README`, without `.md`, is upstream's.)
 - `build-dll` builds `cygwin1.dll` in a Docker container, and puts it into `dist/`, which git ignores.
-- `prime/` has the Dockerfile of that container, the installer for Windows, and `test-pty.c`, which checks most of the fixes (but not that a terminal can close after Ctrl+S).
+- `prime/` has the Dockerfile of that container, the installer for Windows, and `tests/`: programs that check the fixes, and what has to go on working. `prime/tests/test.h` tells how they work.
+- `test-dll` runs these tests, and Cygwin's own ones, in the Windows VM. `./test-dll -h` explains its arguments.
 
-Follow the style of the surrounding code, which is GNU style in `winsup/cygwin/`. Begin the subject of a commit that changes Cygwin with `Cygwin: ` and the area, as upstream does, e.g. `Cygwin: pty: ` or `Cygwin: select: `. For the fork's own files, begin it with the name of the file, e.g. `build-dll: ` or `test-pty: `.
+Follow the style of the surrounding code, which is GNU style in `winsup/cygwin/`. Begin the subject of a commit that changes Cygwin with `Cygwin: ` and the area, as upstream does, e.g. `Cygwin: pty: ` or `Cygwin: select: `. For the fork's own files, begin it with the name of the file, e.g. `build-dll: ` or `tests/pty: `.
 
 # Before committing
 
-After a change to `winsup/cygwin/`, `newlib/`, `build-dll`, `prime/Dockerfile` or `prime/test-pty.c`:
+After a change to `winsup/cygwin/`, `newlib/`, `build-dll`, `prime/Dockerfile` or `prime/tests/`:
 
 1. Run `./build-dll`, which must succeed. It includes uncommitted changes. To build in a copy of the repository, make the copy with a plain `git clone`: in one made with `git clone --shared`, the container can't read the commits, so the DLL's version doesn't tell the commit.
-2. Test the new DLL in the Windows VM (`~/code/system/winvm`), in a private Cygwin, as `ai-notes/Testing a DLL and known bugs.md` describes: copy `dist/test/test-pty.exe` into the `bin` directory that has the new DLL, and run it there. All of its checks must pass, and its first line must show the version of the new DLL.
+2. Run `./test-dll`, which takes about 15 minutes. It tests the new DLL in the Windows VM (`~/code/system/winvm`), in a Cygwin of its own. All tests must pass, and it must print the version of the new DLL. While you work on something, run only the tests that matter, e.g. `./test-dll pty -n 5 ctrl_s`.
 
-If you add a check to `test-pty.c`, make sure that it fails without the fix, and correct the number of checks and how long they take in `README.md` and in the comment at the top of `test-pty.c`.
+If you fix a bug, add a test to `prime/tests/`: a `FIX` if it always fails without the fix, or a `RARE` if it only fails sometimes. Make sure of that with a DLL that lacks the fix, which you can build in a clone. Unless the test only makes sense on Cygwin, it must also pass on Linux, which shows that it expects the right thing: `make -C prime/tests linux LINUX=DIRECTORY` compiles the tests there.
 
 The installer (`install.ps1`, `install.cmd` and `undo.cmd` in `prime/`) has no tests. After a change to it, run `./build-dll`, which copies it into `dist/`, then try both installing and undoing in the VM.
 

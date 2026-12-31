@@ -2,16 +2,16 @@
 
 ## Test a DLL without touching the installed Cygwin
 
-A program loads the `cygwin1.dll` in its own directory first. So make a private Cygwin in the Windows VM (`~/code/system/winvm`): `SOMEWHERE/bin` with the new DLL, the other DLLs of `/bin`, and the programs that you need. Its root directory is `SOMEWHERE`.
+`./test-dll` does this in the Windows VM (`~/code/system/winvm`), in a Cygwin of its own. [What the tests cover](What%20the%20tests%20cover.md) tells how much one can rely on it. The rest of this section is for other experiments.
 
-- Start its programs through `cmd.exe /c`, not directly from the installed Cygwin: two different DLLs don't work together as parent and child.
+A program loads the `cygwin1.dll` in its own directory first. So make a private Cygwin: `SOMEWHERE/bin` with the new DLL, the other DLLs of `/bin`, and the programs that you need. Its root directory is `SOMEWHERE`.
+
+- Start its programs through `cmd.exe /c`, not directly from the installed Cygwin: two different DLLs don't work together as parent and child. Set `PATH=/bin`, because the inherited one contains the installed Cygwin's programs.
 - A Windows program only gets a pseudo console if `SOMEWHERE` contains `usr/share/terminfo` and `bin/cygwin-console-helper.exe`, and if the test, as the terminal, answers `ESC[6n` with e.g. `ESC[1;1R`. Otherwise Cygwin silently does without one, and a test of pseudo consoles tests nothing.
-- `dist/test/test-pty.exe` tests the fixes. Compile more tests with `docker run --rm -v DIR:/t -w /t newlib-cygwin-build x86_64-pc-cygwin-gcc ...`.
-- Compile Cygwin's test programs in `winsup/testsuite/winsup.api` the same way. With the unchanged `main` (81b36b7f0f3a) and with the fixes alike, 281 of 290 pass. These fail in the VM: console-mode, ltp/setgroups01, ltp/setuid02, ltp/unlink08, msgtest, semtest, shmtest (the last three need cygserver), posix_spawn/win32, samples/sample-fail (on purpose).
-    - Compile each with `-Ilibltp/include -D_GNU_SOURCE -w -std=gnu17`, and link it with a library made of `libltp/lib/*.c`, and with `-lntdll`. Run them with `TMPDIR=/tmp` and `PATH=/bin`: the inherited `PATH` contains the installed Cygwin's programs, which don't get any arguments from a program with another DLL.
-    - CPython's tests are good for sockets: extract `Lib/test` of the same version into `SOMEWHERE/lib/python3.12`, and run e.g. `python3.12 -m unittest -v test.test_socket`. Compare each result with those of the DLL before the change, as 41 of 735 fail with both. asyncio's tests of Unix domain sockets hang with both.
-    - pty-background-native also needs `/bin/pty-native-input.exe`: `zig cc -target x86_64-windows-gnu -o pty-native-input.exe winsup/testsuite/mingw/pty-native-input.c`.
-    - For `/dev/dsp`, the VM needs a sound card. Add `-audiodev none,id=snd -device ich9-intel-hda -device hda-duplex,audiodev=snd` to the arguments of QEMU in `winvm.py`. Link the test devdsp with `-lwinmm`.
+- Compile programs with `docker run --rm -v DIR:/t -w /t newlib-cygwin-build x86_64-pc-cygwin-gcc ...`.
+- To see where a program hangs, attach gdb to it, with the unstripped DLL (`x86_64-pc-cygwin/winsup/cygwin/new-cygwin1.dll` in the build directory in `~/.cache/newlib-cygwin-build`) as its symbols.
+- CPython's tests are good for sockets: extract `Lib/test` of the same version into `SOMEWHERE/lib/python3.12`, and run e.g. `python3.12 -m unittest -v test.test_socket`. Compare each result with those of the DLL before the change, as 41 of 735 fail with both. asyncio's tests of Unix domain sockets hang with both.
+- For `/dev/dsp`, the VM needs a sound card. Add `-audiodev none,id=snd -device ich9-intel-hda -device hda-duplex,audiodev=snd` to the arguments of QEMU in `winvm.py`.
 - To find races with `close()`, let some threads use a descriptor in a loop while another one keeps closing and reopening it, together with some pipes, for 10 seconds or more. If this hangs, look for mutexes that nobody can release: `NtQueryMutant()` with class 1 (`MutantOwnerInformation`) tells which thread owns one.
 
 ## Facts that took long to find out
