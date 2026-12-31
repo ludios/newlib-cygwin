@@ -239,6 +239,25 @@ check_neighbors (DBM *db, const int *sizes)
 
 /*** Storing records ***/
 
+TEST (insert, 10, "DBM_INSERT doesn't replace a value")
+{
+  DBM *db = create_db ();
+  CHECK (dbm_store (db, text ("key"), value (1), DBM_INSERT) == 0);
+  CHECK (dbm_store (db, text ("key"), value (2), DBM_INSERT) == 1);
+  CHECK (has (db, text ("key"), 1));
+}
+
+TEST (delete, 10, "dbm_delete() deletes only the record with this key")
+{
+  DBM *db = create_db ();
+  store (db, text ("key"), 1);
+  store (db, text ("other"), 2);
+  CHECK (dbm_delete (db, text ("key")) == 0);
+  CHECK (!dbm_fetch (db, text ("key")).dptr);
+  CHECK (dbm_delete (db, text ("key")) == -1);
+  CHECK (has (db, text ("other"), 2));
+}
+
 FIX (replace_longer, 10, "a longer value is still there after dbm_close()")
 {
   int sizes[] = { 500, 1700, 1700, 1500, 1500, 2000, 0 };
@@ -434,6 +453,24 @@ FIX (same_number, 10, "a bucket isn't taken for an overflow page")
 
 /*** Finding all keys ***/
 
+TEST (iterate, 10, "dbm_firstkey() and dbm_nextkey() return each key once")
+{
+  bool seen[1000] = { false };
+  int count = 0;
+  DBM *db = create_db ();
+  CHECK (!dbm_firstkey (db).dptr);
+  store_numbers (db, 1000);
+  db = reopen (db);
+  for (datum key = dbm_firstkey (db); key.dptr; key = dbm_nextkey (db))
+    {
+      int n = get_number (key);
+      CHECK (n >= 0 && n < 1000 && !seen[n]);
+      seen[n] = true;
+      count++;
+    }
+  CHECK (count == 1000);
+}
+
 FIX (iterate_and_fetch, 10, "dbm_fetch() doesn't disturb dbm_nextkey()")
 {
   bool seen[2000] = { false };
@@ -495,6 +532,116 @@ FIX (iterate_and_replace, 10, "a loop over all keys can replace the values")
       count++;
     }
   CHECK (count == 200);
+}
+
+/*** Everything together ***/
+
+/* Return a key that begins with this number.  Some are as long as a page. */
+static datum
+long_key (int n, int page_size)
+{
+  static char *data;
+  datum key = number (n);
+  if (n % 8 == 0)
+    {
+      int size = page_size - 100 + n;
+      CHECK ((data = realloc (data, size)));
+      memset (data, '-', size);
+      memcpy (data, key.dptr, key.dsize);
+      key = (datum) { data, size };
+    }
+  return key;
+}
+
+/* Do random operations on a closed and empty database, and compare it with a
+   simple model. */
+static void
+check_random (int page_size)
+{
+  enum { KEYS = 200 };
+  int sizes[KEYS] = { 0 };	/* of the values, or 0 */
+  DBM *db = open_db (O_RDWR);
+  for (int operation = 1; operation <= 2000; operation++)
+    {
+      int n = rand () % KEYS;
+      int size = 1 + rand () % (rand () % 8 ? 100 : 5 * page_size);
+      datum key = long_key (n, page_size);
+      switch (rand () % 4)
+	{
+	case 0:
+	  CHECK (dbm_delete (db, key) == (sizes[n] ? 0 : -1));
+	  sizes[n] = 0;
+	  break;
+	case 1:
+	  CHECK (dbm_store (db, key, value (size), DBM_INSERT)
+		 == (sizes[n] ? 1 : 0));
+	  sizes[n] = sizes[n] ? sizes[n] : size;
+	  break;
+	case 2:
+	  store (db, key, size);
+	  sizes[n] = size;
+	  break;
+	case 3:
+	  CHECK (sizes[n] ? has (db, key, sizes[n])
+			  : !dbm_fetch (db, key).dptr);
+	  break;
+	}
+      if (operation % 500)
+	{
+	  continue;
+	}
+
+      /* Find all keys, and delete other ones meanwhile. */
+      bool seen[KEYS] = { false };
+      db = reopen (db);
+      for (key = dbm_firstkey (db); key.dptr; key = dbm_nextkey (db))
+	{
+	  char start[5] = "";
+	  memcpy (start, key.dptr, key.dsize < 4 ? key.dsize : 4);
+	  n = atoi (start);
+	  CHECK (n >= 0 && n < KEYS && sizes[n] && !seen[n]);
+	  CHECK (key.dsize == long_key (n, page_size).dsize);
+	  CHECK (memcmp (key.dptr, long_key (n, page_size).dptr, key.dsize)
+		 == 0);
+	  CHECK (has (db, key, sizes[n]));
+	  seen[n] = true;
+	  n = rand () % KEYS;
+	  if (n % 4 == 0)
+	    {
+	      dbm_delete (db, long_key (n, page_size));
+	      sizes[n] = 0;
+	    }
+	}
+      for (n = 0; n < KEYS; n++)
+	{
+	  CHECK (seen[n] || !sizes[n]);
+	}
+    }
+}
+
+FIX (random, 10, "random operations do what they should")
+{
+  dbm_close (create_db ());
+  check_random (4096);
+}
+
+FIX (random_small_pages, 10, "the same with pages of 256 bytes")
+{
+  create_with_pages (256);
+  check_random (256);
+}
+
+FIX (random_large_pages, 10, "the same with pages of 32768 bytes")
+{
+  create_with_pages (32768);
+  check_random (32768);
+}
+
+FIX (random_swapped, 10, "the same with the other byte order")
+{
+  dbm_close (create_db ());
+  swap_order ();
+  check_random (4096);
 }
 
 /*** Errors ***/
@@ -677,6 +824,49 @@ FIX (cache_size, 10, "after an error, the cache doesn't grow forever")
 }
 
 /*** Opening and closing ***/
+
+TEST (format, 10, "a new file has the known format")
+{
+  uint16_t page[2048];
+  DBM *db = create_db ();
+  store (db, text ("a"), 2);
+  dbm_close (db);
+  CHECK (get_header (0) == 0x061561);
+  CHECK (get_header (1) == 2);
+  CHECK (get_header (ORDER) == 1234);
+  CHECK (get_header (BUCKET_SIZE) == 4096);
+  CHECK (get_header (RECORDS) == 1);
+  /* The key belongs to the second of two buckets. */
+  int fd = open ("test.db", O_RDONLY);
+  CHECK (pread (fd, page, 4096, 2 * 4096) == 4096);
+  CHECK (page[0] == 2);
+  CHECK (page[1] == 4096 - 1);
+  CHECK (page[2] == 4096 - 1 - 2);
+  CHECK (page[3] == 4096 - 1 - 2 - 5 * 2);
+  CHECK (page[4] == 4096 - 1 - 2);
+  CHECK (((char *) page)[4095] == 'a');
+  CHECK (memcmp ((char *) page + 4093, value (2).dptr, 2) == 0);
+}
+
+TEST (read_only, 10, "a database that is opened with O_RDONLY can't change")
+{
+  DBM *db = create_db ();
+  store (db, text ("key"), 1);
+  dbm_close (db);
+  db = open_db (O_RDONLY);
+  CHECK (has (db, text ("key"), 1));
+  CHECK (dbm_store (db, text ("key"), value (2), DBM_REPLACE) == -1);
+  CHECK (errno == EPERM);
+  CHECK (dbm_delete (db, text ("key")) == -1);
+  CHECK (has (db, text ("key"), 1));
+}
+
+TEST (missing_file, 10, "dbm_open() only creates files with O_CREAT")
+{
+  CHECK (!dbm_open ("test", O_RDWR, 0));
+  CHECK (errno == ENOENT);
+  open_db (O_RDWR | O_CREAT);
+}
 
 FIX (write_only, 10, "dbm_open() accepts O_WRONLY")
 {
