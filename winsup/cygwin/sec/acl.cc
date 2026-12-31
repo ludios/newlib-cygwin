@@ -763,7 +763,7 @@ get_posix_access (PSECURITY_DESCRIPTOR psd,
 
   /* Create and initialize local aclent_t array. */
   lacl = (aclent_t *) tp.c_get ();
-  memset (lacl, 0, MAX_ACL_ENTRIES * sizeof (aclent_t *));
+  memset (lacl, 0, MAX_ACL_ENTRIES * sizeof (aclent_t));
   lacl[0].a_type = USER_OBJ;
   lacl[0].a_id = uid;
   lacl[1].a_type = GROUP_OBJ;
@@ -1890,7 +1890,7 @@ __aclfromtext (const char *acltextp, int *aclcnt, bool posix)
   int acl_type;
 
   aclent_t *lacl = (aclent_t *) tp.c_get ();
-  memset (lacl, 0, MAX_ACL_ENTRIES * sizeof (aclent_t *));
+  memset (lacl, 0, MAX_ACL_ENTRIES * sizeof (aclent_t));
   char *buf = tp.t_get ();
   stpcpy (buf, acltextp);
 
