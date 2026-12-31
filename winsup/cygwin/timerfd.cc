@@ -539,7 +539,11 @@ repeat:
       break;
     case WAIT_OBJECT_0 + 1:	/* signal */
       if (_my_tls.call_signal_handler ())
-        goto repeat;
+	{
+	  /* If the handler has called fork, the child has an event of its own. */
+	  w4[1] = _my_tls.get_signal_arrived ();
+	  goto repeat;
+	}
       ret = -EINTR;
       break;
     case WAIT_TIMEOUT:
