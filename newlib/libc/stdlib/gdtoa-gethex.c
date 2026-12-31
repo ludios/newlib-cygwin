@@ -283,7 +283,7 @@ gethex (struct _reent *ptr, const char **sp, const FPI *fpi,
 		if (n >= nbits) {
 			switch (fpi->rounding) {
 			  case FPI_Round_near:
-				if (n == nbits && (n < 2 || any_on(b,n-1)))
+				if (n == nbits && (n < 2 || lostbits || any_on(b,n-1)))
 					goto one_bit;
 				break;
 			  case FPI_Round_up:

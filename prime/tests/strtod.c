@@ -15,3 +15,12 @@ FIX (hex_round, 5, "hexadecimal numbers are rounded to the nearest one")
   CHECK (strtold ("0x8000000000000000.8", NULL) == 0x8000000000000000p0L);
   CHECK (strtold ("0x8000000000000000.c", NULL) == 0x8000000000000001p0L);
 }
+
+FIX (hex_round_to_smallest, 5,
+     "hexadecimal numbers above half the smallest number aren't 0")
+{
+  CHECK (strtod ("0x1p-1075", NULL) == 0);
+  CHECK (strtod ("0x1.00000000000001p-1075", NULL) == 0x1p-1074);
+  CHECK (strtold ("0x1p-16446", NULL) == 0);
+  CHECK (strtold ("0x1.00000000000000001p-16446", NULL) == 0x1p-16445L);
+}
