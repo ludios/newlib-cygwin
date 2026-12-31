@@ -194,6 +194,46 @@ FIX (read_back_below_power_of_2, 10,
   CHECK (survive_below_powers_of_2 (21));
 }
 
+FIX (direction_at_limits, 5,
+     "strtold() rounds in the right direction if a number is too big or small")
+{
+  static const struct
+  {
+    int mode;
+    long double big, negative_big, tiny, negative_tiny;
+  } tests[] = { { FE_TONEAREST, INFINITY, -INFINITY, 0, -0.0L },
+		{ FE_TOWARDZERO, LDBL_MAX, -LDBL_MAX, 0, -0.0L },
+		{ FE_UPWARD, INFINITY, -LDBL_MAX, 0x1p-16445L, -0.0L },
+		{ FE_DOWNWARD, LDBL_MAX, -INFINITY, 0, -0x1p-16445L } };
+  static const struct
+  {
+    const char *big, *negative_big, *tiny, *negative_tiny;
+  } texts[] = { { "1e5000", "-1e5000", "1e-5000", "-1e-5000" },
+		{ "1.2e4932", "-1.2e4932", "1e-4951", "-1e-4951" },
+		{ "0x1p16384", "-0x1p16384", "0x1p-16500", "-0x1p-16500" } };
+  for (size_t i = 0; i < sizeof tests / sizeof *tests; i++)
+    {
+      CHECK (fesetround (tests[i].mode) == 0);
+      for (size_t j = 0; j < sizeof texts / sizeof *texts; j++)
+	{
+	  errno = 0;
+	  CHECK (strtold (texts[j].big, NULL) == tests[i].big);
+	  CHECK (errno == ERANGE);
+	  errno = 0;
+	  CHECK (strtold (texts[j].negative_big, NULL)
+		 == tests[i].negative_big);
+	  CHECK (errno == ERANGE);
+	  errno = 0;
+	  CHECK (strtold (texts[j].tiny, NULL) == tests[i].tiny);
+	  CHECK (errno == ERANGE);
+	  errno = 0;
+	  CHECK (strtold (texts[j].negative_tiny, NULL)
+		 == tests[i].negative_tiny);
+	  CHECK (errno == ERANGE);
+	}
+    }
+}
+
 /*** float ***/
 
 FIX (float_range, 5,

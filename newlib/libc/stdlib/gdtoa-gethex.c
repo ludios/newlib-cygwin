@@ -277,11 +277,22 @@ gethex (struct _reent *ptr, const char **sp, const FPI *fpi,
 		}
 	if (e > fpi->emax) {
  ovfl:
-		Bfree(ptr, b);
-		*bp = 0;
 #ifndef NO_ERRNO
 		_REENT_ERRNO(ptr) = ERANGE;
 #endif
+		if (fpi->rounding == FPI_Round_zero
+		 || fpi->rounding == (sign ? FPI_Round_up : FPI_Round_down)) {
+			/* largest finite number; b has nbits bits already */
+			for(k = 0; k < b->_wds; k++)
+				x[k] = ALL_ON;
+			if ((n = nbits & kmask) !=0)
+				x[k-1] >>= ULbits - n;
+			*bp = b;
+			*exp = fpi->emax;
+			return STRTOG_Normal | STRTOG_Overflow | STRTOG_Inexlo;
+			}
+		Bfree(ptr, b);
+		*bp = 0;
 		return STRTOG_Infinite | STRTOG_Overflow | STRTOG_Inexhi;
 		}
 	irv = STRTOG_Normal;

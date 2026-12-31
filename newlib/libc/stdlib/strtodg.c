@@ -762,10 +762,10 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 			if (rvbits <= 0) {
 				if (rvbits < -1) {
  ufl:
-					rvb->_wds = 0;
-					rvb->_x[0] = 0;
+					rvb->_wds = rvb->_x[0] = rd == 2;
 					*exp = emin;
-					irv = STRTOG_Underflow | STRTOG_Inexlo;
+					irv = STRTOG_Underflow | (rd == 2
+						? STRTOG_Inexhi : STRTOG_Inexlo);
 #ifndef NO_ERRNO
 					errno = ERANGE;
 #endif
@@ -943,9 +943,10 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 				}
 			else if (denorm && bbbits <= 1) {
  undfl:
-				rvb->_wds = 0;
+				rvb->_wds = rvb->_x[0] = rd == 2;
 				rve = emin;
-				irv = STRTOG_Underflow | STRTOG_Inexlo;
+				irv = STRTOG_Underflow | (rd == 2
+					? STRTOG_Inexhi : STRTOG_Inexlo);
 #ifndef NO_ERRNO
 				errno = ERANGE;
 #endif
@@ -1080,11 +1081,18 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 	Bfree(p,delta);
 	if (rve > fpi->emax) {
  huge:
-		rvb->_wds = 0;
-		irv = STRTOG_Infinite | STRTOG_Overflow | STRTOG_Inexhi;
 #ifndef NO_ERRNO
 		errno = ERANGE;
 #endif
+		if (rd == 1) {
+			/* largest finite number */
+			rvb = set_ones(p, rvb, nbits);
+			*exp = fpi->emax;
+			irv = STRTOG_Normal | STRTOG_Overflow | STRTOG_Inexlo;
+			goto ret;
+			}
+		rvb->_wds = 0;
+		irv = STRTOG_Infinite | STRTOG_Overflow | STRTOG_Inexhi;
  infnanexp:
 		*exp = fpi->emax + 1;
 		}
