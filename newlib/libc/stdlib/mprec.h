@@ -365,7 +365,7 @@ double		b2d (_Bigint *a , int *e);
 _Bigint *	Balloc (struct _reent *p, int k);
 void 		Bfree (struct _reent *p, _Bigint *v);
 _Bigint *	multadd (struct _reent *p, _Bigint *, int, int);
-_Bigint *	s2b (struct _reent *, const char*, int, int, __ULong);
+_Bigint *	s2b (struct _reent *, const char*, int, int, __ULong, int);
 _Bigint	*	i2b (struct _reent *,int);
 _Bigint *	mult (struct _reent *, _Bigint *, _Bigint *);
 _Bigint *	pow5mult (struct _reent *, _Bigint *, int k);

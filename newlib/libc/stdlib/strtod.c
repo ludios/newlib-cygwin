@@ -714,7 +714,7 @@ _strtod_l (struct _reent *ptr, const char *__restrict s00, char **__restrict se,
 
 	/* Put digits into bd: true value = bd * 10^e */
 
-	bd0 = s2b(ptr, s0, nd0, nd, y);
+	bd0 = s2b(ptr, s0, nd0, nd, y, dec_len);
 	if (bd0 == NULL)
 		goto ovfl;
 

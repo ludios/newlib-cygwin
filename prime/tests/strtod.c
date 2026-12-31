@@ -312,6 +312,30 @@ TEST (huge_exponent, 5, "huge exponents give infinity or 0")
     }
 }
 
+/* Look for a locale whose decimal point has several bytes, and use it. */
+static void
+use_long_decimal_point (void)
+{
+  if (!setlocale (LC_ALL, "ps_AF.UTF-8") && !setlocale (LC_ALL, "ps_AF"))
+    SKIP ("there is no locale ps_AF");
+  CHECK (strcmp (localeconv ()->decimal_point, "\u066b") == 0);
+}
+
+FIX (long_decimal_point, 5, "the decimal point can have several bytes")
+{
+  static const char *const text = "1234567890\u066b5", *const text_2
+    = "123456\u066b7890125x", *const text_3 = "-\u066b000123456789012345678";
+  char *end;
+  use_long_decimal_point ();
+  CHECK (strtod (text, &end) == 1234567890.5 && *end == '\0');
+  CHECK (strtold (text, &end) == 1234567890.5 && *end == '\0');
+  CHECK (strtod (text_2, &end) == 123456.7890125 && *end == 'x');
+  CHECK (strtold (text_2, &end) == 123456.7890125L && *end == 'x');
+  CHECK (strtod (text_3, &end) == -.000123456789012345678 && *end == '\0');
+  CHECK (strtold (text_3, &end) == -.000123456789012345678L && *end == '\0');
+  CHECK (strtod ("1.5", &end) == 1 && *end == '.');
+}
+
 /*** float ***/
 
 FIX (float_range, 5,

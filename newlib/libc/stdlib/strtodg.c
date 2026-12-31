@@ -780,7 +780,7 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 
 	/* Put digits into bd: true value = bd * 10^e */
 
-	bd0 = s2b(p, s0, nd0, nd, y);
+	bd0 = s2b(p, s0, nd0, nd, y, dec_len);
 
 	for(;;) {
 		bd = eBalloc(p,bd0->_k);

@@ -199,7 +199,8 @@ s2b (struct _reent * ptr,
 	const char *s,
 	int nd0,
 	int nd,
-	__ULong y9)
+	__ULong y9,
+	int dec_len)
 {
   _Bigint *b;
   int i, k;
@@ -224,10 +225,10 @@ s2b (struct _reent * ptr,
       do
 	b = multadd (ptr, b, 10, *s++ - '0');
       while (++i < nd0);
-      s++;
+      s += dec_len;
     }
   else
-    s += 10;
+    s += 9 + dec_len;
   for (; i < nd; i++)
     b = multadd (ptr, b, 10, *s++ - '0');
   return b;
