@@ -232,7 +232,7 @@ fhandler_fifo::create_pipe_instance ()
   access = GENERIC_READ | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES
     | SYNCHRONIZE;
   sharing = FILE_SHARE_READ | FILE_SHARE_WRITE;
-  hattr = (openflags & O_CLOEXEC ? 0 : OBJ_INHERIT) | OBJ_CASE_INSENSITIVE;
+  hattr = (close_on_exec () ? 0 : OBJ_INHERIT) | OBJ_CASE_INSENSITIVE;
   InitializeObjectAttributes (&attr, get_pipe_name (),
 			      hattr, npfsh, NULL);
   timeout.QuadPart = -500000;
@@ -265,7 +265,7 @@ fhandler_fifo::open_pipe (HANDLE& ph)
     return status;
   access = GENERIC_WRITE | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
   InitializeObjectAttributes (&attr, get_pipe_name (),
-			      openflags & O_CLOEXEC ? 0 : OBJ_INHERIT,
+			      close_on_exec () ? 0 : OBJ_INHERIT,
 			      npfsh, NULL);
   sharing = FILE_SHARE_READ | FILE_SHARE_WRITE;
   return NtOpenFile (&ph, access, &attr, &io, sharing, 0);
@@ -862,6 +862,7 @@ fhandler_fifo::open (int flags, mode_t)
 
   debug_only_printf ("reader %d, writer %d, duplexer %d", reader, writer, duplexer);
   set_flags (flags);
+  close_on_exec (flags & O_CLOEXEC);	/* For new pipe instances */
   if (reader && !duplexer)
     nohandle (true);
 

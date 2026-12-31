@@ -78,7 +78,7 @@ Other bug fixes:
 - `FreeConsole()` no longer breaks Cygwin programs that have opened a console.
 - Opening a FIFO for reading and writing no longer hangs. In upstream, that happens once in tens of thousands of times.
 - `poll()` on the writing end of a FIFO no longer makes a reader in another process hang. In upstream, it can, and not even SIGKILL ends the reader then.
-- `fork()` no longer fails if a program has opened a FIFO with O_CLOEXEC and cleared the flag later.
+- If a program has opened a FIFO with O_CLOEXEC and cleared the flag later, `fork()` no longer fails, and the child no longer closes other files by mistake.
 - If two threads call `posix_openpt()` at the same time, each gets a pty of its own. In upstream, they often get the same one.
 - Timers made with `timerfd_create()` also work in child processes. In upstream, `read()` fails there, unless the flag `TFD_CLOEXEC` is set.
 - `timerfd_create()` and `signalfd()` respect TFD_NONBLOCK and SFD_NONBLOCK. And `poll()` no longer reports a timer that has gone off before it was stopped.

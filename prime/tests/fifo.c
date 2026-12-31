@@ -443,6 +443,36 @@ TEST (after_exec, 30, "A program can read from a FIFO that it inherits")
   CHECK (succeeds (pid));
 }
 
+/* Read from the FIFO while there are many other new files. */
+static void
+use_pipes (void *reader)
+{
+  int fds[20][2];
+  for (int i = 0; i < 20; i++)
+    {
+      CHECK (pipe (fds[i]) == 0);
+    }
+  CHECK (read_char (*(int *) reader) == 'x');
+  for (int i = 0; i < 20; i++)
+    {
+      write_char (fds[i][1], i);
+      CHECK (read_char (fds[i][0]) == i);
+    }
+}
+
+/* On Cygwin, a reader gets a new handle for each writer. */
+FIX (kept_after_all, 30, "A child can use a FIFO that had FD_CLOEXEC before")
+{
+  make_fifo ();
+  int reader = open_fifo (O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  CHECK (fcntl (reader, F_SETFD, 0) == 0);
+  for (int i = 0; i < 10; i++)
+    {
+      write_char (open_fifo (O_WRONLY), 'x');
+    }
+  CHECK (succeeds (start_child (use_pipes, &reader)));
+}
+
 #ifdef __CYGWIN__
 /* Let a child own the FIFO, open both ends here, and suspend the child, so that
    it doesn't react if another reader wants to be the owner.  Return the child's
