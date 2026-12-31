@@ -606,6 +606,7 @@ hash_get(
 		hashp->error = errno = EINVAL;
 		return (ERROR);
 	}
+	hashp->reading = 1;
 	return (save_error(hashp, hash_access(hashp, HASH_GET, (DBT *)key,
 	    data)));
 }
@@ -643,6 +644,7 @@ hash_put(
 	new_key.size = key->size;
 	new_data.data = memcpy(copy + key->size, data->data, data->size);
 	new_data.size = data->size;
+	hashp->reading = 0;
 	status = save_error(hashp, hash_access(hashp, flag == R_NOOVERWRITE ?
 	    HASH_PUTNEW : HASH_PUT, &new_key, &new_data));
 	free(copy);
@@ -667,6 +669,7 @@ hash_delete(
 		hashp->error = errno = EPERM;
 		return (ERROR);
 	}
+	hashp->reading = 0;
 	return (save_error(hashp, hash_access(hashp, HASH_DELETE, (DBT *)key,
 	    NULL)));
 }
@@ -867,6 +870,7 @@ hash_seq(
 #ifdef HASH_STATISTICS
 	hash_accesses++;
 #endif
+	hashp->reading = 1;
 	if ((hashp->cbucket < 0) || (flag == R_FIRST)) {
 		hashp->cbucket = 0;
 		hashp->cpage = 0;

@@ -124,6 +124,7 @@ typedef struct htab	 {		/* Memory resident data structure */
 					 * compatibility */
 	int		new_file;	/* Indicates if fd is backing store 
 					 * or no */
+	int		reading;	/* The current call changes nothing */
 	int		save_file;	/* Indicates whether we need to flush 
 					 * file at
 					 * exit */

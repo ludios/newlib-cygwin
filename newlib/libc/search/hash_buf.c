@@ -69,6 +69,7 @@ static char sccsid[] = "@(#)hash_buf.c	8.5 (Berkeley) 7/15/94";
 
 static BUFHEAD *newbuf(HTAB *, __uint32_t, BUFHEAD *);
 static BUFHEAD *next_buf(BUFHEAD *);
+static int write_chain(HTAB *, BUFHEAD *);
 
 /* Unlink B from its place in the lru */
 #define BUF_REMOVE(B) { \
@@ -186,6 +187,33 @@ next_buf(
 }
 
 /*
+ * Write the page in this buffer and the cached overflow pages after it, if
+ * they have changed.
+ *
+ * Returns:
+ *	 0 ==> OK
+ *	-1 ==> failure
+ */
+static int
+write_chain(
+	HTAB *hashp,
+	BUFHEAD *bp
+)
+{
+	/*
+	 * If this is an overflow page with addr 0, it's already been
+	 * flushed back in an overflow chain and initialized.
+	 */
+	if (!bp->addr && !IS_BUCKET(bp->flags))
+		return (0);
+	for (; bp; bp = next_buf(bp))
+		if ((bp->flags & BUF_MOD) && __put_page(hashp, bp->page,
+		    bp->addr, (int)IS_BUCKET(bp->flags), 0))
+			return (-1);
+	return (0);
+}
+
+/*
  * We need a buffer for this page. Either allocate one, or evict a resident
  * one (if we have as many buffers as we're allowed) and put this one in.
  *
@@ -202,14 +230,28 @@ newbuf(
 	BUFHEAD *xbp;		/* Temp pointer */
 	BUFHEAD *next_xbp;
 	SEGMENT segp;
-	int segment_ndx;
+	int allocate, segment_ndx;
 
 	bp = LRU;
 	/*
 	 * If LRU buffer is pinned, the buffer pool is too small. We need to
 	 * allocate more buffers.
 	 */
-	if (hashp->nbufs || (bp->flags & BUF_PIN)) {
+	allocate = hashp->nbufs || (bp->flags & BUF_PIN);
+
+	/*
+	 * Otherwise, first write what is in it, so that nothing gets lost if
+	 * that fails.  Reading goes on even then, e.g. if the disk is full.
+	 */
+	if (!allocate && write_chain(hashp, bp)) {
+		if (!hashp->reading)
+			return (NULL);
+		/* Next time, try another one. */
+		BUF_REMOVE(bp);
+		MRU_INSERT(bp);
+		allocate = 1;
+	}
+	if (allocate) {
 		/* Allocate a new one */
 		if ((bp = (BUFHEAD *)malloc(sizeof(BUFHEAD))) == NULL)
 			return (NULL);
@@ -227,20 +269,7 @@ newbuf(
 			hashp->nbufs--;
 	} else {
 		/* Kick someone out */
-		/*
-		 * If this is an overflow page with addr 0, it's already been
-		 * flushed back in an overflow chain and initialized.
-		 */
 		if ((bp->addr != 0) || (bp->flags & BUF_BUCKET)) {
-			/*
-			 * First write it and the overflow pages after it, so
-			 * that nothing has changed if that fails.
-			 */
-			for (xbp = bp; xbp; xbp = next_buf(xbp))
-				if ((xbp->flags & BUF_MOD) && __put_page(hashp,
-				    xbp->page, xbp->addr,
-				    (int)IS_BUCKET(xbp->flags), 0))
-					return (NULL);
 			/*
 			 * Update the pointer to this page (i.e. invalidate it).
 			 *

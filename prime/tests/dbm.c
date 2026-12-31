@@ -692,7 +692,7 @@ set_descriptor (DBM *db, int flags)
 static void
 check_errors (DBM *db, int flags)
 {
-  int failed = 10;
+  int changed = 10, failed = 10;
   for (int i = 0; i < 100; i++)
     {
       store (db, number (i), 1000);
@@ -703,11 +703,21 @@ check_errors (DBM *db, int flags)
       store (db, number (i), 999);
     }
   set_descriptor (db, flags);
-  while (dbm_fetch (db, number (failed)).dptr)
+  while (flags == O_WRONLY ? dbm_fetch (db, number (failed)).dptr != NULL
+	 : dbm_store (db, number (failed), value (999), DBM_REPLACE) == 0)
     {
       failed++;
     }
   CHECK (failed < 100);
+  if (flags == O_RDONLY)
+    {
+      changed = failed;
+      for (int i = 0; i < 100; i++)
+	{
+	  CHECK (has (db, number (i), i < changed ? 999 : 1000));
+	}
+      CHECK (count_keys (db) == 100);
+    }
   set_descriptor (db, O_RDWR);
   store (db, number (failed), 999);
   for (int i = 99; i >= 0; i--)
@@ -719,7 +729,7 @@ check_errors (DBM *db, int flags)
   db = reopen (db);
   for (int i = 0; i < 100; i++)
     {
-      CHECK (has (db, number (i), i < 10 || i == failed ? 999 : 1000));
+      CHECK (has (db, number (i), i < changed || i == failed ? 999 : 1000));
     }
 }
 
