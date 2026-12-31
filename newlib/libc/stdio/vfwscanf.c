@@ -960,10 +960,13 @@ __SVFWSCANF_R (struct _reent *rptr,
 	  if ((flags & SUPPRESS) && (flags & LONG))
 	    {
 	      n = 0;
-	      while ((wi = _fgetwc_r (rptr, fp)) != WEOF
-		     && width-- != 0 && INCCL (wi))
-		n++;
-	      if (wi != WEOF)
+	      while (width != 0 && (wi = _fgetwc_r (rptr, fp)) != WEOF
+		     && INCCL (wi))
+		{
+		  width--;
+		  n++;
+		}
+	      if (width != 0 && wi != WEOF)
 		_ungetwc_r (rptr, wi, fp);
 	      if (n == 0)
 		{
@@ -983,15 +986,16 @@ __SVFWSCANF_R (struct _reent *rptr,
 	      else
 #endif
 		p0 = p = GET_ARG(N, ap, wchar_t *);
-	      while ((wi = _fgetwc_r (rptr, fp)) != WEOF
-		     && width-- != 0 && INCCL (wi))
+	      while (width != 0 && (wi = _fgetwc_r (rptr, fp)) != WEOF
+		     && INCCL (wi))
 		{
+		  width--;
 		  *p++ = (wchar_t) wi;
 #ifdef _WANT_IO_POSIX_EXTENSIONS
 		  p_siz = realloc_m_ptr (wchar_t, p, p0, p_p, p_siz);
 #endif
 		}
-	      if (wi != WEOF)
+	      if (width != 0 && wi != WEOF)
 		_ungetwc_r (rptr, wi, fp);
 	      n = p - p0;
 	      if (n == 0)
@@ -1024,8 +1028,8 @@ __SVFWSCANF_R (struct _reent *rptr,
 		mbp = GET_ARG(N, ap, char *);
 	      n = 0;
 	      memset ((void *) &mbs, '\0', sizeof (mbstate_t));
-	      while ((wi = _fgetwc_r (rptr, fp)) != WEOF
-		     && width != 0 && INCCL (wi))
+	      while (width != 0 && (wi = _fgetwc_r (rptr, fp)) != WEOF
+		     && INCCL (wi))
 		{
 		  nconv = _wcrtomb_r (rptr, mbp, wi, &mbs);
 		  if (nconv == (size_t) -1)
@@ -1042,7 +1046,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		    }
 		  n++;
 		}
-	      if (wi != WEOF)
+	      if (width != 0 && wi != WEOF)
 		_ungetwc_r (rptr, wi, fp);
 	      if (n == 0)
 		{
@@ -1068,10 +1072,13 @@ __SVFWSCANF_R (struct _reent *rptr,
             width = SIZE_MAX;
 	  if ((flags & SUPPRESS) && (flags & LONG))
 	    {
-	      while ((wi = _fgetwc_r (rptr, fp)) != WEOF
-		     && width-- != 0 && !iswspace (wi))
-		nread++;
-	      if (wi != WEOF)
+	      while (width != 0 && (wi = _fgetwc_r (rptr, fp)) != WEOF
+		     && !iswspace (wi))
+		{
+		  width--;
+		  nread++;
+		}
+	      if (width != 0 && wi != WEOF)
 		_ungetwc_r (rptr, wi, fp);
 	    }
 	  else if (flags & LONG)
@@ -1085,16 +1092,17 @@ __SVFWSCANF_R (struct _reent *rptr,
               else
 #endif
 		p0 = p = GET_ARG(N, ap, wchar_t *);
-	      while ((wi = _fgetwc_r (rptr, fp)) != WEOF
-		     && width-- != 0 && !iswspace (wi))
+	      while (width != 0 && (wi = _fgetwc_r (rptr, fp)) != WEOF
+		     && !iswspace (wi))
 		{
+		  width--;
 		  *p++ = (wchar_t) wi;
 #ifdef _WANT_IO_POSIX_EXTENSIONS
 		  p_siz = realloc_m_ptr (wchar_t, p, p0, p_p, p_siz);
 #endif
 		  nread++;
 		}
-	      if (wi != WEOF)
+	      if (width != 0 && wi != WEOF)
 		_ungetwc_r (rptr, wi, fp);
 	      *p = L'\0';
 #ifdef _WANT_IO_POSIX_EXTENSIONS
@@ -1119,8 +1127,8 @@ __SVFWSCANF_R (struct _reent *rptr,
 	      else
 		mbp = GET_ARG(N, ap, char *);
 	      memset ((void *) &mbs, '\0', sizeof (mbstate_t));
-	      while ((wi = _fgetwc_r (rptr, fp)) != WEOF
-		     && width != 0 && !iswspace (wi))
+	      while (width != 0 && (wi = _fgetwc_r (rptr, fp)) != WEOF
+		     && !iswspace (wi))
 		{
 		  nconv = wcrtomb(mbp, wi, &mbs);
 		  if (nconv == (size_t)-1)
@@ -1137,7 +1145,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		    }
 		  nread++;
 		}
-	      if (wi != WEOF)
+	      if (width != 0 && wi != WEOF)
 		_ungetwc_r (rptr, wi, fp);
 	      if (!(flags & SUPPRESS))
 		{

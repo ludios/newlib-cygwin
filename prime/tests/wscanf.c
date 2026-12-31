@@ -127,3 +127,47 @@ TEST (set_hyphen, 5, "a hyphen at the start or the end of a set is one")
   CHECK (matches (L"%[c-a]", "abc-", "ac-"));
   CHECK (matches (L"%[]a]", "]ab", "]a"));
 }
+
+/*** Widths ***/
+
+/* Read from a pipe that contains "abc" and stays open.  Return whether
+   fwscanf() is content with that. */
+static bool
+is_enough (const wchar_t *format)
+{
+  wchar_t w[10];
+  int fds[2], result;
+  CHECK (pipe (fds) == 0);
+  FILE *file = fdopen (fds[0], "r");
+  set_nonblocking (fds[0], true);
+  CHECK (file && write (fds[1], "abc", 3) == 3);
+  result = fwscanf (file, format, w);
+  bool enough = result != EOF && !ferror (file);
+  CHECK (fclose (file) == 0 && close (fds[1]) == 0);
+  return enough;
+}
+
+FIX (width_reached, 5, "%3s doesn't wait for a fourth character")
+{
+  CHECK (is_enough (L"%3s"));
+  CHECK (is_enough (L"%3ls"));
+  CHECK (is_enough (L"%*3ls%n"));
+  CHECK (is_enough (L"%3[abc]"));
+  CHECK (is_enough (L"%3l[abc]"));
+  CHECK (is_enough (L"%*3l[abc]%n"));
+}
+
+TEST (after_width, 5, "the next conversion goes on where a width has ended")
+{
+  char s[10], t[10];
+  wchar_t v[10], w[10], c;
+  CHECK (swscanf (L"abcdefghi", L"%2s%2[cde]%2ls%2l[^i]%lc", s, t, v, w, &c)
+	 == 5);
+  CHECK (strcmp (s, "ab") == 0 && strcmp (t, "cd") == 0);
+  CHECK (wcscmp (v, L"ef") == 0 && wcscmp (w, L"gh") == 0 && c == L'i');
+  CHECK (swscanf (L"abcdefghi", L"%*2s%*2[cde]%*2ls%*2l[^i]%lc", &c) == 1);
+  CHECK (c == L'i');
+  CHECK (swscanf (L"ab cde", L"%3s%*3l[ abc]%lc", s, &c) == 2);
+  CHECK (strcmp (s, "ab") == 0 && c == L'd');
+  CHECK (swscanf (L"ab", L"%2s%3ls", s, w) == 1 && strcmp (s, "ab") == 0);
+}
