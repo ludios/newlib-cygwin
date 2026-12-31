@@ -546,6 +546,46 @@ fhandler_socket_wsock::never_readable ()
 	 && WSAGetLastError () == WSAENOTCONN;
 }
 
+/* In each process, and for each handle, Winsock remembers whether the socket is
+   connected.  It doesn't notice if another process has connected it, and often
+   doesn't if the descriptor was duplicated before that.  So if a call has failed
+   for this reason, return a new handle to try again with, as Winsock asks the
+   kernel about that one.  Otherwise, return NULL. */
+HANDLE
+fhandler_socket_wsock::new_handle_if_connected ()
+{
+  HANDLE h;
+
+  if (WSAGetLastError () != WSAENOTCONN || connect_state () != connected
+      || !DuplicateHandle (GetCurrentProcess (), get_handle (),
+			   GetCurrentProcess (), &h, 0, FALSE,
+			   DUPLICATE_SAME_ACCESS))
+    return NULL;
+  /* Even the kernel might not know, see fhandler_socket_inet::connect (). */
+  ::setsockopt ((SOCKET) h, SOL_SOCKET, SO_UPDATE_CONNECT_CONTEXT, NULL, 0);
+  return h;
+}
+
+int
+fhandler_socket_wsock::wsock_getpeername (struct sockaddr_storage *peer,
+					  int *len)
+{
+  HANDLE h;
+  int res = ::getpeername (get_socket (), (struct sockaddr *) peer, len);
+
+  if (res && (h = new_handle_if_connected ()))
+    {
+      res = ::getpeername ((SOCKET) h, (struct sockaddr *) peer, len);
+      ::closesocket ((SOCKET) h);
+      if (!res && peer->ss_family == 0)	/* Nobody knows the address. */
+	{
+	  WSASetLastError (WSAENOTCONN);
+	  res = SOCKET_ERROR;
+	}
+    }
+  return res;
+}
+
 int
 fhandler_socket_wsock::wait_for_events (const long event_mask,
 					const DWORD flags)
@@ -1010,8 +1050,13 @@ fhandler_socket_inet::connect (const struct sockaddr *name, int namelen)
       if (reset)
 	connect_state (unconnected);
     }
-  else if (!is_nonblocking () && WSAGetLastError () == WSAEWOULDBLOCK)
-    res = wait_for_events (FD_CONNECT | FD_CLOSE, 0);
+  else if (!is_nonblocking () && WSAGetLastError () == WSAEWOULDBLOCK
+	   && !(res = wait_for_events (FD_CONNECT | FD_CLOSE, 0)))
+    /* Winsock itself would only remember that the socket is connected at the
+       next tick of the system timer, and never if this handle is closed before.
+       Until then, getpeername () and shutdown () fail with a duplicate. */
+    ::setsockopt (get_socket (), SOL_SOCKET, SO_UPDATE_CONNECT_CONTEXT, NULL,
+		  0);
 
   if (res)
     {
@@ -1190,7 +1235,7 @@ fhandler_socket_inet::getpeername (struct sockaddr *name, int *namelen)
      is too small. */
   struct sockaddr_storage sock;
   int len = sizeof sock;
-  int res = ::getpeername (get_socket (), (struct sockaddr *) &sock, &len);
+  int res = wsock_getpeername (&sock, &len);
   if (res)
     set_winsock_errno ();
   else
@@ -1204,7 +1249,13 @@ fhandler_socket_inet::getpeername (struct sockaddr *name, int *namelen)
 int
 fhandler_socket_wsock::shutdown (int how)
 {
+  HANDLE h;
   int res = ::shutdown (get_socket (), how);
+  if (res && (h = new_handle_if_connected ()))
+    {
+      res = ::shutdown ((SOCKET) h, how);
+      ::closesocket ((SOCKET) h);
+    }
 
   /* Linux allows to call shutdown for any socket, even if it's not connected.
      This also disables to call accept on this socket, if shutdown has been

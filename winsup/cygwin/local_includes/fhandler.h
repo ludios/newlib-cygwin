@@ -757,6 +757,8 @@ class fhandler_socket_wsock: public fhandler_socket
   }
   int wait_for_events (const long event_mask, const DWORD flags);
   bool never_readable ();
+  HANDLE new_handle_if_connected ();
+  int wsock_getpeername (struct sockaddr_storage *, int *);
   void start_connect (const handshake_part *);
   int try_connect (const struct sockaddr *, int, const handshake_part * = NULL);
  public:

@@ -1209,7 +1209,7 @@ fhandler_socket_local::getpeername (struct sockaddr *name, int *namelen)
      is too small. */
   struct sockaddr_storage sock;
   int len = sizeof sock;
-  int res = ::getpeername (get_socket (), (struct sockaddr *) &sock, &len);
+  int res = wsock_getpeername (&sock, &len);
   if (res)
     set_winsock_errno ();
   else
