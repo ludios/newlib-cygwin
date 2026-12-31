@@ -915,23 +915,16 @@ recurse:
           CHECK_LENGTH ();
 	  break;
 	case CQ('F'):
-	  { /* %F is equivalent to "%+4Y-%m-%d", flags and width can change
+	  { /* %F is equivalent to "%Y-%m-%d", flags and width can change
 	       that.  Recurse to avoid need to replicate %Y formation. */
 	    CHAR fmtbuf[32], *fmt = fmtbuf;
 
 	    *fmt++ = CQ('%');
 	    if (pad) /* '0' or '+' */
 	      *fmt++ = pad;
-	    else
-	      *fmt++ = '+';
-	    if (!pad)
-	      width = 10;
-	    if (width < 6)
-	      width = 6;
-	    width -= 6;
-	    if (width)
+	    if (width > 6)
 	      {
-		len = snprintf (fmt, fmtbuf + 32 - fmt, CQ("%lu"), width);
+		len = snprintf (fmt, fmtbuf + 32 - fmt, CQ("%lu"), width - 6);
 		if (len > 0)
 		  fmt += len;
 	      }
@@ -1197,16 +1190,9 @@ recurse:
 	    fmt += STRLEN (fmt);
 	    if (pad) /* '0' or '+' */
 	      *fmt++ = pad;
-	    else
-	      *fmt++ = '+';
-	    if (!pad)
-	      width = 10;
-	    if (width < 6)
-	      width = 6;
-	    width -= 6;
-	    if (width)
+	    if (width > 6)
 	      {
-		len = snprintf (fmt, fmtbuf + 32 - fmt, CQ("%lu"), width);
+		len = snprintf (fmt, fmtbuf + 32 - fmt, CQ("%lu"), width - 6);
 		if (len > 0)
 		  fmt += len;
 	      }
@@ -1704,8 +1690,8 @@ const struct test  Vecyr1[] = {
 #endif /* YEAR_BASE ) */
 
 /* Checks for years just over zero (also test for s=60).
- * Years less than 4 digits are not mentioned for %Y in the standard, so the
- * test for that case is based on the design intent.  */
+ * The standard leaves open whether %Y writes zeros before a year of less than
+ * 4 digits.  This implementation doesn't.  */
 const struct tm  tmyrzp = {
 	/* Wed Jul  2 23:01:60 EDT 0007 */
 	.tm_sec 	= 60,
@@ -1718,7 +1704,7 @@ const struct tm  tmyrzp = {
 	.tm_yday	= 183,
 	.tm_isdst	= 1
 	};
-#define YEAR	CQ("0007")	/* Design intent:  %Y=%C%y */
+#define YEAR	CQ("7")
 #define CENT	CQ("00")
 #define Year	  CQ("07")
 const struct test  Vecyrzp[] = {
@@ -1754,7 +1740,7 @@ const struct tm  tmyrzn = {
 	.tm_yday	= 183,
 	.tm_isdst	= 1
 	};
-#define YEAR	CQ("-004")
+#define YEAR	CQ("-4")
 #define CENT	CQ("-0")
 #define Year	  CQ("04")
 const struct test  Vecyrzn[] = {

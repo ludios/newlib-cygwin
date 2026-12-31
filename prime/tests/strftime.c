@@ -183,6 +183,22 @@ TEST (short_years, 10, "%Y and %G only add zeros to a year with a width")
   CHECK (writes (&tm, "%4Y %06G", "-004 -00004"));
 }
 
+FIX (full_date, 10, "%F without a width is the same as %Y-%m-%d")
+{
+  struct tm tm = TM (12345, 1, 2, 7, 8, 9);
+  CHECK (writes (&tm, "%F", "12345-01-02"));
+  tm = TM (270, 1, 2, 7, 8, 9);
+  CHECK (writes (&tm, "%F", "270-01-02"));
+  CHECK (writes (&tm, "%010F", "0270-01-02"));
+  CHECK (writes (&tm, "%013F", "0000270-01-02"));
+  tm = TM (0, 1, 2, 7, 8, 9);
+  CHECK (writes (&tm, "%F", "0-01-02"));
+#ifdef __CYGWIN__
+  tm = TM (12345, 1, 2, 7, 8, 9);
+  CHECK (writes (&tm, "%v", " 2-Jan-12345"));
+#endif
+}
+
 #ifdef __CYGWIN__
 FIX (plus, 10, "the + flag writes a sign if the year may have more digits")
 {
