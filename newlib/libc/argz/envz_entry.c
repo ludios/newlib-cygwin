@@ -8,38 +8,23 @@
 #include <sys/types.h>
 #include <string.h>
 #include <stdlib.h>
+#include <argz.h>
 #include <envz.h>
-
-#include "buf_findstr.h"
 
 char *
 envz_entry (const char *envz,
        size_t envz_len,
        const char *name)
 {
-  char *buf_ptr = (char *)envz;
-  size_t buf_len = envz_len;
+  char *entry = NULL;
+  /* As in glibc, name can also be a whole entry. */
+  const size_t name_len = strcspn(name, "=");
 
-  while(buf_len)
+  while((entry = argz_next((char *)envz, envz_len, entry)))
     {
-      if (_buf_findstr(name, &buf_ptr, &buf_len))
-        {
-          if (buf_ptr)
-            {
-              if (*buf_ptr == '=' || *buf_ptr == '\0')
-                {
-                  buf_ptr--;
-
-                  /* Move buf_ptr back to start of entry. */
-                  while(*buf_ptr != '\0' && buf_ptr != envz) buf_ptr--;
-                  
-                  if(*buf_ptr == '\0')
-                    buf_ptr++;
-
-                  return (char *)buf_ptr;
-                }
-            }
-        }
+      if(!strncmp(entry, name, name_len)
+         && (entry[name_len] == '=' || entry[name_len] == '\0'))
+        return entry;
     }
-  return 0;
+  return NULL;
 }
