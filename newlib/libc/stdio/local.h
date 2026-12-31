@@ -326,7 +326,7 @@ typedef enum __packed {
 
 typedef enum __packed {
   START,  /* start */
-  SFLAG,  /* seen a flag */
+  SFLAG,  /* seen a flag, or the number of the argument */
   WDIG,   /* seen digits in width area */
   WIDTH,  /* processed width */
   SMOD,   /* seen spec modifier */

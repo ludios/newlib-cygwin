@@ -68,3 +68,24 @@ FIX (wide_numbered, 60, "wprintf() knows the types of numbered arguments")
 	       LONG_1, LONG_2, 1.5));
   CHECK (wide ("1.25 2.5", "%2$Lg %1$g", 2.5, 1.25L));
 }
+
+/* These follow the number, e.g. in "%1$-8s". */
+FIX (numbered_flags, 60, "arguments with numbers can have flags and widths")
+{
+  CHECK (narrow ("  hello|world   |", "%2$7s|%1$-8s|", "world", "hello"));
+  CHECK (wide ("  hello|world   |", "%2$7s|%1$-8ls|", L"world", "hello"));
+  CHECK (narrow ("  123456789012 +1.5", "%1$14ld %2$+g", LONG_1, 1.5));
+  CHECK (wide ("  123456789012 +1.5", "%1$14ld %2$+g", LONG_1, 1.5));
+  CHECK (narrow ("01.50 0x1cbe991a14", "%2$05.2f %1$#lx", LONG_1, 1.5));
+  CHECK (wide ("01.50 0x1cbe991a14", "%2$05.2f %1$#lx", LONG_1, 1.5));
+}
+
+FIX (numbered_stars, 60, "\"*1$\" takes the width or precision from an argument")
+{
+  CHECK (narrow ("  1.50 ab   | 1.500", "%4$*1$.*2$f %3$-*5$.2s|%4$*1$.3f",
+		 6, 2, "abc", 1.5, 5));
+  CHECK (wide ("  1.50 ab   | 1.500", "%4$*1$.*2$f %3$-*5$.2s|%4$*1$.3f",
+	       6, 2, "abc", 1.5, 5));
+  CHECK (narrow ("123456789012   |", "%1$*2$ld|", LONG_1, -15));
+  CHECK (wide ("123456789012   |", "%1$*2$ld|", LONG_1, -15));
+}
