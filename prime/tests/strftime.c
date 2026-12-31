@@ -187,3 +187,14 @@ FIX (digits_day, 10, "%Od and %Oe only write the digits of the locale")
   use_locale ("en_US.UTF-8");
   CHECK (writes (&tm, "%Od|%Oe", "05| 5"));
 }
+
+FIX (digits_century, 10, "%OC writes digits of the locale, as in Burmese dates")
+{
+  struct tm tm = TM (2026, 1, 5, 7, 8, 9), before = TM (-600, 1, 5, 7, 8, 9);
+  char date[200];
+  use_locale ("my_MM.UTF-8");
+  CHECK (writes (&tm, "%OC%Oy", "၂၀၂၆"));
+  CHECK (strftime (date, sizeof date, "%x", &tm) > 0);
+  CHECK (strncmp (date, "၂၀၂၆ ", strlen ("၂၀၂၆ ")) == 0);
+  CHECK (writes (&before, "%OC", "-6"));
+}

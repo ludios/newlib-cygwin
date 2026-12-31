@@ -877,8 +877,13 @@ recurse:
 		  }
 		if (width < 2)
 		  width = 2;
-		len = snprintf (&s[count], maxsize - count, fmt,
-				neg ? "-" : pos, width - neg, century);
+#ifdef _WANT_C99_TIME_FORMATS
+		if (alt != CQ('O') || !*alt_digits || neg
+		    || !(len = conv_to_alt_digits (&s[count], maxsize - count,
+						   century, *alt_digits)))
+#endif /* _WANT_C99_TIME_FORMATS */
+		  len = snprintf (&s[count], maxsize - count, fmt,
+				  neg ? "-" : pos, width - neg, century);
 	      }
             CHECK_LENGTH ();
 	  }
