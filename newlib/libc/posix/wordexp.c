@@ -269,9 +269,10 @@ make_script(char **scriptp, const char *words, int flags)
   /* If /bin/sh is bash, use its normal mode, which knows more expansions, and
      ignore the option igncr of Cygwin's bash, which removes each \r even
      between a $ and a (. */
-  len = sprintf(script, "%s${BASH_VERSION:+set +o posix}\n%sprintf '%%s\\0' ",
+  len = sprintf(script, "%s${BASH_VERSION:+set +o posix}\n%s%sprintf '%%s\\0' ",
                 flags & WRDE_SHOWERR ? "" : "exec 2>/dev/null\n",
-                flags & WRDE_NOCMD ? "${BASH_VERSION:+set +o igncr}\n" : "");
+                flags & WRDE_NOCMD ? "${BASH_VERSION:+set +o igncr}\n" : "",
+                flags & WRDE_UNDEF ? "set -u\n" : "");
 
   /* Look at the words in the same locale as the shell. */
   locale = newlocale(LC_CTYPE_MASK, "", (locale_t)0);
@@ -295,7 +296,8 @@ make_script(char **scriptp, const char *words, int flags)
 
 /* Run the script, and return its output. */
 static int
-run_script(struct ewords_entry **entryp, ssize_t *num_words, const char *script)
+run_script(struct ewords_entry **entryp, ssize_t *num_words, const char *script,
+           int flags)
 {
   FILE *f;
   struct ewords_entry *entry, *new_entry;
@@ -348,11 +350,15 @@ run_script(struct ewords_entry **entryp, ssize_t *num_words, const char *script)
       return 0;
     }
   free(entry);
-  return n == 0 && !WIFSIGNALED(status) ? WRDE_SYNTAX : WRDE_NOSPACE;
+  if (n != 0 || WIFSIGNALED(status))
+    return WRDE_NOSPACE;
+  /* This is what bash returns for an undefined variable. */
+  if ((flags & WRDE_UNDEF) && WEXITSTATUS(status) == 127)
+    return WRDE_BADVAL;
+  return WRDE_SYNTAX;
 }
 
-/* Note: This implementation of wordexp lets /bin/sh expand the words.  It does
-   not support the WRDE_UNDEF flag. */
+/* Note: This implementation of wordexp lets /bin/sh expand the words. */
 int
 wordexp(const char *__restrict words, wordexp_t *__restrict pwordexp, int flags)
 {
@@ -380,7 +386,7 @@ wordexp(const char *__restrict words, wordexp_t *__restrict pwordexp, int flags)
   err = make_script(&script, words, flags);
   if (!err)
     {
-      err = run_script(&entry, &num_words, script);
+      err = run_script(&entry, &num_words, script, flags);
       free(script);
     }
 

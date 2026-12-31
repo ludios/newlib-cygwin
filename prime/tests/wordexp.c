@@ -226,6 +226,16 @@ TEST (charsets, 60, "wordexp() knows characters that contain a \\")
 }
 #endif
 
+FIX (undefined, 60, "with WRDE_UNDEF, variables must be defined")
+{
+  setenv ("V", "a", 1);
+  setenv ("EMPTY", "", 1);
+  check_words ("$V$EMPTY b", WRDE_UNDEF, 0, "a|b|");
+  check_words ("a $UNSET", WRDE_UNDEF, WRDE_BADVAL, "");
+  check_words ("a \"${UNSET}\"", WRDE_UNDEF, WRDE_BADVAL, "");
+  check_words ("$V 'a", WRDE_UNDEF, WRDE_SYNTAX, "");
+}
+
 /* Return how much wordexp() prints to stderr. */
 static int
 error_output (const char *words, int flags, const char *expected)

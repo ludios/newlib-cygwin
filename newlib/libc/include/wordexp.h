@@ -40,8 +40,7 @@ enum {
   WRDE_NOSYS
 };
 
-/* Note: This implementation of wordexp lets /bin/sh expand the words.
-   It does not support the WRDE_UNDEF flag. */
+/* Note: This implementation of wordexp lets /bin/sh expand the words. */
 int wordexp(const char *__restrict, wordexp_t *__restrict, int);
 void wordfree(wordexp_t *);
 
