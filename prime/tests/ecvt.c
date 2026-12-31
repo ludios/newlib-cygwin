@@ -1,0 +1,70 @@
+/* ecvt.c: ecvt(), fcvt() and gcvt(), which write a number as decimal digits */
+
+#include "test.h"
+#include <math.h>
+
+#ifdef __CYGWIN__
+/* stdlib.h only declares them for programs that want an older POSIX. */
+char *ecvt (double, int, int *, int *);
+char *fcvt (double, int, int *, int *);
+char *gcvt (double, int, char *);
+#endif
+typedef char *convert (double, int, int *, int *);
+
+/* Whether ecvt() or fcvt() returns these digits, and says where the decimal
+   point is. */
+static bool
+gives (convert *function, double value, int count, const char *digits,
+       int point)
+{
+  int decpt, sign;
+  const char *result = function (value, count, &decpt, &sign);
+  if (strcmp (result, digits) == 0 && decpt == point
+      && !sign == !signbit (value))
+    {
+      return true;
+    }
+  fprintf (stderr, "        %.17g, %d: \"%.40s\", %d, %d\n", value, count,
+	   result, decpt, sign);
+  return false;
+}
+
+/*** ecvt() and fcvt() ***/
+
+TEST (digits, 10, "ecvt() and fcvt() return that many digits")
+{
+  CHECK (gives (ecvt, 3.14159, 3, "314", 1));
+  CHECK (gives (ecvt, -1234.5, 6, "123450", 4));
+  CHECK (gives (ecvt, 0.00015, 2, "15", -3));
+  CHECK (gives (ecvt, 99.96, 5, "99960", 2));
+  CHECK (gives (ecvt, 0, 3, "000", 1));
+  CHECK (gives (ecvt, -0.0, 1, "0", 1));
+
+  CHECK (gives (fcvt, 3.14159, 3, "3142", 1));
+  CHECK (gives (fcvt, -1234.5, 2, "123450", 4));
+  CHECK (gives (fcvt, 0.00017, 4, "2", -3));
+  CHECK (gives (fcvt, 0.00015, 2, "", -2));
+  CHECK (gives (fcvt, 99.96, 1, "1000", 3));
+  CHECK (gives (fcvt, 0, 3, "0000", 1));
+  CHECK (gives (fcvt, 2.5, 0, "2", 1));
+}
+
+FIX (fcvt_large, 10, "fcvt() doesn't write behind its buffer for large numbers")
+{
+  char *blocks[10], expected[400], filled[100];
+  memset (filled, 'x', sizeof filled);
+  CHECK (gives (fcvt, 1, 0, "1", 1));
+  for (int i = 0; i < 10; i++)
+    {
+      CHECK ((blocks[i] = malloc (sizeof filled)));
+      memcpy (blocks[i], filled, sizeof filled);
+    }
+  CHECK (snprintf (expected, sizeof expected, "%.0f", 1e300) == 301);
+  CHECK (gives (fcvt, 1e300, 0, expected, 301));
+  strcat (expected, "00");
+  CHECK (gives (fcvt, 1e300, 2, expected, 301));
+  for (int i = 0; i < 10; i++)
+    {
+      CHECK (memcmp (blocks[i], filled, sizeof filled) == 0);
+    }
+}

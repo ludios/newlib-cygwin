@@ -233,14 +233,22 @@ fcvtbuf (double invalue,
   char *end;
   int done = 0;
 
+  p = _dtoa_r (reent, invalue, 3, ndigit, decpt, sign, &end);
+
   if (fcvt_buf == NULL)
     {
-      if (_REENT_CVTLEN(reent) <= ndigit + 35)
+      int len = 1;
+
+      if (*decpt > 0)
+	len += *decpt;
+      if (ndigit > 0)
+	len += ndigit;
+      if (_REENT_CVTLEN(reent) < len)
 	{
 	  if ((fcvt_buf = (char *) _realloc_r (reent, _REENT_CVTBUF(reent),
-					       ndigit + 36)) == NULL)
+					       len)) == NULL)
 	    return NULL;
-	  _REENT_CVTLEN(reent) = ndigit + 36;
+	  _REENT_CVTLEN(reent) = len;
 	  _REENT_CVTBUF(reent) = fcvt_buf;
 	}
 
@@ -248,8 +256,6 @@ fcvtbuf (double invalue,
     }
 
   save = fcvt_buf;
-
-  p = _dtoa_r (reent, invalue, 3, ndigit, decpt, sign, &end);
 
   /* Now copy */
 
