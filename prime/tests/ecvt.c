@@ -183,3 +183,12 @@ FIX (gcvt_count, 10, "gcvt() writes the right number of digits")
   char result[10];
   CHECK (strcmp (gcvt (0.75, INT_MAX, result), "0.75") == 0);
 }
+
+FIX (gcvt_infinite, 10, "gcvt() writes \"inf\", \"nan\" and \"-0\"")
+{
+  CHECK (like_printf (INFINITY, 1));
+  CHECK (like_printf (-INFINITY, 10));
+  CHECK (like_printf (NAN, 5));
+  CHECK (like_printf (-NAN, 5));
+  CHECK (like_printf (-0.0, 5));
+}

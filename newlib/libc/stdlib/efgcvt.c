@@ -99,6 +99,7 @@ Supporting OS subroutines required: <<close>>, <<fstat>>, <<isatty>>,
 #define _XOPEN_SOURCE
 #define _XOPEN_SOURCE_EXTENDED
 #include <_ansi.h>
+#include <math.h>
 #include <reent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -137,7 +138,7 @@ gcvt (double d,
   if (ndigit <= 0)
     ndigit = ndigit < 0 ? 6 : 1;
 
-  if (d < 0) {
+  if (signbit (d)) {
     *buf = '-';
     buf++;
   }

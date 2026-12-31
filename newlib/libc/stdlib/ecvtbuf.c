@@ -408,7 +408,7 @@ _gcvt (struct _reent *ptr,
 
   if (decpt == 9999)
     {
-      strcpy (buf, p);
+      strcpy (buf, *p == 'I' ? "inf" : "nan");
       return save;
     }
 
