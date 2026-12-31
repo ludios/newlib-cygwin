@@ -105,8 +105,7 @@ fcreader (struct _reent *ptr,
 {
   int result;
   fccookie *c = (fccookie *) cookie;
-  errno = 0;
-  if ((result = c->readfn (c->cookie, buf, n)) < 0 && errno)
+  if ((result = c->readfn (c->cookie, buf, n)) < 0)
     _REENT_ERRNO(ptr) = errno;
   return result;
 }
@@ -127,8 +126,7 @@ fcwriter (struct _reent *ptr,
       c->fp->_seek (ptr, cookie, 0, SEEK_END);
 #endif
     }
-  errno = 0;
-  if ((result = c->writefn (c->cookie, buf, n)) < 0 && errno)
+  if ((result = c->writefn (c->cookie, buf, n)) < 0)
     _REENT_ERRNO(ptr) = errno;
   return result;
 }
@@ -146,7 +144,6 @@ fcseeker (struct _reent *ptr,
   _off64_t offset = (_off64_t) pos;
 #endif /* __LARGE64_FILES */
 
-  errno = 0;
   if (c->seekfn (c->cookie, &offset, whence) < 0)
     {
       /* If errno is 0, __sflush_r takes -1 for a valid position.  */
@@ -172,7 +169,6 @@ fcseeker64 (struct _reent *ptr,
 {
   _off64_t offset = (_off64_t) pos;
   fccookie *c = (fccookie *) cookie;
-  errno = 0;
   if (c->seekfn (c->cookie, &offset, whence) < 0)
     {
       _REENT_ERRNO(ptr) = errno ? errno : EINVAL;
@@ -190,8 +186,7 @@ fccloser (struct _reent *ptr,
   fccookie *c = (fccookie *) cookie;
   if (c->closefn)
     {
-      errno = 0;
-      if ((result = c->closefn (c->cookie)) < 0 && errno)
+      if ((result = c->closefn (c->cookie)) < 0)
 	_REENT_ERRNO(ptr) = errno;
     }
   _free_r (ptr, c);

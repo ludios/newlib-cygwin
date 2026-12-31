@@ -111,8 +111,7 @@ funreader (struct _reent *ptr,
 {
   int result;
   funcookie *c = (funcookie *) cookie;
-  errno = 0;
-  if ((result = c->readfn (c->cookie, buf, n)) < 0 && errno)
+  if ((result = c->readfn (c->cookie, buf, n)) < 0)
     _REENT_ERRNO(ptr) = errno;
   return result;
 }
@@ -125,8 +124,7 @@ funwriter (struct _reent *ptr,
 {
   int result;
   funcookie *c = (funcookie *) cookie;
-  errno = 0;
-  if ((result = c->writefn (c->cookie, buf, n)) < 0 && errno)
+  if ((result = c->writefn (c->cookie, buf, n)) < 0)
     _REENT_ERRNO(ptr) = errno;
   return result;
 }
@@ -140,13 +138,11 @@ funseeker (struct _reent *ptr,
   funcookie *c = (funcookie *) cookie;
 #ifndef __LARGE64_FILES
   fpos_t result;
-  errno = 0;
-  if ((result = c->seekfn (c->cookie, (fpos_t) off, whence)) < 0 && errno)
+  if ((result = c->seekfn (c->cookie, (fpos_t) off, whence)) < 0)
     _REENT_ERRNO(ptr) = errno;
 #else /* __LARGE64_FILES */
   _fpos64_t result;
-  errno = 0;
-  if ((result = c->seekfn (c->cookie, (_fpos64_t) off, whence)) < 0 && errno)
+  if ((result = c->seekfn (c->cookie, (_fpos64_t) off, whence)) < 0)
     _REENT_ERRNO(ptr) = errno;
   else if ((_fpos_t)result != result)
     {
@@ -166,8 +162,7 @@ funseeker64 (struct _reent *ptr,
 {
   _fpos64_t result;
   funcookie *c = (funcookie *) cookie;
-  errno = 0;
-  if ((result = c->seekfn (c->cookie, off, whence)) < 0 && errno)
+  if ((result = c->seekfn (c->cookie, off, whence)) < 0)
     _REENT_ERRNO(ptr) = errno;
   return result;
 }
@@ -181,8 +176,7 @@ funcloser (struct _reent *ptr,
   funcookie *c = (funcookie *) cookie;
   if (c->closefn)
     {
-      errno = 0;
-      if ((result = c->closefn (c->cookie)) < 0 && errno)
+      if ((result = c->closefn (c->cookie)) < 0)
 	_REENT_ERRNO(ptr) = errno;
     }
   _free_r (ptr, c);

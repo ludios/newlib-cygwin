@@ -211,6 +211,18 @@ FIX (seek_fails, 10, "fseek() and ftell() fail if the seek function does")
     }
 }
 
+FIX (keeps_errno, 10, "What works with a cookie stream doesn't clear errno")
+{
+  struct cookie cookie = {};
+  FILE *f = open_cookie (&cookie, "w+");
+  errno = ENOENT;
+  CHECK (fputs ("one", f) >= 0 && fflush (f) == 0 && errno == ENOENT);
+  CHECK (fseek (f, 0, SEEK_SET) == 0 && errno == ENOENT);
+  CHECK (getc (f) == 'o' && errno == ENOENT);
+  CHECK (ftell (f) == 1 && errno == ENOENT);
+  CHECK (fclose (f) == 0 && errno == ENOENT);
+}
+
 /* Locks */
 
 static void *
