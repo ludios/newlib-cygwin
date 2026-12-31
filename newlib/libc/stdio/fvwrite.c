@@ -57,7 +57,8 @@ __sfvwrite_r (struct _reent *ptr,
   register struct __siov *iov;
   register _READ_WRITE_RETURN_TYPE w, s;
   char *nl;
-  int nlknown, nldist;
+  size_t nldist;
+  int nlknown;
 
   if ((len = uio->uio_resid) == 0)
     return 0;

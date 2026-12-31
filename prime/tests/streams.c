@@ -3,6 +3,7 @@
 
 #include "test.h"
 #include <locale.h>
+#include <sys/mman.h>
 #include <wchar.h>
 
 /* Return whether a file has these contents. */
@@ -624,3 +625,33 @@ TEST (write_text, 10, "Text files have \"\\r\\n\" at the end of a line")
   CHECK (fclose (f) == 0 && file_is ("file", "a\r\nb\r\n\r\n"));
 }
 #endif
+
+static size_t written;
+
+static ssize_t
+count_written (void *cookie UNUSED, const char *data UNUSED, size_t size)
+{
+  written += size;
+  return size;
+}
+
+/* This is the same file again and again, so it needs little memory. */
+FIX (huge_line, 20, "fwrite() can write a line of 4 GiB to a line buffer")
+{
+  size_t part = (size_t) 64 << 20, size = (size_t) 1 << 32;
+  cookie_io_functions_t functions = { .write = count_written };
+  FILE *f = fopencookie (NULL, "w", functions);
+  int fd = open ("file", O_RDWR | O_CREAT, 0600);
+  CHECK (fd >= 0 && ftruncate (fd, part) == 0);
+  char *data = mmap (NULL, size, PROT_NONE,
+		     MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  CHECK (data != MAP_FAILED && munmap (data, size) == 0);
+  for (size_t i = 0; i < size; i += part)
+    {
+      CHECK (mmap (data + i, part, PROT_READ, MAP_SHARED | MAP_FIXED, fd, 0)
+	     == data + i);
+    }
+  CHECK (setvbuf (f, NULL, _IOLBF, 1 << 20) == 0);
+  CHECK (fwrite (data, 1, size - 1, f) == size - 1);
+  CHECK (fclose (f) == 0 && written == size - 1);
+}
