@@ -196,7 +196,7 @@ typedef struct htab	 {		/* Memory resident data structure */
 #define BUCKET_TO_PAGE(B) \
 	(B) + hashp->HDRPAGES + ((B) ? hashp->SPARES[__log2((B)+1)-1] : 0)
 #define OADDR_TO_PAGE(B) 	\
-	BUCKET_TO_PAGE ( (1 << SPLITNUM((B))) -1 ) + OPAGENUM((B));
+	BUCKET_TO_PAGE ( ((__uint32_t)1 << SPLITNUM((B))) -1 ) + OPAGENUM((B));
 
 /*
  * page.h contains a detailed description of the page format.

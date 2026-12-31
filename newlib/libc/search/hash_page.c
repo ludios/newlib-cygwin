@@ -534,7 +534,8 @@ __get_page(
 	int is_bitmap
 )
 {
-	int fd, page, size;
+	__uint32_t page;
+	int fd, size;
 	int rsize;
 	__uint16_t *bp;
 
@@ -596,7 +597,8 @@ __put_page(
 	int is_bitmap
 )
 {
-	int fd, page, size;
+	__uint32_t page;
+	int fd, size;
 	int wsize;
 
 	size = hashp->BSIZE;

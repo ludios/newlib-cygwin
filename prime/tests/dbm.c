@@ -10,6 +10,8 @@
 #include "test.h"
 #ifdef __CYGWIN__
 #include <ndbm.h>
+#include <cygwin/fs.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 
 static DBM *
@@ -74,7 +76,8 @@ neighbor (int number)
 }
 
 /* The numbers in the header of the file, which are big-endian */
-enum { BUCKET_SIZE = 3, BUCKET_SHIFT, FILL_FACTOR = 13, HEADER_PAGES = 15 };
+enum { BUCKET_SIZE = 3, BUCKET_SHIFT, LAST_GROUP = 8, FILL_FACTOR = 13,
+       HEADER_PAGES = 15, GROUP_ENDS = 17 };
 
 /* Change the header of a closed database. */
 static void
@@ -133,6 +136,19 @@ create_with_pages (int size)
   int fd = open ("test.db", O_WRONLY);
   CHECK (pwrite (fd, bitmap, size, (header_pages + 2) * size) == size);
   CHECK (close (fd) == 0);
+}
+
+/* Overflow pages are numbered in 32 groups of up to 2047, each for tables that
+   are twice as large as for the one before.  Let a closed and empty database
+   continue with the last group, of which some pages are in use. */
+static void
+use_last_group (int used)
+{
+  set_header (LAST_GROUP, 31);
+  for (int i = 1; i <= 31; i++)
+    {
+      set_header (GROUP_ENDS + i, 2 + (i == 31 ? used : 0));
+    }
 }
 
 /* Return how many keys dbm_nextkey() finds, or 10000 if it doesn't end. */
@@ -260,6 +276,22 @@ FIX (new_bitmap_page, 5, "a bucket and a big record don't use the same page")
   store_numbers (db, 40);
   CHECK (has (db, text ("big"), 510000));
   CHECK (count_keys (db) == 41);
+}
+
+FIX (last_group, 10, "a file can be larger than 2^31 pages")
+{
+  uint64_t flags = FS_SPARSE_FL;
+  create_with_pages (256);
+  use_last_group (0);
+  int fd = open ("test.db", O_RDWR);
+  CHECK (fd >= 0);
+  /* Or Windows wants to have so much space on the disk. */
+  CHECK (ioctl (fd, FS_IOC_SETFLAGS, &flags) == 0);
+  close (fd);
+  DBM *db = open_db (O_RDWR);
+  store (db, text ("key"), 1000);
+  db = reopen (db);
+  CHECK (has (db, text ("key"), 1000));
 }
 
 /*** Finding records ***/
