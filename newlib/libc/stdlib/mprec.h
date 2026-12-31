@@ -382,6 +382,8 @@ __ULong		any_on (_Bigint *b, int k);
 void		copybits (__ULong *c, int n, _Bigint *b);
 double		_strtod_l (struct _reent *ptr, const char *__restrict s00,
 			   char **__restrict se, locale_t loc);
+float		_strtof_l (struct _reent *ptr, const char *__restrict s00,
+			   char **__restrict se, locale_t loc);
 
 /* Whether a number, "inf" or "nan(...)" can contain a wide character.  The
    decimal point isn't included.  */
@@ -392,7 +394,6 @@ __in_number (unsigned c)
 	       || c == '(' || c == ')' || c == '_';
 }
 
-float		_strtod_to_float (struct _reent *ptr, double val);
 #if defined (_HAVE_LONG_DOUBLE) && !defined (_LDBL_EQ_DBL)
 int		_strtorx_l (struct _reent *, const char *, char **, int,
 			    void *, locale_t);
@@ -401,6 +402,7 @@ int		_strtorQ_l (struct _reent *, const char *, char **, int,
 int		_strtodg_l (struct _reent *p, const char *s00, char **se,
 			    struct FPI *fpi, Long *exp, __ULong *bits,
 			    locale_t);
+int		__flt_rounds (void);
 #endif /* _HAVE_LONG_DOUBLE && !_LDBL_EQ_DBL */
 
 #if defined(PREFER_SIZE_OVER_SPEED) || defined(__OPTIMIZE_SIZE__) || defined(_SMALL_HEXDIG)

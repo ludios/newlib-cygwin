@@ -69,8 +69,7 @@ DESCRIPTION
 
 	This implementation returns the nearest machine number to the
 	input decimal string.  Ties are broken by using the IEEE
-	round-even rule.  However, <<strtof>> is currently subject to
-	double rounding errors.
+	round-even rule.
 
 	<<strtod_l>>, <<strtof_l>>, <<strtold_l>> are like <<strtod>>,
 	<<strtof>>, <<strtold>> but perform the conversion based on the
@@ -1268,28 +1267,66 @@ _strtod_r (struct _reent *ptr,
   return _strtod_l (ptr, s00, se, __get_current_locale ());
 }
 
-static inline int
-isdenormf(float f)
-{
-    union { float f; __uint32_t i; } u;
-    u.f = f;
-    return (u.i & 0x7f800000) == 0;
-}
-
-/* Round a result of _strtod_l to a float.  This returns the same NaN for all
-   NaNs, except for the sign.  */
+/* This returns the same NaN for all NaNs, except for the sign.  */
 float
-_strtod_to_float (struct _reent *ptr, double val)
+_strtof_l (struct _reent *ptr, const char *__restrict s00,
+	   char **__restrict se, locale_t loc)
 {
+  double val = _strtod_l (ptr, s00, se, loc);
+  float retval = (float) val;
+
+#if defined (_HAVE_LONG_DOUBLE) && !defined (_LDBL_EQ_DBL)
+  /* Rounding twice only matters if the double is halfway between two floats.
+     Then convert the number to float directly, and also if it's below FLT_MIN
+     or above FLT_MAX, for errno, or if the rounding mode isn't the default,
+     which _strtod_l ignores.  From gdtoa's strtof.c.  */
+  FPI fpi = { 24, 1-127-24+1, 254-127-24+1, FPI_Round_near, SI };
+  __ULong bits[1];
+  Long exp;
+  union { __ULong L; float f; } u;
+  U v;
+
+  dval(v) = val;
+#if (defined (__x86_64__) || defined (__i386__)) && !defined (__iamcu__)
+  fpi.rounding = __flt_rounds ();
+#endif
+  if (fpi.rounding == FPI_Round_near
+      && fabsf (retval) > FLT_MIN && fabsf (retval) <= FLT_MAX
+      && (dword1(v) & 0x1fffffff) != 0x10000000)
+    return retval;
+
+  int k = _strtodg_l (ptr, s00, se, &fpi, &exp, bits, loc);
+  switch (k & STRTOG_Retmask)
+    {
+    case STRTOG_Normal:
+      u.L = (bits[0] & 0x7fffff) | ((exp + 0x7f + 23) << 23);
+      break;
+    case STRTOG_Denormal:
+      u.L = bits[0];
+      break;
+    case STRTOG_Infinite:
+      u.L = 0x7f800000;
+      break;
+    case STRTOG_NaN:
+    case STRTOG_NaNbits:
+      u.f = nanf ("");
+      break;
+    default:
+      u.L = 0;
+    }
+  if (k & STRTOG_Neg)
+    u.L |= 0x80000000;
+  return u.f;
+#else
   if (isnan (val))
     return signbit (val) ? -nanf ("") : nanf ("");
-  float retval = (float) val;
 #ifndef NO_ERRNO
-  /* isdenormf is also true for 0.  */
-  if ((isinf (retval) && !isinf (val)) || (isdenormf (retval) && val != 0))
+  if ((isinf (retval) && !isinf (val))
+      || (fabsf (retval) < FLT_MIN && val != 0))
     _REENT_ERRNO(ptr) = ERANGE;
 #endif
   return retval;
+#endif
 }
 
 #ifndef _REENT_ONLY
@@ -1309,15 +1346,14 @@ strtod (const char *__restrict s00, char **__restrict se)
 float
 strtof_l (const char *__restrict s00, char **__restrict se, locale_t loc)
 {
-  return _strtod_to_float (_REENT, _strtod_l (_REENT, s00, se, loc));
+  return _strtof_l (_REENT, s00, se, loc);
 }
 
 float
 strtof (const char *__restrict s00,
 	char **__restrict se)
 {
-  return _strtod_to_float (_REENT, _strtod_l (_REENT, s00, se,
-					      __get_current_locale ()));
+  return _strtof_l (_REENT, s00, se, __get_current_locale ());
 }
 
 #endif

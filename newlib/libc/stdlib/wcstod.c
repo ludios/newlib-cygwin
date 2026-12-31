@@ -76,8 +76,7 @@ DESCRIPTION
 
 	This implementation returns the nearest machine number to the
 	input decimal string.  Ties are broken by using the IEEE
-	round-even rule.  However, <<wcstof>> is currently subject to
-	double rounding errors.
+	round-even rule.
 
 	<<wcstod_l>>, <<wcstof_l>>, <<wcstold_l>> are like <<wcstod>>,
 	<<wcstof>>, <<wcstold>> but perform the conversion based on the
@@ -142,9 +141,10 @@ Supporting OS subroutines required: <<close>>, <<fstat>>, <<isatty>>,
 #include <math.h>
 #include "mprec.h"
 
-double
+/* Round to a float if is_float is true, and otherwise to a double.  */
+static double
 _wcstod_l (struct _reent *ptr, const wchar_t *nptr, wchar_t **endptr,
-	   locale_t loc)
+	   locale_t loc, int is_float)
 {
         static const mbstate_t initial;
         mbstate_t mbs;
@@ -190,7 +190,10 @@ _wcstod_l (struct _reent *ptr, const wchar_t *nptr, wchar_t **endptr,
         buf[len] = '\0';
 
         /* Let strtod() do most of the work for us. */
-        val = _strtod_l(ptr, buf, &end, loc);
+        if (is_float)
+                val = _strtof_l(ptr, buf, &end, loc);
+        else
+                val = _strtod_l(ptr, buf, &end, loc);
 
         /*
          * We only know where the number ended in the _multibyte_
@@ -228,7 +231,7 @@ _wcstod_r (struct _reent *ptr,
 	const wchar_t *nptr,
 	wchar_t **endptr)
 {
-  return _wcstod_l (ptr, nptr, endptr, __get_current_locale ());
+  return _wcstod_l (ptr, nptr, endptr, __get_current_locale (), 0);
 }
 
 float
@@ -236,8 +239,7 @@ _wcstof_r (struct _reent *ptr,
 	const wchar_t *nptr,
 	wchar_t **endptr)
 {
-  return _strtod_to_float (ptr, _wcstod_l (ptr, nptr, endptr,
-					   __get_current_locale ()));
+  return _wcstod_l (ptr, nptr, endptr, __get_current_locale (), 1);
 }
 
 #ifndef _REENT_ONLY
@@ -246,28 +248,27 @@ double
 wcstod_l (const wchar_t *__restrict nptr, wchar_t **__restrict endptr,
 	  locale_t loc)
 {
-  return _wcstod_l (_REENT, nptr, endptr, loc);
+  return _wcstod_l (_REENT, nptr, endptr, loc, 0);
 }
 
 double
 wcstod (const wchar_t *__restrict nptr, wchar_t **__restrict endptr)
 {
-  return _wcstod_l (_REENT, nptr, endptr, __get_current_locale ());
+  return _wcstod_l (_REENT, nptr, endptr, __get_current_locale (), 0);
 }
 
 float
 wcstof_l (const wchar_t *__restrict nptr, wchar_t **__restrict endptr,
 	  locale_t loc)
 {
-  return _strtod_to_float (_REENT, _wcstod_l (_REENT, nptr, endptr, loc));
+  return _wcstod_l (_REENT, nptr, endptr, loc, 1);
 }
 
 float
 wcstof (const wchar_t *__restrict nptr,
 	wchar_t **__restrict endptr)
 {
-  return _strtod_to_float (_REENT, _wcstod_l (_REENT, nptr, endptr,
-					      __get_current_locale ()));
+  return _wcstod_l (_REENT, nptr, endptr, __get_current_locale (), 1);
 }
 
 #endif

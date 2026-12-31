@@ -399,6 +399,8 @@ FIX (float_range, 5,
 		{ "1e400", L"1e400", INFINITY, ERANGE },
 		{ "0", L"0", 0, 0 }, { "1.5", L"1.5", 1.5, 0 },
 		{ "2e-38", L"2e-38", 2e-38f, 0 }, { "3e38", L"3e38", 3e38f, 0 },
+		{ "0x1p-149", L"0x1p-149", 0x1p-149f, 0 },
+		{ "0x1.8p-149", L"0x1.8p-149", 0x1p-148f, ERANGE },
 		{ "-inf", L"-inf", -INFINITY, 0 } };
   locale_t locale = newlocale (LC_ALL_MASK, "C", (locale_t) 0);
   CHECK (locale);
@@ -416,6 +418,55 @@ FIX (float_range, 5,
       errno = 0;
       CHECK (wcstof_l (tests[i].wide, NULL, locale) == tests[i].value);
       CHECK (errno == tests[i].error);
+    }
+}
+
+/* The first three are just above the middle between two floats, and the fourth
+   one just below it, but the nearest double is in the middle. */
+FIX (float_once, 5, "the functions for float don't round to double first")
+{
+  static const struct
+  {
+    const char *text;
+    const wchar_t *wide;
+    float value;
+  } tests[] = { { "1.0000000596046447753906251",
+		  L"1.0000000596046447753906251", 0x1.000002p0f },
+		{ "0x1.00000100000000001p0", L"0x1.00000100000000001p0",
+		  0x1.000002p0f },
+		{ "-114192.25390625000000000000000000001",
+		  L"-114192.25390625000000000000000000001", -0x1.be1042p+16f },
+		{ "1.0000001788139343261718749",
+		  L"1.0000001788139343261718749", 0x1.000002p0f },
+		{ "340282356779733661637539395458142568447.9",
+		  L"340282356779733661637539395458142568447.9", FLT_MAX } };
+  for (size_t i = 0; i < sizeof tests / sizeof *tests; i++)
+    {
+      errno = 0;
+      CHECK (strtof (tests[i].text, NULL) == tests[i].value);
+      CHECK (wcstof (tests[i].wide, NULL) == tests[i].value);
+      CHECK (errno == 0);
+    }
+}
+
+FIX (float_direction, 5, "strtof() rounds in the current direction")
+{
+  static const struct
+  {
+    int mode;
+    float tenth, big, tiny;
+  } tests[] = { { FE_TONEAREST, 0x1.99999ap-4f, INFINITY, 0 },
+		{ FE_TOWARDZERO, 0x1.999998p-4f, FLT_MAX, 0 },
+		{ FE_UPWARD, 0x1.99999ap-4f, INFINITY, 0x1p-149f },
+		{ FE_DOWNWARD, 0x1.999998p-4f, FLT_MAX, 0 } };
+  for (size_t i = 0; i < sizeof tests / sizeof *tests; i++)
+    {
+      CHECK (fesetround (tests[i].mode) == 0);
+      errno = 0;
+      CHECK (strtof ("0.1", NULL) == tests[i].tenth && errno == 0);
+      CHECK (strtof ("1e39", NULL) == tests[i].big && errno == ERANGE);
+      errno = 0;
+      CHECK (strtof ("1e-50", NULL) == tests[i].tiny && errno == ERANGE);
     }
 }
 
