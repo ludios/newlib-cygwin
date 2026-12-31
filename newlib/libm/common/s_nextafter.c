@@ -34,7 +34,8 @@ representable in double precision.
 
 RETURNS
 Returns the next closest number to <[val]> in the direction toward
-<[dir]>.
+<[dir]>.  If <[val]> is finite and the result is infinite, or if the
+result is subnormal or zero, <<errno>> is set to <<ERANGE>>.
 
 PORTABILITY
 	Neither <<nextafter>> nor <<nextafterf>> is required by ANSI C
@@ -49,6 +50,7 @@ PORTABILITY
  */
 
 #include "fdlibm.h"
+#include <errno.h>
 
 #ifndef _DOUBLE_IS_32BITS
 
@@ -61,6 +63,7 @@ PORTABILITY
 {
 	__int32_t	hx,hy,ix,iy;
 	__uint32_t lx,ly;
+	volatile double t;
 
 	EXTRACT_WORDS(hx,lx,x);
 	EXTRACT_WORDS(hy,ly,y);
@@ -94,13 +97,13 @@ PORTABILITY
 	    }
 	}
 	hy = hx&0x7ff00000;
-	if(hy>=0x7ff00000) return x+x;	/* overflow  */
+	if(hy>=0x7ff00000) {		/* overflow  */
+	    t = x+x;		/* raise overflow flag */
+	    errno = ERANGE;
+	}
 	if(hy<0x00100000) {		/* underflow */
-	    y = x*x;
-	    if(y!=x) {		/* raise underflow flag */
-	        INSERT_WORDS(y,hx,lx);
-		return y;
-	    }
+	    t = x*x;		/* raise underflow flag */
+	    errno = ERANGE;
 	}
 	INSERT_WORDS(x,hx,lx);
 	return x;

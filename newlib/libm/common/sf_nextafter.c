@@ -14,6 +14,7 @@
  */
 
 #include "fdlibm.h"
+#include <errno.h>
 
 #ifdef __STDC__
 	float nextafterf(float x, float y)
@@ -23,6 +24,7 @@
 #endif
 {
 	__int32_t	hx,hy,ix,iy;
+	volatile float t;
 
 	GET_FLOAT_WORD(hx,x);
 	GET_FLOAT_WORD(hy,y);
@@ -52,13 +54,13 @@
 	    }
 	}
 	hy = hx&0x7f800000;
-	if(hy>FLT_UWORD_MAX) return x+x;	/* overflow  */
+	if(hy>FLT_UWORD_MAX) {		/* overflow  */
+	    t = x+x;		/* raise overflow flag */
+	    errno = ERANGE;
+	}
 	if(hy<0x00800000) {		/* underflow */
-	    y = x*x;
-	    if(y!=x) {		/* raise underflow flag */
-	        SET_FLOAT_WORD(y,hx);
-		return y;
-	    }
+	    t = x*x;		/* raise underflow flag */
+	    errno = ERANGE;
 	}
 	SET_FLOAT_WORD(x,hx);
 	return x;
