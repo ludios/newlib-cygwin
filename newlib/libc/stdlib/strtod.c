@@ -248,7 +248,7 @@ _strtod_l (struct _reent *ptr, const char *__restrict s00, char **__restrict se,
 #endif
 	int bb2, bb5, bbe, bd2, bd5, bbbits, bs2, c, decpt, dsign,
 		 e, e1, esign, i, j, k, nd, nd0, nf, nz, nz0, sign;
-	const char *s, *s0, *s1;
+	const char *s, *s0;
 	double aadj, adj;
 	U aadj1, rv, rv0;
 	Long L;
@@ -394,16 +394,15 @@ _strtod_l (struct _reent *ptr, const char *__restrict s00, char **__restrict se,
 				c = *++s;
 			if (c > '0' && c <= '9') {
 				L = c - '0';
-				s1 = s;
 				while((c = *++s) >= '0' && c <= '9')
-					L = 10*L + c - '0';
-				if (s - s1 > 8 || L > 19999)
-					/* Avoid confusion from exponents
-					 * so large that e might overflow.
-					 */
-					e = 19999; /* safe for 16 bit ints */
-				else
-					e = (int)L;
+					if (L < 100000000)
+						L = 10*L + c - '0';
+				/* Avoid confusion from exponents
+				 * so large that e might overflow,
+				 * unless as many digits make up for it.
+				 */
+				i = 19999 + nd + nf;
+				e = L > i ? i : (int)L;
 				if (esign)
 					e = -e;
 				}

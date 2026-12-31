@@ -278,6 +278,40 @@ FIX (exact_subnormal, 5,
   CHECK (errno == ERANGE);
 }
 
+FIX (exponent_and_zeros, 5, "a big exponent can make up for as many zeros")
+{
+  static char text[30100];
+  sprintf (text, ".%020000d1e20001", 0);
+  CHECK (strtod (text, NULL) == 1);
+  CHECK (strtold (text, NULL) == 1);
+  sprintf (text, "-0.%030000d5e+30001", 0);
+  CHECK (strtod (text, NULL) == -5);
+  CHECK (strtold (text, NULL) == -5);
+  sprintf (text, "1%020000d.0e-20000", 0);
+  CHECK (strtod (text, NULL) == 1);
+  CHECK (strtold (text, NULL) == 1);
+}
+
+TEST (huge_exponent, 5, "huge exponents give infinity or 0")
+{
+  static const char *const exponents[]
+    = { "5000", "19999", "20000", "2147483648", "4294967296", "4294967297",
+	"99999999999999999999999999999", "000000000000000000000000050000" };
+  for (size_t i = 0; i < sizeof exponents / sizeof *exponents; i++)
+    {
+      char text[80], *end;
+      snprintf (text, sizeof text, "12.5e%s", exponents[i]);
+      CHECK (strtod (text, &end) == INFINITY && *end == '\0');
+      CHECK (strtold (text, &end) == INFINITY && *end == '\0');
+      snprintf (text, sizeof text, "12.5e-%s", exponents[i]);
+      CHECK (strtod (text, &end) == 0 && *end == '\0');
+      CHECK (strtold (text, &end) == 0 && *end == '\0');
+      snprintf (text, sizeof text, "0.00e+%s", exponents[i]);
+      CHECK (strtod (text, &end) == 0 && *end == '\0');
+      CHECK (strtold (text, &end) == 0 && *end == '\0');
+    }
+}
+
 /*** float ***/
 
 FIX (float_range, 5,

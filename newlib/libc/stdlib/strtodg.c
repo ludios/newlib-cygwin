@@ -421,7 +421,7 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 	int dsign, e, e1, e2, emin, esign, finished, i, inex, irv;
 	int j, k, nbits, nd, nd0, nf, nz, nz0, rd, rvbits, rve, rve1, sign;
 	int sudden_underflow;
-	const char *s, *s0, *s1;
+	const char *s, *s0;
 	//double adj, adj0, rv, tol;
 	double adj0, tol;
 	U adj, rv;
@@ -539,16 +539,15 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 				c = *++s;
 			if (c > '0' && c <= '9') {
 				L = c - '0';
-				s1 = s;
 				while((c = *++s) >= '0' && c <= '9')
-					L = 10*L + c - '0';
-				if (s - s1 > 8 || L > 19999)
-					/* Avoid confusion from exponents
-					 * so large that e might overflow.
-					 */
-					e = 19999; /* safe for 16 bit ints */
-				else
-					e = (int)L;
+					if (L < 100000000)
+						L = 10*L + c - '0';
+				/* Avoid confusion from exponents
+				 * so large that e might overflow,
+				 * unless as many digits make up for it.
+				 */
+				i = 19999 + nd + nf;
+				e = L > i ? i : (int)L;
 				if (esign)
 					e = -e;
 				}
