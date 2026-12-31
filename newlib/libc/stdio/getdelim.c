@@ -47,8 +47,7 @@ __getdelim (char **bufptr,
 {
   char *buf;
   char *ptr;
-  size_t newsize, numbytes;
-  int pos;
+  size_t newsize, numbytes, pos;
   int ch;
   int cont;
 
