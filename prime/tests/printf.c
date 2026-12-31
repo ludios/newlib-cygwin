@@ -109,6 +109,13 @@ FIX (numbered_after_invalid, 60, "bytes that aren't a character don't matter")
 		 "hello", "world"));
 }
 
+/* POSIX doesn't define what this does, but it works with glibc, too. */
+FIX (numbered_later, 60, "the first arguments don't need a number")
+{
+  CHECK (narrow ("a b 1.5 a", "%s %2$s %3$g %1$s", "a", "b", 1.5));
+  CHECK (wide ("a b 1.5 a", "%s %2$s %3$g %1$s", "a", "b", 1.5));
+}
+
 /*** Streams ***/
 
 /* Return a stream that writes to the file "file", and has this kind of buffer:

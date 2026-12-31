@@ -1853,7 +1853,7 @@ get_arg (struct _reent *data,
 	      break;
 	    case GETARG: /* we have format specifier */
 	      {
-		numargs &= (MAX_POS_ARGS - 1);
+		numargs %= MAX_POS_ARGS;
 		/* process the specifier and translate it to a type to fetch from varargs */
 		switch (ch)
 		  {
