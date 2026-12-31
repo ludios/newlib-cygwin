@@ -27,6 +27,7 @@ Bug fixes for terminals:
 - A nonblocking `write()` to a pty fails with EAGAIN if the pty is full. In upstream, it waits. And `poll()` and `select()` know that a pty or a FIFO is full, or that output was stopped with Ctrl+S, so that programs don't need a whole CPU core while they wait.
 - If a program passes an invalid pointer to `read()` or `write()`, the terminal no longer hangs. In upstream, it does until the program ends.
 - `open()` on a console no longer fails now and then with EACCES if many programs start at the same time.
+- `select()` and `poll()` fail with EINTR if Ctrl+C interrupts them in a console. In upstream, `errno` can be 0 then.
 - `fork()` no longer fails now and then in a terminal such as tmux while Windows programs start and end in it.
 - `dup()` of a terminal's descriptor no longer makes `read()` return 0 in a process that has no controlling terminal. And a new pty accepts input even if `tcflow()` had stopped that of an earlier one.
 - Opening and closing ptys no longer leaves two or three handles open each time. The same is true for each call of `system()`, `popen()` and `spawn()`, which left one.

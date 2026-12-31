@@ -886,4 +886,19 @@ CONSOLE (FIX, replace_during_poll, 30,
   CHECK (dup2 (fds[0], fd) == fd);
   CHECK (ends (thread, 10000));
 }
+
+CONSOLE (FIX, signal_during_poll, 30, "poll() returns EINTR after Ctrl+C")
+{
+  struct pollfd p = { 0, POLLIN, 0 };
+  CHECK (signal (SIGINT, count_signal) != SIG_ERR);
+  for (int i = 1; i <= 100; i++)
+    {
+      type ("\003");
+      while (signals < i)
+	{
+	  int res = poll (&p, 1, 0);
+	  CHECK (res == 0 || (res < 0 && errno == EINTR));
+	}
+    }
+}
 #endif
