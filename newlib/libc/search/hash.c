@@ -71,6 +71,7 @@ static int   hdestroy(HTAB *);
 static HTAB *init_hash(HTAB *, const char *, const HASHINFO *);
 static int   init_htab(HTAB *, int);
 static __uint16_t next_page(HTAB *, BUFHEAD **);
+static int   save_error(HTAB *, int);
 #if (BYTE_ORDER == LITTLE_ENDIAN)
 static void  swap_header(HTAB *);
 static void  swap_header_copy(HASHHDR *, HASHHDR *);
@@ -583,7 +584,8 @@ hash_get(
 		hashp->error = errno = EINVAL;
 		return (ERROR);
 	}
-	return (hash_access(hashp, HASH_GET, (DBT *)key, data));
+	return (save_error(hashp, hash_access(hashp, HASH_GET, (DBT *)key,
+	    data)));
 }
 
 static int
@@ -606,8 +608,8 @@ hash_put(
 		hashp->error = errno = EPERM;
 		return (ERROR);
 	}
-	return (hash_access(hashp, flag == R_NOOVERWRITE ?
-	    HASH_PUTNEW : HASH_PUT, (DBT *)key, (DBT *)data));
+	return (save_error(hashp, hash_access(hashp, flag == R_NOOVERWRITE ?
+	    HASH_PUTNEW : HASH_PUT, (DBT *)key, (DBT *)data)));
 }
 
 static int
@@ -628,7 +630,8 @@ hash_delete(
 		hashp->error = errno = EPERM;
 		return (ERROR);
 	}
-	return (hash_access(hashp, HASH_DELETE, (DBT *)key, NULL));
+	return (save_error(hashp, hash_access(hashp, HASH_DELETE, (DBT *)key,
+	    NULL)));
 }
 
 /*
@@ -852,7 +855,7 @@ hash_seq(
 			}
 			bufp = __get_buf(hashp, hashp->cbucket, NULL, 0);
 			if (!bufp)
-				return (ERROR);
+				return (save_error(hashp, ERROR));
 			save_bufp = bufp;
 			pageno = 0;
 
@@ -874,7 +877,7 @@ hash_seq(
 			bufp = __get_buf(hashp, pageno, bufp, 0);
 			if (!bufp) {
 				save_bufp->flags &= ~BUF_PIN;
-				return (ERROR);
+				return (save_error(hashp, ERROR));
 			}
 		} else {
 			save_bufp->flags &= ~BUF_PIN;
@@ -889,7 +892,7 @@ hash_seq(
 	if (bp[ndx + 1] < REAL_KEY) {
 		if (__big_keydata(hashp, bufp, key, data)) {
 			save_bufp->flags &= ~BUF_PIN;
-			return (ERROR);
+			return (save_error(hashp, ERROR));
 		}
 		hashp->cpage = next_page(hashp, &bufp);
 		if (!hashp->cpage)
@@ -906,6 +909,18 @@ hash_seq(
 }
 
 /********************************* UTILITIES ************************/
+
+/* If the status is ERROR, remember the reason for dbm_error. */
+static int
+save_error(
+	HTAB *hashp,
+	int status
+)
+{
+	if (status == ERROR)
+		hashp->error = errno;
+	return (status);
+}
 
 /*
  * Returns:

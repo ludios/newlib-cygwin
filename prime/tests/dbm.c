@@ -487,6 +487,25 @@ FIX (iterate_and_replace, 10, "a loop over all keys can replace the values")
   CHECK (count == 200);
 }
 
+/*** Errors ***/
+
+FIX (read_error, 10, "dbm_error() tells that reading failed")
+{
+  DBM *db = create_db ();
+  store (db, text ("key"), 1);
+  db = reopen (db);
+  CHECK (!dbm_error (db));
+  CHECK (close (dbm_dirfno (db)) == 0);
+  CHECK (!dbm_fetch (db, text ("key")).dptr);
+  CHECK (dbm_error (db));
+  dbm_clearerr (db);
+  CHECK (dbm_store (db, text ("key"), value (2), DBM_REPLACE) == -1);
+  CHECK (dbm_error (db));
+  dbm_clearerr (db);
+  CHECK (!dbm_firstkey (db).dptr);
+  CHECK (dbm_error (db));
+}
+
 /*** Opening and closing ***/
 
 FIX (write_only, 10, "dbm_open() accepts O_WRONLY")
