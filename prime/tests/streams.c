@@ -471,6 +471,13 @@ TEST (fmemopen, 10, "fmemopen() reads and writes a buffer")
   CHECK (fclose (f) == 0);
 }
 
+FIX (fmemopen_overwrite, 10, "fmemopen() keeps what follows a write or a seek")
+{
+  CHECK (overwrite ("abcdef", "w", 0, "XY", "XYcdef"));
+  CHECK (overwrite ("abcdef", "w", 2, "", "abcdef"));
+  CHECK (overwrite ("abcdef", "a", 2, "XY", "abcdefXY"));
+}
+
 FIX (fmemopen_full, 10, "Writing at the end of the buffer of fmemopen() fails")
 {
   static const char *const modes[] = { "w", "w+" };

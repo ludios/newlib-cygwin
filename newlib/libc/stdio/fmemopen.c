@@ -46,8 +46,7 @@ NUL byte is additionally written at the last byte of <[buf]> when the
 stream has exceeded <[size]>, so that a write-only <[buf]> is always
 NUL-terminated when the stream is flushed or closed (and the initial
 <[size]> should take this into account).  It is not possible to seek
-outside the bounds of <[size]>.  A NUL byte written during a flush is
-restored to its previous value when seeking elsewhere in the string.
+outside the bounds of <[size]>.
 
 RETURNS
 The return value is an open FILE pointer on success.  On error,
@@ -77,7 +76,6 @@ typedef struct fmemcookie {
   size_t max; /* maximum file size */
   char append; /* nonzero if appending */
   char writeonly; /* 1 if write-only */
-  char saved; /* saved character that lived at pos before write-only NUL */
 } fmemcookie;
 
 /* Read up to non-zero N bytes into BUF from stream described by
@@ -129,20 +127,13 @@ fmemwriter (struct _reent *ptr,
       n = c->max - c->pos;
     }
   /* Now n is the number of bytes being modified, and adjust is 1 if
-     the last byte is NUL instead of from buf.  Write a NUL if
-     write-only; or if read-write, eof changed, and there is still
-     room.  When we are within the file contents, remember what we
-     overwrite so we can restore it if we seek elsewhere later.  */
+     the last byte is NUL instead of from buf.  If eof changed, write a
+     NUL if there is still room.  */
   if (c->pos + n > c->eof)
     {
       c->eof = c->pos + n;
       if (c->eof - adjust < c->max)
-	c->saved = c->buf[c->eof - adjust] = '\0';
-    }
-  else if (c->writeonly)
-    {
-      c->saved = c->buf[c->pos + n - adjust];
-      c->buf[c->pos + n - adjust] = '\0';
+	c->buf[c->eof - adjust] = '\0';
     }
   memcpy (c->buf + c->pos, buf, n - adjust);
   c->pos += n;
@@ -186,19 +177,7 @@ fmemseeker (struct _reent *ptr,
     }
 #endif /* __LARGE64_FILES */
   else
-    {
-      if (c->writeonly && c->pos < c->eof)
-	{
-	  c->buf[c->pos] = c->saved;
-	  c->saved = '\0';
-	}
-      c->pos = offset;
-      if (c->writeonly && c->pos < c->eof)
-	{
-	  c->saved = c->buf[c->pos];
-	  c->buf[c->pos] = '\0';
-	}
-    }
+    c->pos = offset;
   return (_fpos_t) offset;
 }
 
@@ -228,19 +207,7 @@ fmemseeker64 (struct _reent *ptr,
       offset = -1;
     }
   else
-    {
-      if (c->writeonly && c->pos < c->eof)
-	{
-	  c->buf[c->pos] = c->saved;
-	  c->saved = '\0';
-	}
-      c->pos = offset;
-      if (c->writeonly && c->pos < c->eof)
-	{
-	  c->saved = c->buf[c->pos];
-	  c->buf[c->pos] = '\0';
-	}
-    }
+    c->pos = offset;
   return (_fpos64_t) offset;
 }
 #endif /* __LARGE64_FILES */
@@ -294,7 +261,6 @@ _fmemopen_r (struct _reent *ptr,
   /* 9 modes to worry about.  */
   /* w/a, buf or no buf: Guarantee a NUL after any file writes.  */
   c->writeonly = (flags & __SWR) != 0;
-  c->saved = '\0';
   if (!buf)
     {
       /* r+/w+/a+, and no buf: file starts empty.  */
