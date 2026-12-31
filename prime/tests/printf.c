@@ -3,6 +3,7 @@
 #include "test.h"
 #include <locale.h>
 #include <stdarg.h>
+#include <sys/mman.h>
 #include <wchar.h>
 
 /* The last result of printf() and of wprintf() */
@@ -109,12 +110,48 @@ FIX (numbered_after_invalid, 60, "bytes that aren't a character don't matter")
 		 "hello", "world"));
 }
 
+/* Return a copy of the string, with inaccessible memory behind it. */
+static char *
+at_the_end (const char *string)
+{
+  size_t page = sysconf (_SC_PAGESIZE), size = strlen (string) + 1;
+  char *memory = mmap (NULL, 2 * page, PROT_READ | PROT_WRITE,
+		       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  CHECK (memory != MAP_FAILED);
+  CHECK (mprotect (memory + page, page, PROT_NONE) == 0);
+  return memcpy (memory + page - size, string, size);
+}
+
 /* POSIX doesn't define what this does, but it works with glibc, too. */
 FIX (numbered_later, 60, "the first arguments don't need a number")
 {
   CHECK (narrow ("a b 1.5 a", "%s %2$s %3$g %1$s", "a", "b", 1.5));
   CHECK (wide ("a b 1.5 a", "%s %2$s %3$g %1$s", "a", "b", 1.5));
 }
+
+/* glibc returns -1, and Cygwin the text before that. */
+FIX (numbered_unfinished, 60, "a format can end in the middle of a conversion")
+{
+  snprintf (text, sizeof text, at_the_end ("%1$s %"), "hello");
+  snprintf (text, sizeof text, at_the_end ("%1$s %2$-5"), "hello", 1);
+}
+
+#ifdef __CYGWIN__
+/* Linux has no limit. */
+FIX (numbered_too_large, 60, "printf() fails for 0 and above NL_ARGMAX")
+{
+  static const char *const formats[] = {
+    "%1$s %10$d", "%1$s %1$*10$d", "%1$s %123456$d", "%1$s %1$.*123456$s",
+    "%10$d", "%1$s %1$*0$d", "%1$s %1$.*0$d" };
+  wchar_t format[100];
+  for (size_t i = 0; i < sizeof formats / sizeof *formats; i++)
+    {
+      CHECK (snprintf (text, sizeof text, formats[i], "a", 2) == -1);
+      mbstowcs (format, formats[i], 100);
+      CHECK (swprintf (wide_text, 500, format, "a", 2) == -1);
+    }
+}
+#endif
 
 /*** Streams ***/
 

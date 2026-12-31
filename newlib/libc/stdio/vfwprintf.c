@@ -724,7 +724,7 @@ reswitch:	switch (ch) {
 				} while (is_digit (ch));
 
 				if (ch == L'$') {
-					if (n <= MAX_POS_ARGS) {
+					if (n > 0 && n <= MAX_POS_ARGS) {
 						n -= 1;
 						is_pos_arg = 1;
 					}
@@ -776,7 +776,7 @@ reswitch:	switch (ch) {
 					} while (is_digit (ch));
 
 					if (ch == L'$') {
-						if (n <= MAX_POS_ARGS) {
+						if (n > 0 && n <= MAX_POS_ARGS) {
 							n -= 1;
 							is_pos_arg = 1;
 						}
@@ -1962,15 +1962,20 @@ get_arg (struct _reent *data,
 	      --fmt;
 	      /* fallthrough */
 	    case GETPW:  /* we have a variable precision or width to acquire */
+	      numargs %= MAX_POS_ARGS;
 	      args[numargs++].val_int = va_arg (*ap, int);
 	      break;
 	    case NUMBER: /* we have a number to process */
 	      number = (ch - '0');
 	      while ((ch = *fmt) != '\0' && is_digit (ch))
 		{
-		  number = number * 10 + (ch - '0');
+		  if (number <= MAX_POS_ARGS)
+		    number = number * 10 + (ch - '0');
 		  ++fmt;
 		}
+	      /* The caller returns an error when it gets to this one.  */
+	      if (ch == '$' && number > MAX_POS_ARGS)
+		state = DONE;
 	      break;
 	    case SKIPNUM: /* we have a number to skip */
 	      while ((ch = *fmt) != '\0' && is_digit (ch))
@@ -1981,6 +1986,10 @@ get_arg (struct _reent *data,
 	      break; /* do nothing */
 	    }
 	}
+
+      /* the format can end in the middle of a specifier */
+      if (ch == '\0')
+	--fmt;
     }
 
   /* process all arguments up to at least the one we are looking for and if we
