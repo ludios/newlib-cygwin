@@ -603,6 +603,33 @@ FIX (invalid_arguments, 60, "fcntl() checks its arguments")
     }
 }
 
+/* Check that this process can't lock 1 byte at 100 + *offset, but others. */
+static void
+check_locked_byte (void *offset)
+{
+  int fd = open_file ();
+  struct flock range = { .l_type = F_WRLCK, .l_whence = SEEK_SET };
+  CHECK (fcntl (fd, F_GETLK, &range) == 0);
+  CHECK (range.l_type == F_WRLCK && range.l_pid == getppid ());
+  CHECK (range.l_start == 100 + *(int *) offset && range.l_len == 1);
+}
+
+FIX (relative, 60, "fcntl() locks can start before or after the position")
+{
+  int fd = open_file ();
+  CHECK (lseek (fd, 100, SEEK_SET) == 100);
+  for (int offset = -100; offset <= 100; offset += 50)
+    {
+      struct flock range = { .l_type = F_WRLCK, .l_whence = SEEK_CUR,
+			     .l_start = offset, .l_len = 1 };
+      CHECK (fcntl (fd, F_SETLK, &range) == 0);
+      CHECK (succeeds (start_child (check_locked_byte, &offset)));
+      range.l_type = F_UNLCK;
+      CHECK (fcntl (fd, F_SETLK, &range) == 0);
+      check_unlocked ();
+    }
+}
+
 TEST (weaker_and_stronger, 60, "a lock can become shared, and exclusive again")
 {
   start_observer ();

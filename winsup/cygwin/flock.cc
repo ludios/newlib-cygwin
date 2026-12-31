@@ -1035,6 +1035,12 @@ fhandler_base::lock (int a_op, struct flock *fl)
     case SEEK_CUR:
       if ((start = lseek (0, SEEK_CUR)) == ILLEGAL_SEEK)
 	start = 0;
+      if (fl->l_start > 0 && start > OFF_MAX - fl->l_start)
+	{
+	  set_errno (EOVERFLOW);
+	  return -1;
+	}
+      start += fl->l_start;
       break;
 
     case SEEK_END:

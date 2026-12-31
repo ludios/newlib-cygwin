@@ -73,6 +73,7 @@ Other bug fixes:
 - Closing one of two descriptors that share a `flock()` lock no longer drops the lock. In upstream, it does if the process also has an `fcntl()` lock on the file. And with `spawn()`, others can wait for such a lock until the new program ends.
 - `recv()` keeps to the timeout `SO_RCVTIMEO`. In upstream, it waits about a quarter longer.
 - `dup3()` with invalid flags no longer makes other threads hang when they open or close something. Neither do `accept()` and `fcntl()` with an invalid pointer, and `pthread_cancel()` during `dup2()`.
+- `fcntl()` locks the right part of a file if `l_whence` is SEEK_CUR. In upstream, it ignores `l_start` then.
 - `fcntl()` returns -1 instead of 22 if `l_whence` of a lock is invalid, and `socketpair()` closes its descriptors again if it can't return them.
 - After `mmap()` beyond the end of a file, later anonymous mappings no longer fail with ENODEV.
 - `FreeConsole()` no longer breaks Cygwin programs that have opened a console.
