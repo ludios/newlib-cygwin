@@ -66,6 +66,18 @@ FIX (errno_unchanged, 10, "functions with a relative path leave errno alone")
   CHECK (unlink (name) == 0 && errno == EDOM);
 }
 
+FIX (strptime_seconds, 5, "strptime() reads %s, whatever errno is")
+{
+  struct tm tm = { 0 };
+  char *end;
+  setenv ("TZ", "UTC0", 1);
+  errno = EDOM;
+  CHECK ((end = strptime ("1700000000 x", "%s", &tm)) != NULL);
+  CHECK (strcmp (end, " x") == 0);
+  CHECK (tm.tm_year == 123 && tm.tm_mon == 10 && tm.tm_mday == 14);
+  CHECK (tm.tm_hour == 22 && tm.tm_min == 13 && tm.tm_sec == 20);
+}
+
 static void *
 return_soon (void *arg)
 {

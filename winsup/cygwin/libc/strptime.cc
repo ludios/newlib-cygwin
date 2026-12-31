@@ -599,7 +599,7 @@ literal:
 			long long sec;
 			time_t t;
 			char *end;
-			save_errno save;
+			save_errno save (0);
 
 			LEGAL_ALT(0);
 			sec = strtoll_l ((char *)bp, &end, 10, locale);
