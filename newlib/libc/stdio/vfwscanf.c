@@ -1682,7 +1682,12 @@ __SVFWSCANF_R (struct _reent *rptr,
 		  exp_start = p;
 		}
 	      else if (exp_adjust)
-                new_exp = _wcstol_r (rptr, (exp_start + 1), NULL, 10) - exp_adjust;
+		{
+		  new_exp = _wcstol_r (rptr, (exp_start + 1), NULL, 10);
+		  if (new_exp < LONG_MIN / 10) /* avoid an overflow */
+		    new_exp = LONG_MIN / 10;
+		  new_exp -= exp_adjust;
+		}
 	      if (exp_adjust)
 		{
 

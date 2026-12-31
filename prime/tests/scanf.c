@@ -1,6 +1,7 @@
 /* scanf.c: sscanf() and fscanf().  See wscanf.c for wide characters. */
 
 #include "test.h"
+#include <math.h>
 #include <stdarg.h>
 #include <wchar.h>
 
@@ -193,6 +194,17 @@ FIX (hexadecimal_wrong, 5, "0x without digits isn't a number")
   CHECK (d == 0 && strcmp (s, "x5") == 0);
   CHECK (sscanf ("1e0x5", "%lf%s", &d, s) == 2);
   CHECK (d == 1 && strcmp (s, "x5") == 0);
+}
+
+FIX (huge_exponent, 5, "a tiny number with a huge exponent is 0")
+{
+  double d;
+  CHECK (sscanf ("0.05e-9999999999999999999", "%lf", &d) == 1 && d == 0);
+  CHECK (sscanf ("0.05e-9223372036854775807", "%lf", &d) == 1 && d == 0);
+  CHECK (sscanf ("0.05e9999999999999999999", "%lf", &d) == 1);
+  CHECK (d == INFINITY);
+  CHECK (sscanf ("0.05e-000000000000000000001", "%lf", &d) == 1);
+  CHECK (d == .005);
 }
 
 #ifdef __CYGWIN__

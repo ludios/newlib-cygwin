@@ -433,6 +433,17 @@ FIX (hexadecimal_wrong, 5, "0x without digits isn't a number")
   CHECK (d == 1 && strcmp (s, "x5") == 0);
 }
 
+FIX (huge_exponent, 5, "a tiny number with a huge exponent is 0")
+{
+  double d;
+  CHECK (swscanf (L"0.05e-9999999999999999999", L"%lf", &d) == 1 && d == 0);
+  CHECK (swscanf (L"0.05e-9223372036854775807", L"%lf", &d) == 1 && d == 0);
+  CHECK (swscanf (L"0.05e9999999999999999999", L"%lf", &d) == 1);
+  CHECK (d == INFINITY);
+  CHECK (swscanf (L"0.05e-000000000000000000001", L"%lf", &d) == 1);
+  CHECK (d == .005);
+}
+
 TEST (floats, 5, "%f, %lf and %g store the number")
 {
   float f, g;
