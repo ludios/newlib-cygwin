@@ -216,6 +216,32 @@ print_e (struct _reent *ptr,
 
 #ifndef _REENT_ONLY
 
+/* Call _dtoa_r for ecvtbuf and fcvtbuf.  Return infinity and NaN in the way
+   that printf writes them, with a sign, and set *NDIGIT to their length.  */
+
+static char *
+cvt (struct _reent *ptr,
+	double invalue,
+	int mode,
+	int *ndigit,
+	int *decpt,
+	int *sign,
+	char **end)
+{
+  char *p = _dtoa_r (ptr, invalue, mode, *ndigit, decpt, sign, end);
+
+  if (*decpt == 9999)
+    {
+      p = *p == 'I' ? "-inf" : "-nan";
+      *end = p + 4;
+      if (!*sign)
+	p++;
+      *ndigit = *end - p;
+      *decpt = *sign = 0;
+    }
+  return p;
+}
+
 /* Undocumented behaviour: when given NULL as a buffer, return a
    pointer to static space in the rent structure.  This is only to
    support ecvt and fcvt, which aren't ANSI anyway.  */
@@ -233,7 +259,7 @@ fcvtbuf (double invalue,
   char *end;
   int done = 0;
 
-  p = _dtoa_r (reent, invalue, 3, ndigit, decpt, sign, &end);
+  p = cvt (reent, invalue, 3, &ndigit, decpt, sign, &end);
 
   if (fcvt_buf == NULL)
     {
@@ -288,6 +314,8 @@ ecvtbuf (double invalue,
   char *end;
   int done = 0;
 
+  p = cvt (reent, invalue, 2, &ndigit, decpt, sign, &end);
+
   if (fcvt_buf == NULL)
     {
       if (_REENT_CVTLEN(reent) <= ndigit)
@@ -303,8 +331,6 @@ ecvtbuf (double invalue,
     }
 
   save = fcvt_buf;
-
-  p = _dtoa_r (reent, invalue, 2, ndigit, decpt, sign, &end);
 
   /* Now copy */
 

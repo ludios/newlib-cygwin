@@ -45,7 +45,8 @@ they record the location of the decimal point in <<*<[decpt]>>>, and
 the sign of the number in <<*<[sgn]>>>.  After formatting a number,
 <<*<[decpt]>>> contains the number of digits to the left of the
 decimal point.  <<*<[sgn]>>> contains <<0>> if the number is positive,
-and <<1>> if it is negative.
+and <<1>> if it is negative.  Infinity and NaN give the same text as
+with <<printf>>, including the sign, and <<0>> in both.
 
 RETURNS
 All four functions return a pointer to the new string containing a

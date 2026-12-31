@@ -68,3 +68,22 @@ FIX (fcvt_large, 10, "fcvt() doesn't write behind its buffer for large numbers")
       CHECK (memcmp (blocks[i], filled, sizeof filled) == 0);
     }
 }
+
+FIX (infinite, 10, "ecvt() and fcvt() add no zeros to \"inf\" and \"nan\"")
+{
+  static const struct { double value; const char *name; } cases[] = {
+    { INFINITY, "inf" }, { -INFINITY, "-inf" }, { NAN, "nan" }, { -NAN, "-nan" }
+  };
+  int decpt, sign;
+  for (int i = 0; i < 4; i++)
+    {
+      for (int count = 1; count < 20; count += 6)
+	{
+	  /* The sign is in the text. */
+	  CHECK (strcmp (ecvt (cases[i].value, count, &decpt, &sign),
+			 cases[i].name) == 0 && decpt == 0 && sign == 0);
+	  CHECK (strcmp (fcvt (cases[i].value, count, &decpt, &sign),
+			 cases[i].name) == 0 && decpt == 0 && sign == 0);
+	}
+    }
+}
