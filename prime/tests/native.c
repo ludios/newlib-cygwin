@@ -988,6 +988,69 @@ RARE (fork_in_terminal, 60,
     }
 }
 
+static void *
+keep_reading (void *unused UNUSED)
+{
+  while (!done)
+    {
+      char keys[100];
+      (void) !read (0, keys, sizeof keys);
+      sleep_ms (1);	/* Meanwhile, the Windows program gets the input. */
+    }
+  return NULL;
+}
+
+static void
+start_while_reading (void)
+{
+  struct termios cooked;
+  CHECK (tcgetattr (0, &cooked) == 0);
+  make_raw ();
+  pid_t pid = start_cmd ("echo ready& for /l %i in () do @set /p x=");
+  CHECK (readable (0, 20000));
+  CHECK (fcntl (0, F_SETFL, O_RDWR | O_NONBLOCK) == 0);
+  pthread_t thread = start_thread (keep_reading, NULL);
+  for (int i = 0; i < 50; i++)
+    {
+      CHECK (spawnl (_P_WAIT, "/bin/true", "true", NULL) == 0);
+    }
+  done = true;
+  CHECK (ends (thread, 10000));
+  CHECK (tcsetattr (0, TCSANOW, &cooked) == 0);
+  CHECK (kill (pid, SIGTERM) == 0);
+  CHECK (waitpid (pid, NULL, 0) == pid);
+  say ("ended");
+}
+
+static void *
+keep_typing (void *unused UNUSED)
+{
+  while (!done)
+    {
+      write_keys (&terminal, "x\r");
+      sleep_ms (1);
+    }
+  return NULL;
+}
+
+/* Whoever moves input from a Windows program to a Cygwin program or back needs
+   two locks.  A program that is just starting does that, too. */
+RARE (start_while_moving_input, 60,
+      "a program can start others while it takes input from a Windows program")
+{
+  for (int pcon = 0; pcon < 2; pcon++)
+    {
+      done = false;
+      start_terminal (&terminal, start_while_reading, pcon);
+      expect (&terminal, "ready");
+      pthread_t thread = start_thread (keep_typing, NULL);
+      expect (&terminal, "ended");
+      done = true;
+      CHECK (ends (thread, 10000));
+      finish (&terminal);
+    }
+}
+
 /* Let the standard output be another open file of the terminal, or closed. */
 static void *
 reopen_terminal (void *unused UNUSED)

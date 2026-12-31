@@ -2042,10 +2042,12 @@ void create_attach_mutex (void);
 DWORD acquire_attach_mutex (DWORD t);
 void release_attach_mutex (void);
 
-/* Hold this while starting a Cygwin process, until it has initialized itself.
-   Another thread might be attached to the console of a Windows program for a
-   moment.  If the new process inherited that one, and it disappeared, Windows
-   would end the process with STATUS_DLL_INIT_FAILED. */
+/* Hold this while creating a Cygwin process.  Another thread might be attached
+   to the console of a Windows program for a moment.  If the new process
+   inherited that one, and it disappeared, Windows would end the process with
+   STATUS_DLL_INIT_FAILED.
+   Don't hold it until the process has initialized itself:  That can wait for
+   the input_mutex of a pty, whose owner might be a thread that waits here. */
 class attach_mutex_guard
 {
   bool held;

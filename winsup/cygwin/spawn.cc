@@ -682,6 +682,8 @@ child_info_spawn::worker (const char *prog_arg, const char *const *argv,
 	    }
 	}
 
+      console_lock.release ();
+
       if (mode != _P_OVERLAY)
 	SetHandleInformation (my_wr_proc_pipe, HANDLE_FLAG_INHERIT,
 			      HANDLE_FLAG_INHERIT);
@@ -839,7 +841,6 @@ child_info_spawn::worker (const char *prog_arg, const char *const *argv,
 	   wait for it to exit in maybe_set_exit_code_from_windows(). */
 	synced = iscygwin () ? sync (pi.dwProcessId, pi.hProcess, INFINITE) : true;
       cygheap->unlock ();
-      console_lock.release ();
 
       switch (mode)
 	{

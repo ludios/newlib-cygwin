@@ -395,6 +395,8 @@ frok::parent (volatile char * volatile stack_here)
 			   &si,
 			   &pi);
 
+      console_lock.release ();	/* A retry does without it. */
+
       if (rc)
 	debug_printf ("forked pid %u", pi.dwProcessId);
       else
@@ -435,8 +437,6 @@ frok::parent (volatile char * volatile stack_here)
 	}
       break;
     }
-
-  console_lock.release ();
 
   /* Restore impersonation */
   cygheap->user.reimpersonate ();
