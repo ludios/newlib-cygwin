@@ -1,0 +1,117 @@
+/* libm.c: tests of the mathematical functions, except for complex numbers
+
+   test.h describes how to run them. */
+
+#include "test.h"
+#include <fenv.h>
+#include <float.h>
+#include <math.h>
+
+/* The compiler must not calculate the results itself. */
+static double
+opaque (double x)
+{
+  volatile double y = x;
+  return y;
+}
+
+/* Whether an expression sets errno to that, and has that value.  NAN stands for
+   any NaN. */
+#define RETURNS(expression, value, error) \
+  (errno = 0, is_same (expression, value) && errno == (error))
+
+static bool
+is_same (long double a, long double b)
+{
+  return isnan (b) ? isnan (a) : a == b && !signbit (a) == !signbit (b);
+}
+
+FIX (llround, 5, "llround() returns big numbers exactly")
+{
+  CHECK (llround (opaque (1e18)) == 1000000000000000000);
+  CHECK (llround (opaque (-1e18)) == -1000000000000000000);
+  CHECK (llround (opaque (0x1.fffffffffffffp62)) == 0x7ffffffffffffc00);
+  CHECK (llround (opaque (0x1.fffffffffffffp52)) == 0x1fffffffffffff);
+  CHECK (llround (opaque (0x1.00000001p53)) == 0x20000000200000);
+  CHECK (llround (opaque (-2.5)) == -3 && llround (opaque (0.4)) == 0);
+  CHECK (lround (opaque (1e18)) == 1000000000000000000);
+}
+
+FIX (tgamma, 5, "tgamma() and tgammaf() of an integer return a factorial")
+{
+  double factorial = 1;
+  for (int i = 1; i <= 23; factorial *= i++)
+    {
+      CHECK (RETURNS (tgamma (opaque (i)), factorial, 0));
+      CHECK (RETURNS (tgammaf (opaque (i)), (float) factorial, 0));
+    }
+  CHECK (RETURNS (tgamma (opaque (0.5)), 0x1.c5bf891b4ef6bp+0, 0));
+  CHECK (RETURNS (tgammaf (opaque (0.5)), 0x1.c5bf8ap+0f, 0));
+  CHECK (RETURNS (tgamma (INFINITY), INFINITY, 0));
+  CHECK (RETURNS (tgammaf (INFINITY), INFINITY, 0));
+}
+
+FIX (tgamma_error, 5, "tgamma() returns NaN for negative integers")
+{
+  static const double poles[] = { -1, -2, -100, -1e10, -1e300, -INFINITY };
+  for (size_t i = 0; i < sizeof poles / sizeof *poles; i++)
+    {
+      double x = opaque (poles[i]);
+      feclearexcept (FE_ALL_EXCEPT);
+      CHECK (RETURNS (tgamma (x), NAN, EDOM));
+      CHECK (fetestexcept (FE_INVALID));
+      feclearexcept (FE_ALL_EXCEPT);
+      CHECK (RETURNS (tgammaf (x), NAN, EDOM));
+      CHECK (fetestexcept (FE_INVALID));
+    }
+  CHECK (RETURNS (tgamma (opaque (0)), INFINITY, ERANGE));
+  CHECK (RETURNS (tgamma (opaque (-0.0)), -INFINITY, ERANGE));
+  CHECK (RETURNS (tgammaf (opaque (-0.0)), -INFINITY, ERANGE));
+  CHECK (RETURNS (tgamma (opaque (172)), INFINITY, ERANGE));
+  CHECK (RETURNS (tgamma (opaque (1e300)), INFINITY, ERANGE));
+  CHECK (RETURNS (tgammaf (opaque (36)), INFINITY, ERANGE));
+  CHECK (RETURNS (tgamma (opaque (-200.5)), -0.0, ERANGE));
+  CHECK (RETURNS (tgamma (opaque (-2001.5)), 0, ERANGE));
+  CHECK (RETURNS (tgammal (opaque (-2000.5)), -0.0L, ERANGE));
+}
+
+static const int modes[] =
+  { FE_TONEAREST, FE_TOWARDZERO, FE_UPWARD, FE_DOWNWARD };
+
+/* Check nextafter() etc. for a type.  LEAST is the smallest number above 0. */
+#define CHECK_NEXTAFTER(function, type, INFINITE, MAX, MIN, EPSILON, LEAST) \
+  for (size_t i = 0; i < sizeof modes / sizeof *modes; i++) \
+    { \
+      volatile type max = MAX, min = MIN, least = LEAST, one = 1, zero = 0; \
+      CHECK (fesetround (modes[i]) == 0); \
+      feclearexcept (FE_ALL_EXCEPT); \
+      CHECK (RETURNS (function (max, INFINITE), INFINITE, ERANGE)); \
+      CHECK (RETURNS (function (-max, -INFINITE), -INFINITE, ERANGE)); \
+      CHECK (fetestexcept (FE_OVERFLOW)); \
+      feclearexcept (FE_ALL_EXCEPT); \
+      CHECK (RETURNS (function (min, zero), MIN - LEAST, ERANGE)); \
+      CHECK (fetestexcept (FE_UNDERFLOW)); \
+      feclearexcept (FE_ALL_EXCEPT); \
+      CHECK (RETURNS (function (least, zero), zero, ERANGE)); \
+      CHECK (fetestexcept (FE_UNDERFLOW)); \
+      feclearexcept (FE_ALL_EXCEPT); \
+      CHECK (RETURNS (function (one, INFINITE), 1 + EPSILON, 0)); \
+      CHECK (RETURNS (function (INFINITE, zero), MAX, 0)); \
+      CHECK (RETURNS (function (one, one), one, 0)); \
+      CHECK (!fetestexcept (FE_ALL_EXCEPT)); \
+      CHECK (RETURNS (function (zero, -one), -LEAST, 0)); \
+    }
+
+FIX (nextafter, 5, "nextafter() reaches infinity, and reports range errors")
+{
+  CHECK_NEXTAFTER (nextafterf, float, INFINITY, FLT_MAX, FLT_MIN, FLT_EPSILON,
+		   0x1p-149f);
+  CHECK_NEXTAFTER (nexttowardf, float, INFINITY, FLT_MAX, FLT_MIN, FLT_EPSILON,
+		   0x1p-149f);
+  CHECK_NEXTAFTER (nextafter, double, INFINITY, DBL_MAX, DBL_MIN, DBL_EPSILON,
+		   0x1p-1074);
+  CHECK_NEXTAFTER (nexttoward, double, INFINITY, DBL_MAX, DBL_MIN, DBL_EPSILON,
+		   0x1p-1074);
+  CHECK_NEXTAFTER (nextafterl, long double, INFINITY, LDBL_MAX, LDBL_MIN,
+		   LDBL_EPSILON, 0x1p-16445L);
+}
