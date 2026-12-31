@@ -183,6 +183,31 @@ TEST (short_years, 10, "%Y and %G only add zeros to a year with a width")
   CHECK (writes (&tm, "%4Y %06G", "-004 -00004"));
 }
 
+#ifdef __CYGWIN__
+FIX (plus, 10, "the + flag writes a sign if the year may have more digits")
+{
+  /* These are from the table in POSIX.1-2024.  glibc doesn't have the flag. */
+  static const struct { int year; const char *format, *expected; } cases[] = {
+    { 1970, "%+4Y", "1970" }, { 270, "%+4Y", "0270" },
+    { 12345, "%+4Y", "+12345" }, { 270, "%+5Y", "+0270" },
+    { 270, "%+3C%y", "+0270" }, { 12345, "%+5Y", "+12345" },
+    { 12345, "%+4C%y", "+12345" }, { 12345, "%06Y", "012345" },
+    { 12345, "%04C%y", "012345" }, { 123456, "%08Y", "00123456" },
+    { 123456, "%06C%y", "00123456" }, { 123456, "%+8Y", "+0123456" },
+    { 123456, "%+6C%y", "+0123456" },
+    /* And these aren't. */
+    { 27, "%+4Y", "0027" }, { 1970, "%+C", "19" }, { 1970, "%+6G", "+01970" },
+    { 1970, "%+10F", "1970-06-15" }, { 1970, "%+11F", "+1970-06-15" },
+    { -600, "%+5Y", "-0600" }, { -600, "%+3C", "-06" }
+  };
+  for (size_t i = 0; i < sizeof cases / sizeof *cases; i++)
+    {
+      struct tm tm = TM (cases[i].year, 6, 15, 7, 8, 9);
+      CHECK (writes (&tm, cases[i].format, cases[i].expected));
+    }
+}
+#endif
+
 FIX (offset, 10, "%z writes the sign of an offset of less than an hour")
 {
   static const char *const cases[][2] = {

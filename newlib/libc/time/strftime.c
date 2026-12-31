@@ -871,7 +871,7 @@ recurse:
 		if (pad) /* '0' or '+' */
 		  {
 		    fmt = CQ("%s%0.*d");
-		    if (century >= 100 && pad == CQ('+'))
+		    if ((century >= 100 || width > 2) && pad == CQ('+'))
 		      pos = "+";
 		  }
 		if (width < 2)
@@ -882,7 +882,8 @@ recurse:
 						   century, *alt_digits)))
 #endif /* _WANT_C99_TIME_FORMATS */
 		  len = snprintf (&s[count], maxsize - count, fmt,
-				  neg ? "-" : pos, width - neg, century);
+				  neg ? "-" : pos,
+				  (int) width - (neg || *pos), century);
 	      }
             CHECK_LENGTH ();
 	  }
@@ -990,7 +991,7 @@ recurse:
 	    unsigned p_year = century * 100 + year;
 	    if (sign)
 	      *fmt++ = CQ('-');
-	    else if (pad == CQ('+') && p_year >= 10000)
+	    else if (pad == CQ('+') && (p_year >= 10000 || width > 4))
 	      {
 		*fmt++ = CQ('+');
 		sign = 1;
@@ -1291,7 +1292,7 @@ recurse:
 		  *fmt++ = CQ('-');
 		  year = UINT_MAX - year + 1;
 		}
-	      else if (pad == CQ('+') && year >= 10000)
+	      else if (pad == CQ('+') && (year >= 10000 || width > 4))
 		{
 		  *fmt++ = CQ('+');
 		  sign = 1;
