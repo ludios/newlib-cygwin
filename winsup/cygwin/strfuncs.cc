@@ -800,7 +800,6 @@ __gb18030_mbtowc (struct _reent *r, wchar_t *pwc, const char *s, size_t n,
   wchar_t wres[2], dummy;
   unsigned char ch;
   int ret, len, ocount;
-  size_t ncopy;
 
   if (state->__count < 0 || (state->__count > (int) sizeof state->__value.__wchb
 			     && state->__count != 18030))
@@ -816,6 +815,9 @@ __gb18030_mbtowc (struct _reent *r, wchar_t *pwc, const char *s, size_t n,
       pwc = NULL;
     }
 
+  if (!pwc)
+    pwc = &dummy;
+
   if (state->__count == 18030)
     {
       /* Return second half of the surrogate pair */
@@ -824,19 +826,22 @@ __gb18030_mbtowc (struct _reent *r, wchar_t *pwc, const char *s, size_t n,
       return 1;
     }
 
-  ncopy = MIN (MIN (n, MB_CUR_MAX),
-	       sizeof state->__value.__wchb - state->__count);
-  memcpy (state->__value.__wchb + state->__count, s, ncopy);
+  /* Don't read beyond the end of the character, because the memory there
+     might not be accessible.  Another byte follows on the first and the third
+     one if they are in [81-fe], and on the second one if it's in [30-39]. */
   ocount = state->__count;
-  state->__count += ncopy;
+  while (n-- > 0 && state->__count < (int) sizeof state->__value.__wchb)
+    {
+      ch = *s++;
+      state->__value.__wchb[state->__count++] = ch;
+      if (state->__count % 2 ? ch < 0x81 || ch > 0xfe : ch < 0x30 || ch > 0x39)
+	break;
+    }
   s = (char *) state->__value.__wchb;
   n = state->__count;
 
   if (n == 0) /* Incomplete multibyte sequence */
     return -2;
-
-  if (!pwc)
-    pwc = &dummy;
 
   /* Check if input is a valid GB18030 char (per FreeBSD):
    * Single byte:         [00-7f]

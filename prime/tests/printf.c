@@ -322,6 +322,103 @@ TEST (too_long, 60, "swprintf() fails if the text doesn't fit")
 #endif
 }
 
+/*** Strings ***/
+
+TEST (precision, 60, "a string can have a precision")
+{
+  static const char string[3] = "abc"; /* without a NUL */
+  static const wchar_t wide_string[3] = L"abc";
+  CHECK (setlocale (LC_ALL, "C.UTF-8"));
+  CHECK (narrow ("ab abc  ab", "%.2s %.3s %3.2ls", string, string, wide_string));
+  CHECK (wide ("ab abc  ab", "%.2s %.3s %3.2ls", string, string, wide_string));
+  /* printf() counts bytes, and wprintf() characters. */
+  CHECK (narrow ("h\u00e9 h", "%.3s %.2ls", "h\u00e9llo", L"h\u00e9llo"));
+  CHECK (wide ("h\u00e9l h\u00e9l", "%.3s %.3ls", "h\u00e9llo", L"h\u00e9llo"));
+}
+
+#ifdef __CYGWIN__
+/* 1, 2 and 4 bytes, and "!" */
+#define GB18030_STRING "a\xc4\xe3\x94\x39\xfc\x36!"
+#define GB18030_WIDE L"a\u4f60\xd83d\xde00!"
+
+FIX (gb18030, 60, "strings in GB18030 can contain surrogate pairs")
+{
+  CHECK (setlocale (LC_ALL, "zh_CN.GB18030"));
+  CHECK (swprintf (wide_text, 500, L"%s", GB18030_STRING) == 5);
+  CHECK (wcscmp (wide_text, GB18030_WIDE) == 0);
+  CHECK (swprintf (wide_text, 500, L"%.7s", GB18030_STRING) == 5);
+  CHECK (wcscmp (wide_text, GB18030_WIDE) == 0);
+  CHECK (swprintf (wide_text, 500, L"%.2s", GB18030_STRING) == 2);
+  CHECK (wcscmp (wide_text, L"a\u4f60") == 0);
+  CHECK (mbstowcs (NULL, GB18030_STRING, 0) == 5);
+  CHECK (mblen (GB18030_STRING + 3, MB_CUR_MAX) > 0);
+}
+
+FIX (gb18030_end, 60, "converting from GB18030 doesn't read behind the string")
+{
+  static const char *const strings[] = { "a", "abc", "\xc4\xe3", "" };
+  CHECK (setlocale (LC_ALL, "zh_CN.GB18030"));
+  for (size_t i = 0; i < sizeof strings / sizeof *strings; i++)
+    {
+      int length = mbstowcs (NULL, strings[i], 0);
+      CHECK (length >= 0);
+      CHECK (swprintf (wide_text, 500, L"%.9s", at_the_end (strings[i]))
+	     == length);
+    }
+}
+
+/* Convert the string to wide characters, with that many bytes in each call,
+   and compare the result. */
+static bool
+converts (const char *string, size_t size, const wchar_t *expected)
+{
+  mbstate_t state = { };
+  const char *end = string + strlen (string);
+  while (string < end)
+    {
+      wchar_t c;
+      size_t rest = end - string, n = size < rest ? size : rest;
+      size_t length = mbrtowc (&c, string, n, &state);
+      CHECK (length != (size_t) -1 && length != 0);
+      string += length == (size_t) -2 ? n : length;
+      if (length != (size_t) -2 && c != *expected++)
+	{
+	  return false;
+	}
+    }
+  return mbsinit (&state) && *expected == 0;
+}
+
+TEST (gb18030_pieces, 60, "characters in GB18030 can come in pieces")
+{
+  char string[MB_LEN_MAX + 1];
+  wchar_t expected[3] = L"";
+  CHECK (setlocale (LC_ALL, "zh_CN.GB18030"));
+  for (int c = 1; c < 0x10000; c++)
+    {
+      expected[0] = c;
+      if (wcstombs (string, expected, sizeof string) != (size_t) -1)
+	{
+	  for (int size = 1; size <= 4; size++)
+	    {
+	      CHECK (converts (string, size, expected));
+	    }
+	}
+    }
+  /* mbrtowc() can't return both halves of a pair for the last byte alone. */
+  CHECK (converts (GB18030_STRING, 2, GB18030_WIDE));
+  CHECK (converts (GB18030_STRING, 4, GB18030_WIDE));
+  CHECK (converts (GB18030_STRING, 10, GB18030_WIDE));
+  mbstate_t state = { };
+  CHECK (mbrtowc (expected, "\xff", 1, &state) == (size_t) -1);
+  CHECK (mbrtowc (expected, "\x81\x30\x20", 3, &state) == (size_t) -1);
+  CHECK (mbrtowc (expected, "\x81\x30\x81\x41", 4, &state) == (size_t) -1);
+  CHECK (mbrtowc (expected, "\x81\x7f", 2, &state) == (size_t) -1);
+  CHECK (mbrtowc (expected, "\x81", 2, &state) == (size_t) -1);
+  CHECK (mbrtowc (expected, "", 1, &state) == 0);
+}
+#endif
+
 /*** Numbers ***/
 
 #ifdef __CYGWIN__
