@@ -64,6 +64,13 @@ compare (const char *name, double x, double y, double complex result,
   (GIVES (function, x, y, real, imaginary) \
    && GIVES_FLOAT (function##f, x, y, real, imaginary))
 
+/* The same for long double, but only as exact as double */
+#define GIVES_LONG(function, x, y, real, imaginary) \
+  compare (#function, x, y, \
+	   function (__builtin_complex ((long double) unknown (x), \
+					(long double) unknown (y))), \
+	   real, imaginary, DBL_EPSILON)
+
 /*** Arcus tangent ***/
 
 TEST (catan, 10, "catan() and catanh() of ordinary numbers")
@@ -367,4 +374,15 @@ FIX (clog_infinite, 10, "clog() and cpow() don't replace infinity by a NaN")
   CHECK (BOTH_GIVE (clog10, NAN, INFINITY, INFINITY, NAN));
   CHECK (creal (cpow (unknown (10), 10000)) == INFINITY);
   CHECK (crealf (cpowf (unknown (10), 10000)) == INFINITY);
+}
+
+/*** The functions for long double, which have code of their own ***/
+
+FIX (asinhl, 10, "asinhl() of zero and of huge numbers")
+{
+  volatile long double zero = 0, huge = 1e3000L;
+  CHECK (asinhl (zero) == 0 && !signbit (asinhl (zero)));
+  CHECK (asinhl (-zero) == 0 && signbit (asinhl (-zero)));
+  CHECK (fabsl (asinhl (huge) - 6908.448426162702L) < 1e-9L);
+  CHECK (fabsl (asinhl (-huge) + 6908.448426162702L) < 1e-9L);
 }
