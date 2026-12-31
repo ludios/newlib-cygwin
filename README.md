@@ -56,7 +56,7 @@ Bug fixes for sockets:
     - A listening socket still accepts clients if the program calls `connect()` on it by mistake. In upstream, it rejects all of them then.
 - `connect()` can be called again after it failed or was interrupted by a signal. And it returns if another thread polls the same socket. In upstream, it can wait forever then, or return the wrong result.
 - A child can call `connect()` on a socket that its parent has made, and then both can use it, also with `SO_PEERCRED`. In upstream, that fails with Unix domain sockets, and with others, even a nonblocking `connect()` waits, for up to 21 seconds.
-- `shutdown()` and `getpeername()` work in each process that has the socket, and with duplicates of the descriptor. In upstream, they sometimes fail with ENOTCONN. For example, a server might never see the end of what bash has sent with `/dev/tcp`.
+- `shutdown()` and `getpeername()` work in each process that has the socket, and with duplicates of the descriptor, though the name of a Unix domain socket can be empty then. In upstream, they sometimes fail with ENOTCONN. For example, a server might never see the end of what bash has sent with `/dev/tcp`.
 - `recv()` with MSG_WAITALL returns when the other side closes the connection. In upstream, it uses a whole CPU core forever.
 - `recv()` fails at once if a TCP or Unix stream socket isn't connected. In upstream, it waits forever, or fails with EAGAIN, so the `ssl` module of Python 3.12 can't wrap a socket before it is connected.
 - After `shutdown()` with SHUT_RD, `connect()` still works, and `recv()` returns 0 if there is nothing to read. In upstream, `connect()` fails, and `recv()` can hang then, and not even SIGKILL ends it.
@@ -85,8 +85,8 @@ Other bug fixes:
 - Timers made with `timerfd_create()` also work in child processes. In upstream, `read()` fails there, unless the flag `TFD_CLOEXEC` is set.
 - `signalfd()` also reports SIGHUP, SIGILL and SIGTRAP.
 - `timerfd_create()` and `signalfd()` respect TFD_NONBLOCK and SFD_NONBLOCK. And `poll()` no longer reports a timer that has gone off before it was stopped.
-- If `timerfd_settime()` gets an invalid pointer for the old value, other threads and processes that use the timer no longer hang.
-- If a program plays or records sound with `/dev/dsp`, its child processes no longer hang when they exit or start another program. Neither does the program itself if a signal handler closes the device during `write()`. And a signal without SA_RESTART ends `write()`.
+- If `timerfd_settime()` gets an invalid pointer for the old value, other threads and processes that use the timer no longer hang. And `ioctl()` with `TFD_IOC_SET_TICKS` returns -1 if it fails.
+- If a program plays or records sound with `/dev/dsp`, its child processes no longer hang when they exit or start another program. Neither does the program itself if a signal handler closes the device during `write()`. And a signal without SA_RESTART ends `read()` and `write()`.
 - `open()` on `/dev/dsp` fails if there is no sound device, and invalid pointers make its functions fail with EFAULT instead of crashing the program.
 
 The [commit messages](https://github.com/ludios/newlib-cygwin/commits/prime) have the details, and the [notes](ai-notes/Testing%20a%20DLL%20and%20known%20bugs.md) list the bugs that are left. None of this has been sent upstream.
@@ -105,7 +105,7 @@ This needs Docker, and nothing else. It takes a few minutes the first time, and 
 
 The script finds your Cygwin by itself, whether it is in `C:\cygwin64`, `C:\cygwin`, or elsewhere. If it doesn't, give it the directory: `install.cmd D:\cygwin64`. It shows which programs still use Cygwin, if any, and can end them. It keeps the DLL that it replaces, and puts it back by itself if Cygwin programs don't start with the new one.
 
-To check that everything works, run `test/run-all` from `dist/` in a Cygwin terminal. It takes about 6 minutes. The most important part is `test/pty`, which takes about a minute. On Windows versions before 10 1809, some of the tests with Windows programs fail, and before 10 1803, the two of the speed of output, too.
+To check that the fixes work on your Windows, run `test/run-all` from `dist/` in a Cygwin terminal. It takes about 6 minutes. The most important part is `test/pty`, which takes about a minute. The other tests need a Windows VM: `./test-dll -h` tells about them. On Windows versions before 10 1809, some of the tests with Windows programs fail, and before 10 1803, the two of the speed of output, too.
 
 To check which DLL you have, run `uname -r`. For this one, it prints something like `3.7.0-dev-704-g83e10cb734f4.x86_64`: the last part is the commit that it was built from.
 
