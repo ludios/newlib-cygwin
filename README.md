@@ -82,6 +82,7 @@ Other bug fixes:
 - If a signal handler calls `fork()` while the program waits in `recv()`, or in `read()` on a timer, the child can go on with it, too. In upstream, that fails or hangs.
 - If two threads call `posix_openpt()` at the same time, each gets a pty of its own. In upstream, they often get the same one.
 - Timers made with `timerfd_create()` also work in child processes. In upstream, `read()` fails there, unless the flag `TFD_CLOEXEC` is set.
+- `signalfd()` also reports SIGHUP, SIGILL and SIGTRAP.
 - `timerfd_create()` and `signalfd()` respect TFD_NONBLOCK and SFD_NONBLOCK. And `poll()` no longer reports a timer that has gone off before it was stopped.
 - If `timerfd_settime()` gets an invalid pointer for the old value, other threads and processes that use the timer no longer hang.
 - If a program plays or records sound with `/dev/dsp`, its child processes no longer hang when they exit or start another program. Neither does the program itself if a signal handler closes the device during `write()`. And a signal without SA_RESTART ends `write()`.

@@ -33,7 +33,7 @@ fhandler_signalfd::signalfd (const sigset_t *mask, int flags)
 {
   __try
     {
-      sigset = *mask & ~(SIGKILL | SIGSTOP);
+      sigset = *mask & ~(SIGTOMASK (SIGKILL) | SIGTOMASK (SIGSTOP));
     }
   __except (EINVAL)
     {

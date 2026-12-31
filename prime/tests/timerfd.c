@@ -152,6 +152,28 @@ FIX (nonblocking, 30, "TFD_NONBLOCK and SFD_NONBLOCK let read() fail at once")
     }
 }
 
+FIX (signals, 30, "signalfd() reports each signal")
+{
+  static const int wanted[] = { SIGHUP, SIGILL, SIGTRAP, SIGUSR1, SIGTERM };
+  sigset_t set;
+  sigemptyset (&set);
+  for (int i = 0; i < 5; i++)
+    {
+      sigaddset (&set, wanted[i]);
+    }
+  CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+  int fd = signalfd (-1, &set, 0);
+  for (int i = 0; i < 5; i++)
+    {
+      struct signalfd_siginfo info;
+      CHECK (!readable (fd, 0));
+      CHECK (kill (getpid (), wanted[i]) == 0);
+      CHECK (readable (fd, 10000));
+      CHECK (read (fd, &info, sizeof info) == sizeof info);
+      CHECK (info.ssi_signo == (unsigned) wanted[i]);
+    }
+}
+
 static void *
 set_later (void *fd)
 {
