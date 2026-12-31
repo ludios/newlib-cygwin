@@ -4,7 +4,7 @@
 
 - The programs in `prime/tests/`: 469 tests, one topic each. Most of them also run on Linux, which shows that they expect the right thing. About half are of the kind `FIX` or `RARE`: they fail with the official DLL, a `RARE` one only sometimes.
 - `random`: does random things with pipes, FIFOs, sockets, ptys and locks in several processes, and prints what happened. It has no threads within a process, because the order of what they do isn't the same each time. The output must be the same as on Linux. Run more of it after a big change, e.g. `./test-dll random 1000 10000`. If a number shows a difference, it does so again when repeated, unless it is a race.
-- `programs`: tmux, ssh, vim, bash, git, httpd etc., in terminals, with several Windows programs.
+- `programs`: tmux, ssh, vim, bash, git, httpd etc., in terminals, with several Windows programs. Two of the 59 are skipped on Cygwin, because it no longer offers Python 2.7, and its `pinentry` opens a window.
 - `winsup`: Cygwin's own test suite, which knows little about what this fork changes, but much about the rest.
 
 To run `programs.py` on Linux, use `nix-shell -p vim gnupg apacheHttpd ruby expect screen autossh dash netcat-openbsd pinentry-curs xz less nano --run "python3 prime/tests/programs.py"`, with `HTTPD_MODULES` set to the directory `modules` of the package apacheHttpd.

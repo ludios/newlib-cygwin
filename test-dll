@@ -43,9 +43,9 @@ MIRROR = "https://mirrors.kernel.org/sourceware/cygwin/"
 
 # What programs.py uses
 PACKAGES = """aria2 autossh bash curl dash expect gcc-core git gnupg2 httpd
-    httpd-tools less make nano netcat openssh perl pinentry procps-ng pv
-    python27 python312 python38 python39 rsync ruby screen socat tig tmux
-    util-linux vim wget zsh"""
+    httpd-tools less make nano netcat openssh perl procps-ng pv python312
+    python38 python39 rsync ruby screen socat tig tmux util-linux vim wget
+    zsh"""
 
 # Those of Cygwin's own tests that fail, whatever the DLL
 WINSUP_FAILURES = {
