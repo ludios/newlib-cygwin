@@ -1084,10 +1084,11 @@ peek_fifo (select_record *s, bool from_select)
 
   int gotone = 0;
   fhandler_fifo *fh = (fhandler_fifo *) s->fh;
-  bool hup_on_read = s->hup_selected
-		     && (fh->get_flags () & O_ACCMODE) != O_WRONLY;
+  /* A writer mustn't call take_ownership, because that would discard the
+     request of a reader. */
+  bool reader = (fh->get_flags () & O_ACCMODE) != O_WRONLY;
 
-  if (s->read_selected || hup_on_read)
+  if (reader && (s->read_selected || s->hup_selected))
     {
       if (s->read_ready)
 	{
@@ -1155,7 +1156,7 @@ peek_fifo (select_record *s, bool from_select)
       fh->reading_unlock ();
     }
 out:
-  if (s->hup_selected && !hup_on_read
+  if (s->hup_selected && !reader
       && writable_pipe_closed (fh->get_handle ()))
     gotone += s->except_ready = true;
 
