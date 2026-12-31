@@ -322,6 +322,24 @@ FIX (many_buckets, 10, "there is room for the pointers to more than 65536 bucket
   CHECK (get_header (DIRECTORY_SIZE) == 512);
 }
 
+FIX (full, 10, "if there are no more pages, only the last dbm_store() fails")
+{
+  dbm_close (create_db ());
+  use_last_group (2040);
+  DBM *db = open_db (O_RDWR);
+  store (db, neighbor (0), 1);
+  store (db, neighbor (1), 10000);
+  errno = 0;
+  CHECK (dbm_store (db, neighbor (2), value (30000), DBM_REPLACE) == -1);
+  CHECK (errno == EFBIG);
+  store (db, neighbor (3), 10000);
+  CHECK (count_keys (db) == 3);
+  CHECK (has (db, neighbor (0), 1));
+  CHECK (has (db, neighbor (1), 10000));
+  CHECK (!dbm_fetch (db, neighbor (2)).dptr);
+  CHECK (has (db, neighbor (3), 10000));
+}
+
 /*** Finding records ***/
 
 FIX (key_before_hole, 10, "dbm_fetch() doesn't read beyond the end of a key")

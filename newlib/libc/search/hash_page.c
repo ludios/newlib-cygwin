@@ -75,6 +75,7 @@ static __uint32_t	 first_free(__uint32_t);
 static int	 open_temp(HTAB *);
 static __uint16_t	 overflow_page(HTAB *);
 static void	 putpair(char *, const DBT *, const DBT *);
+static void	 remove_incomplete(HTAB *, BUFHEAD *);
 static void	 squeeze_key(__uint16_t *, const DBT *, const DBT *);
 static int	 ugly_split
 (HTAB *, __uint32_t, BUFHEAD *, BUFHEAD *, int, int);
@@ -407,6 +408,7 @@ __addel(
 	const DBT *val
 )
 {
+	BUFHEAD *last_bufp;
 	__uint16_t *bp, *sop;
 	int do_expand;
 
@@ -440,6 +442,7 @@ __addel(
 		putpair(bufp->page, key, val);
 	else {
 		do_expand = 1;
+		last_bufp = bufp;
 		bufp = __add_ovflpage(hashp, bufp);
 		if (!bufp)
 			return (-1);
@@ -448,8 +451,10 @@ __addel(
 		if (PAIRFITS(sop, key, val))
 			putpair((char *)sop, key, val);
 		else
-			if (__big_insert(hashp, bufp, key, val))
+			if (__big_insert(hashp, bufp, key, val)) {
+				remove_incomplete(hashp, last_bufp);
 				return (-1);
+			}
 	}
 stats:
 	bufp->flags |= BUF_MOD;
@@ -462,6 +467,35 @@ stats:
 	    (hashp->NKEYS / (hashp->MAX_BUCKET + 1) > hashp->FFACTOR))
 		return (__expand_table(hashp));
 	return (0);
+}
+
+/*
+ * Remove the pages of a big pair that __big_insert couldn't complete.  They
+ * are the last ones in the bucket, after bufp.
+ */
+static void
+remove_incomplete(
+	HTAB *hashp,
+	BUFHEAD *bufp
+)
+{
+	BUFHEAD *next_bufp;
+	__uint16_t *bp, free_space, off;
+
+	/* Undo what __add_ovflpage has done to this page. */
+	bp = (__uint16_t *)bufp->page;
+	free_space = FREESPACE(bp);
+	off = OFFSET(bp);
+	bp[0] -= 2;
+	FREESPACE(bp) = free_space + OVFLSIZE;
+	OFFSET(bp) = off;
+
+	for (bufp = bufp->ovfl; bufp; bufp = next_bufp) {
+		bp = (__uint16_t *)bufp->page;
+		next_bufp = bp[0] > 2 ?
+		    __get_buf(hashp, bp[bp[0] - 1], bufp, 0) : NULL;
+		__free_ovflpage(hashp, bufp);
+	}
 }
 
 /*
@@ -735,6 +769,8 @@ overflow_page(
 	if (offset > SPLITMASK) {
 		if (++splitnum >= NCACHED) {
 			(void)write(STDERR_FILENO, OVMSG, sizeof(OVMSG) - 1);
+			hashp->SPARES[splitnum-1]--;
+			errno = EFBIG;
 			return (0);
 		}
 		hashp->OVFL_POINT = splitnum;
@@ -748,6 +784,8 @@ overflow_page(
 		free_page++;
 		if (free_page >= NCACHED) {
 			(void)write(STDERR_FILENO, OVMSG, sizeof(OVMSG) - 1);
+			hashp->SPARES[splitnum]--;
+			errno = EFBIG;
 			return (0);
 		}
 		/*
@@ -773,6 +811,7 @@ overflow_page(
 			if (++splitnum >= NCACHED) {
 				(void)write(STDERR_FILENO, OVMSG,
 				    sizeof(OVMSG) - 1);
+				errno = EFBIG;
 				return (0);
 			}
 			hashp->OVFL_POINT = splitnum;
@@ -816,8 +855,10 @@ found:
 	/* Calculate the split number for this page */
 	for (i = 0; (i < splitnum) && (bit > hashp->SPARES[i]); i++);
 	offset = (i ? bit - hashp->SPARES[i - 1] : bit);
-	if (offset > SPLITMASK)
+	if (offset > SPLITMASK) {
+		errno = EFBIG;
 		return (0);	/* Out of overflow pages */
+	}
 	addr = OADDR_OF(i, offset);
 #ifdef DEBUG2
 	(void)fprintf(stderr, "OVERFLOW_PAGE: ADDR: %d BIT: %d PAGE %d\n",
