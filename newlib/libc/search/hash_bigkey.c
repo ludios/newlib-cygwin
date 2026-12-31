@@ -70,8 +70,8 @@ static char sccsid[] = "@(#)hash_bigkey.c	8.3 (Berkeley) 5/31/94";
 #include "page.h"
 #include "extern.h"
 
-static int collect_key(HTAB *, BUFHEAD *, int, DBT *, int);
-static int collect_data(HTAB *, BUFHEAD *, int, int);
+static int collect_key(HTAB *, BUFHEAD *, int, DBT *);
+static int collect_data(HTAB *, BUFHEAD *, int);
 
 /*
  * Big_insert
@@ -373,8 +373,7 @@ __big_return(
 	HTAB *hashp,
 	BUFHEAD *bufp,
 	int ndx,
-	DBT *val,
-	int set_current
+	DBT *val
 )
 {
 	BUFHEAD *save_p;
@@ -422,29 +421,10 @@ __big_return(
 			off = bp[bp[0]];
 			val->data = (u_char *)tp + off;
 			val->size = bp[1] - off;
-			if (set_current) {
-				if (bp[0] == 2) {	/* No more buckets in
-							 * chain */
-					hashp->cpage = NULL;
-					hashp->cbucket++;
-					hashp->cndx = 1;
-				} else {
-					hashp->cpage = __get_buf(hashp,
-					    bp[bp[0] - 1], bufp, 0);
-					if (!hashp->cpage)
-						return (-1);
-					hashp->cndx = 1;
-					if (!((__uint16_t *)
-					    hashp->cpage->page)[0]) {
-						hashp->cbucket++;
-						hashp->cpage = NULL;
-					}
-				}
-			}
 			return (0);
 		}
 
-	val->size = collect_data(hashp, bufp, (int)len, set_current);
+	val->size = collect_data(hashp, bufp, (int)len);
 	if (val->size == -1)
 		return (-1);
 	if (save_p->addr != save_addr) {
@@ -464,8 +444,7 @@ static int
 collect_data(
 	HTAB *hashp,
 	BUFHEAD *bufp,
-	int len,
-	int set
+	int len
 )
 {
 	__uint16_t *bp;
@@ -485,26 +464,10 @@ collect_data(
 			free(hashp->tmp_buf);
 		if ((hashp->tmp_buf = (char *)malloc(totlen)) == NULL)
 			return (-1);
-		if (set) {
-			hashp->cndx = 1;
-			if (bp[0] == 2) {	/* No more buckets in chain */
-				hashp->cpage = NULL;
-				hashp->cbucket++;
-			} else {
-				hashp->cpage =
-				    __get_buf(hashp, bp[bp[0] - 1], bufp, 0);
-				if (!hashp->cpage)
-					return (-1);
-				else if (!((__uint16_t *)hashp->cpage->page)[0]) {
-					hashp->cbucket++;
-					hashp->cpage = NULL;
-				}
-			}
-		}
 	} else {
 		xbp = __get_buf(hashp, bp[bp[0] - 1], bufp, 0);
 		if (!xbp || ((totlen =
-		    collect_data(hashp, xbp, len + mylen, set)) < 1))
+		    collect_data(hashp, xbp, len + mylen)) < 1))
 			return (-1);
 	}
 	if (bufp->addr != save_addr) {
@@ -523,11 +486,10 @@ __big_keydata(
 	HTAB *hashp,
 	BUFHEAD *bufp,
 	DBT *key,
-	DBT *val,
-	int set
+	DBT *val
 )
 {
-	key->size = collect_key(hashp, bufp, 0, val, set);
+	key->size = collect_key(hashp, bufp, 0, val);
 	if (key->size == -1)
 		return (-1);
 	key->data = (u_char *)hashp->tmp_key;
@@ -543,8 +505,7 @@ collect_key(
 	HTAB *hashp,
 	BUFHEAD *bufp,
 	int len,
-	DBT *val,
-	int set
+	DBT *val
 )
 {
 	BUFHEAD *xbp;
@@ -563,12 +524,12 @@ collect_key(
 			free(hashp->tmp_key);
 		if ((hashp->tmp_key = (char *)malloc(totlen)) == NULL)
 			return (-1);
-		if (__big_return(hashp, bufp, 1, val, set))
+		if (__big_return(hashp, bufp, 1, val))
 			return (-1);
 	} else {
 		xbp = __get_buf(hashp, bp[bp[0] - 1], bufp, 0);
 		if (!xbp || ((totlen =
-		    collect_key(hashp, xbp, totlen, val, set)) < 1))
+		    collect_key(hashp, xbp, totlen, val)) < 1))
 			return (-1);
 	}
 	if (bufp->addr != save_addr) {
@@ -606,7 +567,7 @@ __big_split(
 	bp = big_keyp;
 
 	/* Now figure out where the big key/data goes */
-	if (__big_keydata(hashp, big_keyp, &key, &val, 0))
+	if (__big_keydata(hashp, big_keyp, &key, &val))
 		return (-1);
 	change = (__call_hash(hashp, key.data, key.size) != obucket);
 

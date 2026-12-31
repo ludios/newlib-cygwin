@@ -70,6 +70,7 @@ static int   hash_sync(const DB *, u_int);
 static int   hdestroy(HTAB *);
 static HTAB *init_hash(HTAB *, const char *, const HASHINFO *);
 static int   init_htab(HTAB *, int);
+static __uint16_t next_page(HTAB *, BUFHEAD **);
 #if (BYTE_ORDER == LITTLE_ENDIAN)
 static void  swap_header(HTAB *);
 static void  swap_header_copy(HASHHDR *, HASHHDR *);
@@ -746,7 +747,7 @@ found:
 	case HASH_GET:
 		bp = (__uint16_t *)rbufp->page;
 		if (bp[ndx + 1] < REAL_KEY) {
-			if (__big_return(hashp, rbufp, ndx, val, 0))
+			if (__big_return(hashp, rbufp, ndx, val))
 				return (ERROR);
 		} else {
 			val->data = (u_char *)rbufp->page + (int)bp[ndx + 1];
@@ -763,12 +764,36 @@ found:
 	case HASH_DELETE:
 		if (__delpair(hashp, rbufp, ndx))
 			return (ERROR);
+		/* If the cursor is after this pair, keep it on the same one. */
+		if (ndx < hashp->cndx && (IS_BUCKET(rbufp->flags) ?
+		    !hashp->cpage && rbufp->addr == hashp->cbucket :
+		    rbufp->addr == hashp->cpage))
+			hashp->cndx -= 2;
 		break;
 	default:
 		abort();
 	}
 	save_bufp->flags &= ~BUF_PIN;
 	return (SUCCESS);
+}
+
+/*
+ * Return the address of the overflow page after this one, or after the big
+ * pair that begins on this page, or 0 if there is none.  In the case of a big
+ * pair, this will set bpp to the buffer header of its last page.
+ */
+static __uint16_t
+next_page(
+	HTAB *hashp,
+	BUFHEAD **bpp
+)
+{
+	__uint16_t *bp;
+
+	bp = (__uint16_t *)(*bpp)->page;
+	if (bp[0] && bp[2] < REAL_KEY && bp[2] != OVFLPAGE)
+		return (__find_last_page(hashp, bpp));
+	return (bp[0] && bp[bp[0]] == OVFLPAGE ? bp[bp[0] - 1] : 0);
 }
 
 static int
@@ -779,10 +804,10 @@ hash_seq(
 	u_int flag
 )
 {
-	__uint32_t bucket;
-	BUFHEAD *bufp;
+	BUFHEAD *bufp, *save_bufp;
 	HTAB *hashp;
-	__uint16_t *bp, ndx;
+	__uint16_t *bp, ndx, pageno;
+	int is_current;
 
 	hashp = (HTAB *)dbp->internal;
 	if (flag && flag != R_FIRST && flag != R_NEXT) {
@@ -794,65 +819,72 @@ hash_seq(
 #endif
 	if ((hashp->cbucket < 0) || (flag == R_FIRST)) {
 		hashp->cbucket = 0;
+		hashp->cpage = 0;
 		hashp->cndx = 1;
-		hashp->cpage = NULL;
 	}
 
-	for (bp = NULL; !bp || !bp[0]; ) {
-		if (!(bufp = hashp->cpage)) {
-			for (bucket = hashp->cbucket;
-			    bucket <= hashp->MAX_BUCKET;
-			    bucket++, hashp->cndx = 1) {
-				bufp = __get_buf(hashp, bucket, NULL, 0);
-				if (!bufp)
-					return (ERROR);
-				hashp->cpage = bufp;
-				bp = (__uint16_t *)bufp->page;
-				if (bp[0])
-					break;
-			}
-			hashp->cbucket = bucket;
+	/*
+	 * Find the page of the cursor again, because its buffer can have been
+	 * reused since the last call, then the next pair.
+	 */
+	for (bufp = NULL;;) {
+		if (!bufp) {
 			if (hashp->cbucket > hashp->MAX_BUCKET) {
 				hashp->cbucket = -1;
 				return (ABNORMAL);
 			}
-		} else
-			bp = (__uint16_t *)hashp->cpage->page;
-
-#ifdef DEBUG
-		assert(bp);
-		assert(bufp);
-#endif
-		while (bp[hashp->cndx + 1] == OVFLPAGE) {
-			bufp = hashp->cpage =
-			    __get_buf(hashp, bp[hashp->cndx], bufp, 0);
+			bufp = __get_buf(hashp, hashp->cbucket, NULL, 0);
 			if (!bufp)
 				return (ERROR);
-			bp = (__uint16_t *)(bufp->page);
+			save_bufp = bufp;
+			pageno = 0;
+
+			/* Pin the bucket chain */
+			save_bufp->flags |= BUF_PIN;
+		}
+		bp = (__uint16_t *)bufp->page;
+		is_current = pageno == hashp->cpage;
+		if (is_current && hashp->cndx < bp[0] &&
+		    bp[hashp->cndx + 1] != OVFLPAGE)
+			break;
+
+		pageno = next_page(hashp, &bufp);
+		if (is_current) {
+			hashp->cpage = pageno;
 			hashp->cndx = 1;
 		}
-		if (!bp[0]) {
-			hashp->cpage = NULL;
-			++hashp->cbucket;
+		if (pageno) {
+			bufp = __get_buf(hashp, pageno, bufp, 0);
+			if (!bufp) {
+				save_bufp->flags &= ~BUF_PIN;
+				return (ERROR);
+			}
+		} else {
+			save_bufp->flags &= ~BUF_PIN;
+			bufp = NULL;
+			hashp->cbucket++;
+			hashp->cpage = 0;
+			hashp->cndx = 1;
 		}
 	}
+
 	ndx = hashp->cndx;
 	if (bp[ndx + 1] < REAL_KEY) {
-		if (__big_keydata(hashp, bufp, key, data, 1))
+		if (__big_keydata(hashp, bufp, key, data)) {
+			save_bufp->flags &= ~BUF_PIN;
 			return (ERROR);
-	} else {
-		key->data = (u_char *)hashp->cpage->page + bp[ndx];
-		key->size = (ndx > 1 ? bp[ndx - 1] : hashp->BSIZE) - bp[ndx];
-		data->data = (u_char *)hashp->cpage->page + bp[ndx + 1];
-		data->size = bp[ndx] - bp[ndx + 1];
-		ndx += 2;
-		if (ndx > bp[0]) {
-			hashp->cpage = NULL;
+		}
+		hashp->cpage = next_page(hashp, &bufp);
+		if (!hashp->cpage)
 			hashp->cbucket++;
-			hashp->cndx = 1;
-		} else
-			hashp->cndx = ndx;
+	} else {
+		key->data = (u_char *)bufp->page + bp[ndx];
+		key->size = (ndx > 1 ? bp[ndx - 1] : hashp->BSIZE) - bp[ndx];
+		data->data = (u_char *)bufp->page + bp[ndx + 1];
+		data->size = bp[ndx] - bp[ndx + 1];
+		hashp->cndx += 2;
 	}
+	save_bufp->flags &= ~BUF_PIN;
 	return (SUCCESS);
 }
 

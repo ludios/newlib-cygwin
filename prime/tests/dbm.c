@@ -41,6 +41,15 @@ text (const char *s)
   return (datum) { (void *) s, strlen (s) };
 }
 
+/* Return a number as key.  It's valid until the next call. */
+static datum
+number (int n)
+{
+  static char s[12];
+  snprintf (s, sizeof s, "%d", n);
+  return text (s);
+}
+
 /* Return a key, one of those that belong to that bucket if there are 4096.  If
    there are fewer, they share a bucket, too. */
 static datum
@@ -176,16 +185,27 @@ count_keys (DBM *db)
   return count;
 }
 
-/* Store values of the size 1 for the keys "0", "1" etc. */
+/* Store values of the size 1 for the numbers from 0 to count - 1. */
 static void
 store_numbers (DBM *db, int count)
 {
-  char key[12];
   for (int i = 0; i < count; i++)
     {
-      snprintf (key, sizeof key, "%d", i);
-      store (db, text (key), 1);
+      store (db, number (i), 1);
     }
+}
+
+/* Return which number a key is, and check that it is one. */
+static int
+get_number (datum key)
+{
+  char s[12] = "";
+  CHECK (key.dsize > 0 && key.dsize < (int) sizeof s);
+  memcpy (s, key.dptr, key.dsize);
+  int n = atoi (s);
+  CHECK (number (n).dsize == key.dsize);
+  CHECK (memcmp (number (n).dptr, key.dptr, key.dsize) == 0);
+  return n;
 }
 
 /* Store values of these sizes, up to a 0, in the same bucket. */
@@ -382,6 +402,56 @@ FIX (same_number, 10, "a bucket isn't taken for an overflow page")
       dbm_fetch (db, key_in (2050, 0));
       CHECK (has (db, neighbor (1), 9000));
     }
+}
+
+/*** Finding all keys ***/
+
+FIX (iterate_and_fetch, 10, "dbm_fetch() doesn't disturb dbm_nextkey()")
+{
+  bool seen[2000] = { false };
+  int count = 0;
+  DBM *db = create_db ();
+  store_numbers (db, 2000);
+  for (datum key = dbm_firstkey (db); key.dptr; key = dbm_nextkey (db))
+    {
+      int n = get_number (key);
+      CHECK (n >= 0 && n < 2000 && !seen[n]);
+      seen[n] = true;
+      count++;
+      CHECK (has (db, number ((n * 7 + 1) % 2000), 1));
+    }
+  CHECK (count == 2000);
+}
+
+FIX (iterate_big, 10, "dbm_nextkey() goes on after a big record")
+{
+  DBM *db = create_db ();
+  store_numbers (db, 100);
+  store (db, number (0), 100000);
+  db = reopen (db);
+  CHECK (count_keys (db) == 100);
+}
+
+FIX (iterate_and_delete, 10, "a loop over all keys can delete them")
+{
+  int count = 0;
+  DBM *db = create_db ();
+  store_numbers (db, 200);
+  store (db, number (100), 5000);
+  store (db, number (150), 100000);
+  for (datum key = dbm_firstkey (db); key.dptr; key = dbm_nextkey (db))
+    {
+      int n = get_number (key);
+      CHECK (dbm_delete (db, key) == 0);
+      count++;
+      /* Delete some others, too, before or after the current one. */
+      if (n % 3 == 0 && dbm_delete (db, number (n ^ 1)) == 0)
+	{
+	  count++;
+	}
+    }
+  CHECK (count == 200);
+  CHECK (!dbm_firstkey (db).dptr);
 }
 
 #endif

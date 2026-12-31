@@ -116,8 +116,9 @@ typedef struct htab	 {		/* Memory resident data structure */
 	int		fp;		/* File pointer */
 	char		*tmp_buf;	/* Temporary Buffer for BIG data */
 	char		*tmp_key;	/* Temporary Buffer for BIG keys */
-	BUFHEAD 	*cpage;		/* Current page */
 	int32_t		cbucket;	/* Current bucket */
+	__uint16_t	cpage;		/* Address of current overflow page,
+					 * or 0 for the bucket's own page */
 	int		cndx;		/* Index of next item on cpage */
 	int		error;		/* Error Number -- for DBM 
 					 * compatibility */
