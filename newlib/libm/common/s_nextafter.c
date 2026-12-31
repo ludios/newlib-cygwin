@@ -35,7 +35,8 @@ representable in double precision.
 RETURNS
 Returns the next closest number to <[val]> in the direction toward
 <[dir]>.  If <[val]> is finite and the result is infinite, or if the
-result is subnormal or zero, <<errno>> is set to <<ERANGE>>.
+result is subnormal or zero, <<errno>> is set to <<ERANGE>>, unless
+<[val]> is zero or equal to <[dir]>.
 
 PORTABILITY
 	Neither <<nextafter>> nor <<nextafterf>> is required by ANSI C
