@@ -12,13 +12,15 @@ Tests dist/cygwin1.dll, which ./build-dll has made, on Windows. NAME is one of:
 
 Without NAME, it runs all of them, which takes about 15 minutes.
 
-  -o  test the official DLL instead. What this fork fixes should fail then. The
-      tests in flock.c need Cygwin 3.7, because 3.6 has no OFD locks.
+  -o  test the official DLL instead. What this fork fixes should fail then, and
+      random and programs can fail, too. The tests in flock.c need Cygwin 3.7,
+      because 3.6 has no OFD locks.
 
 It needs an ssh server of Cygwin on Windows, which can be a virtual machine. The
 tests use a Cygwin of their own there, C:\\Temp\\cygwin-test, which this script
-installs the first time, and nothing else. TEST_SSH contains the arguments for
-ssh, by default those for the VM of ~/code/system/winvm.
+installs the first time, and nothing else, so don't run it twice at once.
+TEST_SSH contains the arguments for ssh, by default those for the VM of
+~/code/system/winvm.
 """
 
 import os
@@ -137,16 +139,17 @@ def run_random(first: str = "1", last: str = "600") -> bool:
     """Compare what random.c prints on Linux and on Windows."""
     binaries = compile_tests("linux")
     # Not as this user, because Linux makes small pipes for users with many.
-    linux = subprocess.Popen(
+    linux = subprocess.run(
         ["docker", "run", "--rm", "--user", "12345", "-v", f"{binaries}:/tests",
          "newlib-cygwin-build", "/tests/random", first,
-         str(int(last) - int(first) + 1)], stdout=subprocess.PIPE)
+         str(int(last) - int(first) + 1)], stdout=subprocess.PIPE, check=True)
     cygwin = run_in_test_cygwin(f"""
+        rm -f /tmp/random.*
         seq {first} {last} | xargs -P 8 -n 25 sh -c '/test/random "$1" $# > /tmp/random.$1' x
         cat /tmp/random.*
         rm /tmp/random.*
     """, stdout=subprocess.PIPE)
-    expected = split_seeds(linux.communicate()[0])
+    expected = split_seeds(linux.stdout)
     actual = split_seeds(cygwin.stdout)
     different = 0
     for number, lines in expected.items():
@@ -186,17 +189,17 @@ def run_winsup(*names: str) -> bool:
     results = {}
     for line in done.stdout.decode(errors="replace").splitlines():
         status, name, log = line.split(" ", 2)
-        results[name] = status == "0"
-        if status != "0" and name not in WINSUP_FAILURES:
-            print(f"FAILED   winsup {name}: exit status {status}: {log}")
-        elif status == "0" and name in WINSUP_FAILURES:
-            print(f"ok       winsup {name} (unexpected)")
+        results[name] = (status, log)
+    bad = 0
     for name in names:
-        if name not in results:
-            print(f"FAILED   winsup {name}: didn't run")
-    bad = [name for name in names
-           if not results.get(name) and name not in WINSUP_FAILURES]
-    print(f"winsup: {len(names) - len(bad)} of {len(names)} as expected")
+        status, log = results.get(name, ("none", "It didn't run."))
+        if status == "0":
+            if name in WINSUP_FAILURES:
+                print(f"ok       winsup {name} (unexpected)")
+        elif status == "none" or name not in WINSUP_FAILURES:
+            print(f"FAILED   winsup {name}: exit status {status}: {log}")
+            bad += 1
+    print(f"winsup: {len(names) - bad} of {len(names)} as expected")
     return not bad
 
 
@@ -215,14 +218,15 @@ def main() -> int:
         print(__doc__)
         return 0
 
-    install_test_cygwin()
     kill_leftovers()
+    install_test_cygwin()
     upload(HERE / "dist/test", to="", options=("--delete",))
     if official:
         ssh(f"cp {ROOT}/bin/cygwin1-official.dll {ROOT}/bin/cygwin1.dll")
     else:
         upload(HERE / "dist/cygwin1.dll", to="bin/")
-    run_in_test_cygwin("echo Testing $(/bin/uname -r)", check=True)
+    run_in_test_cygwin("version=$(uname -r) && echo Testing $version",
+                       check=True)
 
     others = {"random": run_random, "programs": run_programs,
               "winsup": run_winsup}
