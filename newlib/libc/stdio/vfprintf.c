@@ -1867,6 +1867,10 @@ get_arg (struct _reent *data,
 		{
 		case 'h':
 		  /* No flag needed, since short and char promote to int.  */
+# ifdef _WANT_IO_C99_FORMATS
+		  if (*fmt == 'h')
+		    ++fmt;
+# endif
 		  break;
 		case 'L':
 		  flags |= LONGDBL;

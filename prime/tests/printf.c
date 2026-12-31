@@ -89,3 +89,14 @@ FIX (numbered_stars, 60, "\"*1$\" takes the width or precision from an argument"
   CHECK (narrow ("123456789012   |", "%1$*2$ld|", LONG_1, -15));
   CHECK (wide ("123456789012   |", "%1$*2$ld|", LONG_1, -15));
 }
+
+FIX (numbered_hhn, 60, "arguments with numbers can have the modifier hh")
+{
+  signed char count[2] = { 0, 77 };
+  CHECK (narrow ("abc 5 123456789012", "abc%1$hhn %2$hhd %3$ld", count, 0x105,
+		 LONG_1));
+  CHECK (count[0] == 3 && count[1] == 77);
+  CHECK (wide ("abcd 5 123456789012", "abcd%1$hhn %2$hhd %3$ld", count, 0x105,
+	       LONG_1));
+  CHECK (count[0] == 4 && count[1] == 77);
+}
