@@ -1063,7 +1063,8 @@ fhandler_base::lock (int a_op, struct flock *fl)
       break;
 
     default:
-      return (EINVAL);
+      set_errno (EINVAL);
+      return -1;
     }
   if (start < 0)
     {
