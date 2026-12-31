@@ -661,20 +661,22 @@ __xdrrec_getrec (XDR * xdrs,
         }
       rstrm->in_header = ntohl (rstrm->in_header);
       fraglen = (int) (rstrm->in_header & ~LAST_FRAG);
-      if (fraglen == 0 || fraglen > rstrm->in_maxrec ||
-          (rstrm->in_reclen + fraglen) > rstrm->in_maxrec)
+      /* Only the last fragment may be empty. */
+      if (rstrm->in_header == 0 ||
+          fraglen > rstrm->in_maxrec - rstrm->in_reclen)
         {
           *statp = XPRT_DIED;
           return FALSE;
         }
       rstrm->in_reclen += fraglen;
-      if (rstrm->in_reclen > (int)rstrm->recvsize) /* guaranteed recvsize < INT_MAX */
-        realloc_stream (rstrm, rstrm->in_reclen);
-      if (rstrm->in_header & LAST_FRAG)
+      if (!realloc_stream (rstrm, rstrm->in_reclen))
         {
-          rstrm->in_header &= ~LAST_FRAG;
-          rstrm->last_frag = TRUE;
+          *statp = XPRT_DIED;
+          return FALSE;
         }
+      rstrm->last_frag = (rstrm->in_header & LAST_FRAG) != 0;
+      rstrm->in_header &= ~LAST_FRAG;
+      rstrm->in_haveheader = TRUE;
       /*
        * We can only reasonably expect to read once from a
        * non-blocking stream. Reading the fragment header
@@ -683,23 +685,26 @@ __xdrrec_getrec (XDR * xdrs,
       expectdata = FALSE;
     }
 
-  n = rstrm->readit (rstrm->tcp_handle,
-                     rstrm->in_base + rstrm->in_received,
-                     (rstrm->in_reclen - rstrm->in_received));
-
-  if (n < 0)
+  if (rstrm->in_received < rstrm->in_reclen)
     {
-      *statp = XPRT_DIED;
-      return FALSE;
-    }
+      n = rstrm->readit (rstrm->tcp_handle,
+                         rstrm->in_base + rstrm->in_received,
+                         (rstrm->in_reclen - rstrm->in_received));
 
-  if (n == 0)
-    {
-      *statp = expectdata ? XPRT_DIED : XPRT_IDLE;
-      return FALSE;
-    }
+      if (n < 0)
+        {
+          *statp = XPRT_DIED;
+          return FALSE;
+        }
 
-  rstrm->in_received += n;
+      if (n == 0)
+        {
+          *statp = expectdata ? XPRT_DIED : XPRT_IDLE;
+          return FALSE;
+        }
+
+      rstrm->in_received += n;
+    }
 
   if (rstrm->in_received == rstrm->in_reclen)
     {
@@ -884,7 +889,7 @@ realloc_stream (RECSTREAM * rstrm,
 
   if (size > (int)rstrm->recvsize) /* recvsize guaranteed < INT_MAX */
     {
-      buf = realloc (rstrm->in_buffer, (size_t) (size + BYTES_PER_XDR_UNIT));
+      buf = realloc (rstrm->in_buffer, (size_t) size + BYTES_PER_XDR_UNIT);
       if (buf == NULL)
         return FALSE;
       for (buf_algn = buf;
