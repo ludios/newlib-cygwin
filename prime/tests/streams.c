@@ -188,6 +188,29 @@ TEST (no_flush_at_uexit, 10, "_exit() writes nothing")
   CHECK (file_is ("descriptor", "") && file_is ("stream", ""));
 }
 
+FIX (seek_fails, 10, "fseek() and ftell() fail if the seek function does")
+{
+  static const int errors[] = { ESPIPE, EINVAL, EIO, ENOSYS };
+  for (int i = 0; i < 4; i++)
+    {
+      struct cookie cookie = { .data = "0123456789", .size = 10,
+			       .error = errors[i] };
+      FILE *f = open_cookie (&cookie, "r");
+      CHECK (getc (f) == '0');
+      errno = 0;
+      CHECK (fseek (f, 5, SEEK_SET) == -1 && errno == errors[i]);
+      errno = 0;
+      CHECK (fseek (f, 0, SEEK_END) == -1 && errno == errors[i]);
+      errno = 0;
+      CHECK (ftell (f) == -1 && errno == errors[i]);
+      CHECK (getc (f) == '1');
+      /* What was read ahead isn't lost. */
+      fflush (f);
+      CHECK (getc (f) == '2');
+      CHECK (fclose (f) == 0);
+    }
+}
+
 /* Locks */
 
 static void *

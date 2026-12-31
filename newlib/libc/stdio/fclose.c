@@ -103,6 +103,9 @@ _fclose_r (struct _reent *rptr,
      special handling for seekable read files to reposition file to last
      byte processed as opposed to last byte read ahead into the buffer. */
   r = __sflush_r (rptr, fp);
+  /* The seek function of a program may not support this.  */
+  if (nofile && !(fp->_flags & __SWR))
+    r = 0;
 #endif
   if (fp->_close != NULL && fp->_close (rptr, fp->_cookie) < 0)
     r = EOF;

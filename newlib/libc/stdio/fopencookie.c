@@ -147,8 +147,12 @@ fcseeker (struct _reent *ptr,
 #endif /* __LARGE64_FILES */
 
   errno = 0;
-  if (c->seekfn (c->cookie, &offset, whence) < 0 && errno)
-    _REENT_ERRNO(ptr) = errno;
+  if (c->seekfn (c->cookie, &offset, whence) < 0)
+    {
+      /* If errno is 0, __sflush_r takes -1 for a valid position.  */
+      _REENT_ERRNO(ptr) = errno ? errno : EINVAL;
+      offset = -1;
+    }
 #ifdef __LARGE64_FILES
   else if ((_fpos_t)offset != offset)
     {
@@ -166,11 +170,14 @@ fcseeker64 (struct _reent *ptr,
        _fpos64_t pos,
        int whence)
 {
-  _off64_t offset;
+  _off64_t offset = (_off64_t) pos;
   fccookie *c = (fccookie *) cookie;
   errno = 0;
-  if (c->seekfn (c->cookie, &offset, whence) < 0 && errno)
-    _REENT_ERRNO(ptr) = errno;
+  if (c->seekfn (c->cookie, &offset, whence) < 0)
+    {
+      _REENT_ERRNO(ptr) = errno ? errno : EINVAL;
+      offset = -1;
+    }
   return (_fpos64_t) offset;
 }
 #endif /* __LARGE64_FILES */
