@@ -244,6 +244,19 @@ FIX (subnormal_power_of_2, 5, "strtold() can return a subnormal power of 2")
 	 == 0x3.fffffffffffffffp-16385L);
 }
 
+FIX (exact_subnormal, 5,
+     "strtold() doesn't set errno for exact subnormal numbers")
+{
+  /* This has about 11500 digits. */
+  static char text[17000];
+  snprintf (text, sizeof text, "%.16445Lf", 0x5p-16445L);
+  errno = 0;
+  CHECK (strtold (text, NULL) == 0x5p-16445L);
+  CHECK (errno == 0);
+  CHECK (strtold ("1.8e-4950", NULL) == 0x5p-16445L);
+  CHECK (errno == ERANGE);
+}
+
 /*** float ***/
 
 FIX (float_range, 5,
