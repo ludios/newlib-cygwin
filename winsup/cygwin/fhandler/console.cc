@@ -2129,7 +2129,7 @@ int
 fhandler_console::dup (fhandler_base *child, int flags)
 {
   /* See comments in fhandler_pty_slave::dup */
-  if (myself->ctty != CTTY_RELEASED)
+  if (CTTY_IS_VALID (myself->ctty))
     myself->set_ctty (this, flags);
   return 0;
 }
