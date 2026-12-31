@@ -448,7 +448,21 @@ TEST (floats, 5, "%f, %lf and %g store the number")
 }
 
 #ifdef __CYGWIN__
-/* In glibc, these numbers aren't valid at all. */
+/* In glibc, these aren't numbers at all. */
+FIX (no_exponent, 5, "an e without digits isn't a part of the number")
+{
+  double d, e;
+  char s[10];
+  CHECK (swscanf (L"12.5em 0.05em", L"%lfem %lf%s", &d, &e, s) == 3);
+  CHECK (d == 12.5 && e == .05 && strcmp (s, "em") == 0);
+  CHECK (swscanf (L"98765 0.00e+x", L"%lf %lf%s", &d, &e, s) == 3);
+  CHECK (d == 98765 && e == 0 && strcmp (s, "e+x") == 0);
+  CHECK (swscanf (L"0x1.8pz", L"%lf%s", &d, s) == 2);
+  CHECK (d == 1.5 && strcmp (s, "pz") == 0);
+  CHECK (swscanf (L"0x1.8p-z", L"%lf%s", &d, s) == 2);
+  CHECK (d == 1.5 && strcmp (s, "p-z") == 0);
+}
+
 FIX (incomplete_at_end, 5, "an exponent without digits stays in the input")
 {
   double d;

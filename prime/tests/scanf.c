@@ -194,3 +194,20 @@ FIX (hexadecimal_wrong, 5, "0x without digits isn't a number")
   CHECK (sscanf ("1e0x5", "%lf%s", &d, s) == 2);
   CHECK (d == 1 && strcmp (s, "x5") == 0);
 }
+
+#ifdef __CYGWIN__
+/* In glibc, these aren't numbers at all. */
+FIX (no_exponent, 5, "an e without digits isn't a part of the number")
+{
+  double d, e;
+  char s[10];
+  CHECK (sscanf ("12.5em 0.05em", "%lfem %lf%s", &d, &e, s) == 3);
+  CHECK (d == 12.5 && e == .05 && strcmp (s, "em") == 0);
+  CHECK (sscanf ("98765 0.00e+x", "%lf %lf%s", &d, &e, s) == 3);
+  CHECK (d == 98765 && e == 0 && strcmp (s, "e+x") == 0);
+  CHECK (sscanf ("0x1.8pz", "%lf%s", &d, s) == 2);
+  CHECK (d == 1.5 && strcmp (s, "pz") == 0);
+  CHECK (sscanf ("0x1.8p-z", "%lf%s", &d, s) == 2);
+  CHECK (d == 1.5 && strcmp (s, "p-z") == 0);
+}
+#endif

@@ -1895,6 +1895,7 @@ __SVFSCANF_R (struct _reent *rptr,
 		  --nread;
 		}
 	      _ungetc_r (rptr, c, fp); /* [eEpP] */
+	      p[1] = '\0'; /* no exponent for exp_start, see below */
 	    }
 	  if ((flags & SUPPRESS) == 0)
 	    {
