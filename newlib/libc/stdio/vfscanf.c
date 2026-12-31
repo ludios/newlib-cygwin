@@ -1083,6 +1083,7 @@ __SVFSCANF_R (struct _reent *rptr,
 	      size_t wcp_siz = 0;
 #endif
               mbstate_t state;
+              int nread0 = nread;
               if (flags & SUPPRESS)
                 wcp = &wc;
 #ifdef _WANT_IO_POSIX_EXTENSIONS
@@ -1136,6 +1137,8 @@ __SVFSCANF_R (struct _reent *rptr,
                       break;
                     }
                 }
+              if (nread == nread0)
+                goto match_failure;
               if (!(flags & SUPPRESS))
                 {
                   *wcp = L'\0';

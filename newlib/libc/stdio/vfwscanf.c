@@ -948,7 +948,11 @@ __SVFWSCANF_R (struct _reent *rptr,
 	      if (wi != WEOF)
 		_ungetwc_r (rptr, wi, fp);
 	      if (n == 0)
-		goto match_failure;
+		{
+		  if (wi == WEOF)
+		    goto input_failure;
+		  goto match_failure;
+		}
 	    }
 	  else if (flags & LONG)
 	    {
@@ -973,7 +977,11 @@ __SVFWSCANF_R (struct _reent *rptr,
 		_ungetwc_r (rptr, wi, fp);
 	      n = p - p0;
 	      if (n == 0)
-		goto match_failure;
+		{
+		  if (wi == WEOF)
+		    goto input_failure;
+		  goto match_failure;
+		}
 	      *p = L'\0';
 #ifdef _WANT_IO_POSIX_EXTENSIONS
 	      shrink_m_ptr (wchar_t, p_p, n + 1, p_siz);
@@ -1018,6 +1026,12 @@ __SVFWSCANF_R (struct _reent *rptr,
 		}
 	      if (wi != WEOF)
 		_ungetwc_r (rptr, wi, fp);
+	      if (n == 0)
+		{
+		  if (wi == WEOF)
+		    goto input_failure;
+		  goto match_failure;
+		}
 	      if (!(flags & SUPPRESS))
 		{
 		  *mbp = 0;

@@ -3,6 +3,16 @@
 #include "test.h"
 #include <wchar.h>
 
+/* Open a new file with that text. */
+static FILE *
+open_text (const char *text)
+{
+  FILE *file = fopen ("text", "w");
+  CHECK (file && fputs (text, file) >= 0 && fclose (file) == 0);
+  CHECK ((file = fopen ("text", "r")));
+  return file;
+}
+
 /*** What the format has besides conversions ***/
 
 FIX (literal, 5, "a character that differs from the format isn't the end")
@@ -29,4 +39,54 @@ FIX (percent, 5, "%% skips white space in the input")
   CHECK (swscanf (L"5% 7", L"%d%%%d", &i, &j) == 2 && j == 7);
   CHECK (swscanf (L" ", L"%%%d", &i) == EOF);
   CHECK (swscanf (L" 5", L"%%%d", &i) == 0);
+}
+
+/*** %[ ***/
+
+FIX (set_no_match, 5, "%[ fails if no character matches")
+{
+  char s[10] = "old";
+  wchar_t w[10] = L"old";
+  int i = 0;
+  CHECK (swscanf (L"123", L"%[abc]%d", s, &i) == 0);
+  CHECK (swscanf (L"123", L"%l[abc]%d", w, &i) == 0);
+  CHECK (swscanf (L"123", L"%*[abc]%d", &i) == 0);
+  CHECK (swscanf (L"123", L"%*l[abc]%d", &i) == 0);
+  CHECK (swscanf (L"1 2", L"%d%[abc]", &i, s) == 1);
+  CHECK (strcmp (s, "old") == 0 && wcscmp (w, L"old") == 0 && i == 1);
+}
+
+FIX (set_at_end, 5, "%[ returns EOF at the end")
+{
+  char s[10] = "old";
+  wchar_t w[10] = L"old";
+  int i;
+  CHECK (swscanf (L"", L"%[abc]", s) == EOF);
+  CHECK (swscanf (L"", L"%l[abc]", w) == EOF);
+  CHECK (swscanf (L"", L"%*[abc]") == EOF);
+  CHECK (swscanf (L"", L"%*l[abc]") == EOF);
+  CHECK (swscanf (L"1", L"%d%[abc]", &i, s) == 1 && i == 1);
+  CHECK (strcmp (s, "old") == 0 && wcscmp (w, L"old") == 0);
+}
+
+/* Return how many lines fwscanf() reads until it returns EOF. */
+static int
+count_lines (const char *text, const wchar_t *format)
+{
+  wchar_t line[100];
+  int count = 0;
+  FILE *file = open_text (text);
+  while (fwscanf (file, format, line) != EOF && count < 100)
+    {
+      count++;
+    }
+  CHECK (feof (file));
+  fclose (file);
+  return count;
+}
+
+FIX (lines, 5, "a loop that reads lines with %[ ends with the file")
+{
+  CHECK (count_lines ("one\ntwo\n", L"%l[^\n]%*c") == 2);
+  CHECK (count_lines ("one\ntwo", L"%[^\n]%*c") == 2);
 }
