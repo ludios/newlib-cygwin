@@ -379,6 +379,17 @@ FIX (long_double, 5, "%Lf stores the number")
   CHECK (isinf (a) && isnan (b));
 }
 
+FIX (infinity, 5, "%f reads infinity in upper and lower case")
+{
+  double d[4];
+  int n;
+  CHECK (swscanf (L"INF -Infinity iNfInItY inf", L"%lf%lf%lf%lf%n", &d[0],
+		  &d[1], &d[2], &d[3], &n) == 4);
+  CHECK (n == 26);
+  CHECK (d[0] == INFINITY && d[1] == -INFINITY);
+  CHECK (d[2] == INFINITY && d[3] == INFINITY);
+}
+
 TEST (floats, 5, "%f, %lf and %g store the number")
 {
   float f, g;

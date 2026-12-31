@@ -1458,6 +1458,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		    }
 		  break;
 		case L'i':
+		case L'I':
 		  if (infcount == 0 && zeroes == 0
 		      && (flags & (NDIGITS | DPTOK | EXPOK)) ==
 				  (NDIGITS | DPTOK | EXPOK))
