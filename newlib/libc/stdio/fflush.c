@@ -288,6 +288,15 @@ fflush (register FILE * fp)
   if (fp == NULL)
     return _fwalk_all (_GLOBAL_REENT, _fflush_r);
 
+  /* A memstream updates its size even if there is nothing to write, because
+     there may have been a seek since the last flush.  */
+  if (fp->_flags2 & __SMEM)
+    {
+      _newlib_flockfile_start (fp);
+      fp->_write (_REENT, fp->_cookie, "", 0);
+      _newlib_flockfile_end (fp);
+    }
+
   return _fflush_r (_REENT, fp);
 }
 

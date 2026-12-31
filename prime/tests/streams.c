@@ -499,3 +499,44 @@ FIX (fmemopen_huge, 10, "fmemopen() can't allocate a buffer of SIZE_MAX bytes")
   volatile size_t size = SIZE_MAX;
   CHECK (!fmemopen (NULL, size, "w+") && errno == ENOMEM);
 }
+
+/* open_memstream() and open_wmemstream() */
+
+TEST (memstream, 10, "open_memstream() stores what is written")
+{
+  char *data = NULL;
+  size_t size = 0;
+  FILE *f = open_memstream (&data, &size);
+  CHECK (f && fputs ("hello", f) >= 0 && fflush (f) == 0);
+  CHECK (size == 5 && strcmp (data, "hello") == 0 && ftell (f) == 5);
+  /* The gap after a seek is filled. */
+  CHECK (fseek (f, 7, SEEK_SET) == 0 && putc ('x', f) == 'x');
+  CHECK (fflush (f) == 0 && size == 8 && memcmp (data, "hello\0\0x", 9) == 0);
+  CHECK (fseek (f, 0, SEEK_SET) == 0);
+  for (int i = 0; i < 100000; i++)
+    {
+      CHECK (fprintf (f, "%07d\n", i) == 8);
+    }
+  CHECK (fflush (f) == 0 && size == 800000 && strlen (data) == size);
+  CHECK (memcmp (data + 799992, "0099999\n", 8) == 0);
+  /* fclose() ends the string at the current position. */
+  CHECK (fseek (f, 7, SEEK_SET) == 0 && fclose (f) == 0);
+  CHECK (size == 7 && strcmp (data, "0000000") == 0);
+  free (data);
+}
+
+FIX (memstream_seek, 10, "A seek doesn't change the string that fflush() gave")
+{
+  char *data;
+  size_t size;
+  FILE *f = open_memstream (&data, &size);
+  CHECK (fputs ("hello", f) >= 0 && fflush (f) == 0);
+  rewind (f);
+  CHECK (size == 5 && strcmp (data, "hello") == 0);
+  /* The next fflush() does, even without any data. */
+  CHECK (fflush (f) == 0 && size == 0 && strcmp (data, "hello") == 0);
+  CHECK (putc ('j', f) == 'j' && fflush (f) == 0);
+  CHECK (size == 1 && strcmp (data, "jello") == 0);
+  CHECK (fclose (f) == 0 && size == 1 && strcmp (data, "j") == 0);
+  free (data);
+}

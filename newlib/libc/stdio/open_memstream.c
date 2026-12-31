@@ -42,12 +42,11 @@ after a flush; see <<fmemopen>> for a way to wrap a string with a
 readable stream.  The user is responsible for calling <<free>> on
 the final *<[buf]> after <<fclose>>.
 
-Any time the stream is flushed, a NUL byte is written at the current
-position (but is not counted in the buffer length), so that the string
-is always NUL-terminated after at most *<[size]> bytes (or wide characters
-in case of <<open_wmemstream>>).  However, data previously written beyond
-the current stream offset is not lost, and the NUL value written during a
-flush is restored to its previous value when seeking elsewhere in the string.
+A NUL byte (or wide character in case of <<open_wmemstream>>) always
+follows the end of the data, but is not counted in *<[size]>.  If the
+current position is before that end, <<fflush>> sets *<[size]> to the
+position, but leaves the data beyond it alone, while <<fclose>> writes a
+NUL there and drops the rest.
 
 RETURNS
 The return value is an open FILE pointer on success.  On error,
@@ -79,19 +78,23 @@ Supporting OS subroutines required: <<sbrk>>.
 typedef struct memstream {
   void *storage; /* storage to free on close */
   char **pbuf; /* pointer to the current buffer */
-  size_t *psize; /* pointer to the current size, smaller of pos or eof */
-  size_t pos; /* current position */
-  size_t eof; /* current file size */
+  size_t *psize; /* pointer to the size as of the last flush, in characters */
+  size_t pos; /* current position in bytes */
+  size_t eof; /* current file size in bytes */
   size_t max; /* current malloc buffer size, always > eof */
-  union {
-    char c;
-    wchar_t w;
-  } saved; /* saved character that lived at *psize before NUL */
-  int8_t wide; /* wide-oriented (>0) or byte-oriented (<0) */
+  size_t width; /* size of a character: 1 or sizeof (wchar_t) */
 } memstream;
 
-/* Write up to non-zero N bytes of BUF into the stream described by COOKIE,
-   returning the number of bytes written or EOF on failure.  */
+/* Return what a flush stores in *psize: the smaller of position and size.  */
+static size_t
+memsize (memstream *c)
+{
+  return (c->pos < c->eof ? c->pos : c->eof) / c->width;
+}
+
+/* Write N bytes of BUF into the stream described by COOKIE, returning the
+   number of bytes written or EOF on failure.  N is zero for a flush without
+   any data, which only updates the size.  */
 static _READ_WRITE_RETURN_TYPE
 memwriter (struct _reent *ptr,
        void *cookie,
@@ -101,6 +104,11 @@ memwriter (struct _reent *ptr,
   memstream *c = (memstream *) cookie;
   char *cbuf = *c->pbuf;
 
+  if (n == 0)
+    {
+      *c->psize = memsize (c);
+      return 0;
+    }
   /* size_t is unsigned, but off_t is signed.  Don't let stream get so
      big that user cannot do ftello.  */
   if (sizeof (OFF_T) == sizeof (size_t) && (ssize_t) (c->pos + n) < 0)
@@ -111,13 +119,13 @@ memwriter (struct _reent *ptr,
   /* Grow the buffer, if necessary.  Choose a geometric growth factor
      to avoid quadratic realloc behavior, but use a rate less than
      (1+sqrt(5))/2 to accomodate malloc overhead.  Overallocate, so
-     that we can add a trailing \0 without reallocating.  The new
-     allocation should thus be max(prev_size*1.5, c->pos+n+1). */
-  if (c->pos + n >= c->max)
+     that we can add a trailing NUL without reallocating.  The new
+     allocation should thus be max(prev_size*1.5, c->pos+n+c->width). */
+  if (c->pos + n + c->width > c->max)
     {
       size_t newsize = c->max * 3 / 2;
-      if (newsize < c->pos + n + 1)
-	newsize = c->pos + n + 1;
+      if (newsize < c->pos + n + c->width)
+	newsize = c->pos + n + c->width;
       cbuf = _realloc_r (ptr, cbuf, newsize);
       if (! cbuf)
 	return EOF; /* errno already set to ENOMEM */
@@ -130,16 +138,12 @@ memwriter (struct _reent *ptr,
     memset (cbuf + c->eof, '\0', c->pos - c->eof);
   memcpy (cbuf + c->pos, buf, n);
   c->pos += n;
-  /* If the user has previously written further, remember what the
-     trailing NUL is overwriting.  Otherwise, extend the stream.  */
   if (c->pos > c->eof)
-    c->eof = c->pos;
-  else if (c->wide > 0)
-    c->saved.w = *(wchar_t *)(cbuf + c->pos);
-  else
-    c->saved.c = cbuf[c->pos];
-  cbuf[c->pos] = '\0';
-  *c->psize = (c->wide > 0) ? c->pos / sizeof (wchar_t) : c->pos;
+    {
+      c->eof = c->pos;
+      memset (cbuf + c->eof, '\0', c->width);
+    }
+  *c->psize = memsize (c);
   return n;
 }
 
@@ -176,36 +180,7 @@ memseeker (struct _reent *ptr,
     }
 #endif /* __LARGE64_FILES */
   else
-    {
-      if (c->pos < c->eof)
-	{
-	  if (c->wide > 0)
-	    *(wchar_t *)((*c->pbuf) + c->pos) = c->saved.w;
-	  else
-	    (*c->pbuf)[c->pos] = c->saved.c;
-	  c->saved.w = L'\0';
-	}
-      c->pos = offset;
-      if (c->pos < c->eof)
-	{
-	  if (c->wide > 0)
-	    {
-	      c->saved.w = *(wchar_t *)((*c->pbuf) + c->pos);
-	      *(wchar_t *)((*c->pbuf) + c->pos) = L'\0';
-	      *c->psize = c->pos / sizeof (wchar_t);
-	    }
-	  else
-	    {
-	      c->saved.c = (*c->pbuf)[c->pos];
-	      (*c->pbuf)[c->pos] = '\0';
-	      *c->psize = c->pos;
-	    }
-	}
-      else if (c->wide > 0)
-	*c->psize = c->eof / sizeof (wchar_t);
-      else
-	*c->psize = c->eof;
-    }
+    c->pos = offset;
   return (_fpos_t) offset;
 }
 
@@ -236,36 +211,7 @@ memseeker64 (struct _reent *ptr,
       offset = -1;
     }
   else
-    {
-      if (c->pos < c->eof)
-	{
-	  if (c->wide > 0)
-	    *(wchar_t *)((*c->pbuf) + c->pos) = c->saved.w;
-	  else
-	    (*c->pbuf)[c->pos] = c->saved.c;
-	  c->saved.w = L'\0';
-	}
-      c->pos = offset;
-      if (c->pos < c->eof)
-	{
-	  if (c->wide > 0)
-	    {
-	      c->saved.w = *(wchar_t *)((*c->pbuf) + c->pos);
-	      *(wchar_t *)((*c->pbuf) + c->pos) = L'\0';
-	      *c->psize = c->pos / sizeof (wchar_t);
-	    }
-	  else
-	    {
-	      c->saved.c = (*c->pbuf)[c->pos];
-	      (*c->pbuf)[c->pos] = '\0';
-	      *c->psize = c->pos;
-	    }
-	}
-      else if (c->wide > 0)
-	*c->psize = c->eof / sizeof (wchar_t);
-      else
-	*c->psize = c->eof;
-    }
+    c->pos = offset;
   return (_fpos64_t) offset;
 }
 #endif /* __LARGE64_FILES */
@@ -278,10 +224,10 @@ memcloser (struct _reent *ptr,
   memstream *c = (memstream *) cookie;
   char *buf;
 
+  *c->psize = memsize (c);
+  memset (*c->pbuf + *c->psize * c->width, '\0', c->width);
   /* Be nice and try to reduce any unused memory.  */
-  buf = _realloc_r (ptr, *c->pbuf,
-		    c->wide > 0 ? (*c->psize + 1) * sizeof (wchar_t)
-				: *c->psize + 1);
+  buf = _realloc_r (ptr, *c->pbuf, (*c->psize + 1) * c->width);
   if (buf)
     *c->pbuf = buf;
   _free_r (ptr, c->storage);
@@ -320,9 +266,8 @@ internal_open_memstream_r (struct _reent *ptr,
      malloc between 64 bytes (same as asprintf, to avoid frequent
      mallocs on small strings) and 64k bytes (to avoid overusing the
      heap if *size was garbage).  */
-  c->max = *size;
-  if (wide == 1)
-    c->max *= sizeof(wchar_t);
+  c->width = wide > 0 ? sizeof (wchar_t) : 1;
+  c->max = *size * c->width;
   if (c->max < 64)
     c->max = 64;
 #if (SIZE_MAX >= 64 * 1024)
@@ -342,18 +287,13 @@ internal_open_memstream_r (struct _reent *ptr,
       _free_r (ptr, c);
       return NULL;
     }
-  if (wide == 1)
-    **((wchar_t **)buf) = L'\0';
-  else
-    **buf = '\0';
+  memset (*buf, '\0', c->width);
 
   c->storage = c;
   c->pbuf = buf;
   c->psize = size;
   c->pos = 0;
   c->eof = 0;
-  c->saved.w = L'\0';
-  c->wide = (int8_t) wide;
 
   _newlib_flockfile_start (fp);
   fp->_file = -1;
