@@ -110,13 +110,19 @@ fmemwriter (struct _reent *ptr,
   fmemcookie *c = (fmemcookie *) cookie;
   int adjust = 0; /* true if at EOF, but still need to write NUL.  */
 
-  /* Append always seeks to eof; otherwise, if we have previously done
-     a seek beyond eof, ensure all intermediate bytes are NUL.  */
+  /* Append always seeks to eof.  */
   if (c->append)
     c->pos = c->eof;
-  else if (c->pos > c->eof)
-    memset (c->buf + c->eof, '\0', c->pos - c->eof);
   /* Do not write beyond EOF; saving room for NUL on write-only stream.  */
+  if (c->pos >= c->max - c->writeonly)
+    {
+      _REENT_ERRNO(ptr) = ENOSPC;
+      return EOF;
+    }
+  /* If we have previously done a seek beyond eof, ensure all
+     intermediate bytes are NUL.  */
+  if (c->pos > c->eof)
+    memset (c->buf + c->eof, '\0', c->pos - c->eof);
   if (c->pos + n > c->max - c->writeonly)
     {
       adjust = c->writeonly;
@@ -135,22 +141,11 @@ fmemwriter (struct _reent *ptr,
     }
   else if (c->writeonly)
     {
-      if (n)
-	{
-	  c->saved = c->buf[c->pos + n - adjust];
-	  c->buf[c->pos + n - adjust] = '\0';
-	}
-      else
-	adjust = 0;
+      c->saved = c->buf[c->pos + n - adjust];
+      c->buf[c->pos + n - adjust] = '\0';
     }
+  memcpy (c->buf + c->pos, buf, n - adjust);
   c->pos += n;
-  if (n - adjust)
-    memcpy (c->buf + c->pos - n, buf, n - adjust);
-  else
-    {
-      _REENT_ERRNO(ptr) = ENOSPC;
-      return EOF;
-    }
   return n;
 }
 

@@ -423,3 +423,66 @@ TEST (threads, 60, "Threads can use streams, fork() and flush all at once")
       CHECK (ends (threads[i], 20000));
     }
 }
+
+/* fmemopen() */
+
+/* Open a buffer, write a string at an offset, and close the stream again.
+   Return whether the buffer then has the expected contents. */
+static bool
+overwrite (const char *before, const char *mode, long offset,
+	   const char *string, const char *after)
+{
+  char data[11] = "";
+  strcpy (data, before);
+  FILE *f = fmemopen (data, 10, mode);
+  CHECK (f);
+  if (*mode == 'w')
+    {
+      CHECK (fputs (before, f) >= 0);
+    }
+  CHECK (fseek (f, offset, SEEK_SET) == 0);
+  CHECK (fputs (string, f) >= 0 && fclose (f) == 0);
+  return strcmp (data, after) == 0;
+}
+
+TEST (fmemopen, 10, "fmemopen() reads and writes a buffer")
+{
+  char data[11] = "0123456789", line[20];
+  FILE *f = fmemopen (data, 10, "r");
+  CHECK (fseek (f, -3, SEEK_END) == 0 && ftell (f) == 7);
+  CHECK (fgets (line, sizeof line, f) && strcmp (line, "789") == 0);
+  CHECK (getc (f) == EOF && feof (f) && fclose (f) == 0);
+
+  f = fmemopen (data, 10, "w");
+  CHECK (fputs ("abc", f) >= 0 && fflush (f) == 0 && ftell (f) == 3);
+  CHECK (memcmp (data, "abc\000456789", 10) == 0);
+  CHECK (fseek (f, 6, SEEK_SET) == 0 && putc ('x', f) == 'x');
+  CHECK (fclose (f) == 0 && memcmp (data + 6, "x\0" "89", 4) == 0);
+
+  CHECK (overwrite ("abcdef", "r+", 2, "XY", "abXYef"));
+  CHECK (overwrite ("abcdef", "w+", 2, "XY", "abXYef"));
+  CHECK (overwrite ("abcdef", "a+", 2, "XY", "abcdefXY"));
+  CHECK (overwrite ("abcdef", "w", 6, "XY", "abcdefXY"));
+
+  f = fmemopen (NULL, 10, "w+");
+  CHECK (f && fputs ("abc", f) >= 0);
+  rewind (f);
+  CHECK (fgets (line, sizeof line, f) && strcmp (line, "abc") == 0);
+  CHECK (fclose (f) == 0);
+}
+
+FIX (fmemopen_full, 10, "Writing at the end of the buffer of fmemopen() fails")
+{
+  static const char *const modes[] = { "w", "w+" };
+  for (int i = 0; i < 2; i++)
+    {
+      char data[] = "0123456789abcdef";
+      FILE *f = fmemopen (data, 10, modes[i]);
+      CHECK (fputs ("abc", f) >= 0 && fseek (f, 10, SEEK_SET) == 0);
+      errno = 0;
+      CHECK (putc ('x', f) == 'x' && fflush (f) == EOF && errno == ENOSPC);
+      /* The contents still end after "abc". */
+      CHECK (fseek (f, 0, SEEK_END) == 0 && ftell (f) == 3);
+      CHECK (memcmp (data, "abc\000456789abcdef", 17) == 0);
+    }
+}
