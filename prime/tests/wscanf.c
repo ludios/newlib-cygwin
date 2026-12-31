@@ -194,30 +194,32 @@ TEST (set_hyphen, 5, "a hyphen at the start or the end of a set is one")
 /*** Widths ***/
 
 /* Read from a pipe that contains "abc" and stays open.  Return whether
-   fwscanf() is content with that. */
+   fwscanf() is content with that, and converts one string, or stores only the
+   number of characters. */
 static bool
-is_enough (const wchar_t *format)
+is_enough (const wchar_t *format, int strings)
 {
-  wchar_t w[10];
+  union { wchar_t w[10]; int n; } data;
   int fds[2], result;
   CHECK (pipe (fds) == 0);
   FILE *file = fdopen (fds[0], "r");
   set_nonblocking (fds[0], true);
   CHECK (file && write (fds[1], "abc", 3) == 3);
-  result = fwscanf (file, format, w);
-  bool enough = result != EOF && !ferror (file);
+  result = fwscanf (file, format, &data);
+  bool enough = result == strings && !ferror (file)
+		&& (strings || data.n == 3);
   CHECK (fclose (file) == 0 && close (fds[1]) == 0);
   return enough;
 }
 
 FIX (width_reached, 5, "%3s doesn't wait for a fourth character")
 {
-  CHECK (is_enough (L"%3s"));
-  CHECK (is_enough (L"%3ls"));
-  CHECK (is_enough (L"%*3ls%n"));
-  CHECK (is_enough (L"%3[abc]"));
-  CHECK (is_enough (L"%3l[abc]"));
-  CHECK (is_enough (L"%*3l[abc]%n"));
+  CHECK (is_enough (L"%3s", 1));
+  CHECK (is_enough (L"%3ls", 1));
+  CHECK (is_enough (L"%*3ls%n", 0));
+  CHECK (is_enough (L"%3[abc]", 1));
+  CHECK (is_enough (L"%3l[abc]", 1));
+  CHECK (is_enough (L"%*3l[abc]%n", 0));
 }
 
 TEST (after_width, 5, "the next conversion goes on where a width has ended")
