@@ -58,7 +58,7 @@ wcsnlen (const wchar_t *s,
   const wchar_t *p;
 
   p = s;
-  while (*p && maxlen-- > 0)
+  while (maxlen-- > 0 && *p)
     p++;
 
   return (size_t)(p - s);
