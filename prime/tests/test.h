@@ -431,8 +431,10 @@ main (int argc, char **argv)
 	  official = true;
 	  break;
 	case 'n':
-	  count = atoi (optarg);
-	  break;
+	  if ((count = atoi (optarg)) > 0)
+	    break;
+	  fprintf (stderr, "-n needs a positive number\n");
+	  return 2;
 	default:
 	  return 2;
 	}

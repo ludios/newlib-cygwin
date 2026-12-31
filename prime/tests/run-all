@@ -1,9 +1,10 @@
 #!/bin/bash
 # Usage: run-all [-o]
 #
-# Runs all test programs in this directory, which ./build-dll has compiled, in
+# Runs the test programs in this directory, which ./build-dll has compiled, in
 # this Cygwin. It takes about 6 minutes. If a test fails, run it again with e.g.
-# "./pty -n 10 NAME". test.h describes the options.
+# "./pty -n 10 NAME". test.h describes the options. random.exe is only useful
+# with ./test-dll, which compares what it prints with Linux.
 #
 #   -o  this Cygwin has an official DLL, so what this fork fixes should fail
 

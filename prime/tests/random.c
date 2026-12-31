@@ -807,7 +807,7 @@ main (int argc, char **argv)
   shared = mmap (NULL, sizeof *shared, PROT_READ | PROT_WRITE,
 		 MAP_SHARED | MAP_ANONYMOUS, -1, 0);
   must (shared != MAP_FAILED, "mmap()");
-  int seed = atoi (argv[1]), count = argc > 2 ? atoi (argv[2]) : 1;
+  int seed = atoi (argv[1]), count = argc > 2 ? atoi (argv[2]) : 1, bad = 0;
   for (int i = seed; i < seed + count; i++)
     {
       printf ("seed %d\n", i);
@@ -828,9 +828,13 @@ main (int argc, char **argv)
       int status;
       waitpid (pid, &status, 0);
       if (status != 0)
-	printf ("\nended with status 0x%x\n", status);
+	{
+	  printf ("\nended with status 0x%x\n", status);
+	  bad++;
+	}
     }
   unlink ("file0");
   unlink ("file1");
-  return chdir ("/") == 0 && rmdir (directory) == 0 ? 0 : 1;
+  must (chdir ("/") == 0 && rmdir (directory) == 0, "rmdir()");
+  return bad > 0;
 }

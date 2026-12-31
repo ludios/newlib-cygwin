@@ -4,9 +4,10 @@
 #	make -C prime/tests linux LINUX=DIRECTORY
 #	make -C prime/tests winsup WINSUP=DIRECTORY BUILD=DIRECTORY
 #
-# "winsup" is Cygwin's own test suite, in winsup/testsuite.  Its own Makefile
-# needs all of Cygwin's utilities, and Windows.  BUILD is where Cygwin was built,
-# because the installed libcygwin.a doesn't have its newest functions.
+# "winsup" is Cygwin's own test suite, in winsup/testsuite, except for a few
+# tests.  Its own Makefile can only run it on Windows, and needs all of Cygwin's
+# utilities for that.  BUILD is where Cygwin was built, because the installed
+# libcygwin.a doesn't have its newest functions.
 
 CC = x86_64-pc-cygwin-gcc
 CFLAGS = -std=gnu17 -O2 -Wall -Wextra
@@ -18,7 +19,8 @@ SUITE_CFLAGS = -std=gnu17 -O1 -w -I$(CURDIR)/$(SUITE)/libltp/include \
 	       -isystem $(CURDIR)/../../winsup/cygwin/include \
 	       -isystem $(CURDIR)/../../newlib/libc/include
 SUITE_LIBRARY = $(wildcard $(SUITE)/libltp/lib/*.c)
-# ulimit01 doesn't compile, and win32 and winchild need a Windows compiler.
+# ulimit01 doesn't compile.  winchild needs a Windows compiler, and win32 needs
+# winchild.
 SUITE_PROGRAMS = $(filter-out %/ulimit01 %/win32 %/winchild,\
 		   $(patsubst $(SUITE)/winsup.api/%.c,%,\
 		     $(shell find $(SUITE)/winsup.api -name '*.c')))
@@ -28,9 +30,11 @@ linux: $(PROGRAMS:%=$(LINUX)/%)
 winsup: $(SUITE_PROGRAMS:%=$(WINSUP)/%.exe)
 
 $(CYGWIN)/%.exe: %.c $(HEADERS)
+	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $< -lntdll -lwinmm
 
 $(LINUX)/%: %.c $(HEADERS)
+	@mkdir -p $(@D)
 	gcc $(CFLAGS) -o $@ $<
 
 $(WINSUP)/%.exe: $(SUITE)/winsup.api/%.c $(WINSUP)/libltp.a
