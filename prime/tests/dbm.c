@@ -74,7 +74,7 @@ neighbor (int number)
 }
 
 /* The numbers in the header of the file, which are big-endian */
-enum { FILL_FACTOR = 13 };
+enum { BUCKET_SIZE = 3, BUCKET_SHIFT, FILL_FACTOR = 13, HEADER_PAGES = 15 };
 
 /* Change the header of a closed database. */
 static void
@@ -113,6 +113,51 @@ has (DBM *db, datum key, int size)
   datum found = dbm_fetch (db, key);
   return found.dptr && found.dsize == size
 	 && memcmp (found.dptr, value (size).dptr, size) == 0;
+}
+
+/* Create an empty database with other pages than dbm_open() does. */
+static void
+create_with_pages (int size)
+{
+  int header_pages = size < 512 ? 512 / size : 1;
+  unsigned char *bitmap = malloc (size);
+  dbm_close (create_db ());
+  CHECK (truncate ("test.db", 512) == 0);
+  set_header (BUCKET_SIZE, size);
+  set_header (BUCKET_SHIFT, ffs (size) - 1);
+  set_header (HEADER_PAGES, header_pages);
+  /* There are two buckets and this overflow page, which tells that one more is
+     free. */
+  memset (bitmap, 0xff, size);
+  bitmap[0] = 0xfd;
+  int fd = open ("test.db", O_WRONLY);
+  CHECK (pwrite (fd, bitmap, size, (header_pages + 2) * size) == size);
+  CHECK (close (fd) == 0);
+}
+
+/* Return how many keys dbm_nextkey() finds, or 10000 if it doesn't end. */
+static int
+count_keys (DBM *db)
+{
+  int count = 0;
+  for (datum key = dbm_firstkey (db); key.dptr && count < 10000;
+       key = dbm_nextkey (db))
+    {
+      count++;
+    }
+  return count;
+}
+
+/* Store values of the size 1 for the keys "0", "1" etc. */
+static void
+store_numbers (DBM *db, int count)
+{
+  char key[12];
+  for (int i = 0; i < count; i++)
+    {
+      snprintf (key, sizeof key, "%d", i);
+      store (db, text (key), 1);
+    }
 }
 
 /* Store values of these sizes, up to a 0, in the same bucket. */
@@ -190,7 +235,7 @@ FIX (exact_size, 10, "records can fill pages exactly")
     }
 }
 
-FIX (reuse_last_page, 30, "a big record can use all pages of another one")
+FIX (reuse_last_page, 10, "a big record can use all pages of another one")
 {
   /* It needs 2056 overflow pages, but the first group of them has 2047. */
   int size = 8400000;
@@ -201,6 +246,20 @@ FIX (reuse_last_page, 30, "a big record can use all pages of another one")
       CHECK (has (db, text ("key"), size));
       CHECK (dbm_delete (db, text ("key")) == 0);
     }
+}
+
+FIX (new_bitmap_page, 5, "a bucket and a big record don't use the same page")
+{
+  /* After 4 records, there are 3 buckets.  The big one uses 2047 pages of the
+     same group, and the last of these becomes a bitmap. */
+  create_with_pages (256);
+  set_header (FILL_FACTOR, 1);
+  DBM *db = open_db (O_RDWR);
+  store_numbers (db, 4);
+  store (db, text ("big"), 510000);
+  store_numbers (db, 40);
+  CHECK (has (db, text ("big"), 510000));
+  CHECK (count_keys (db) == 41);
 }
 
 /*** Finding records ***/
@@ -221,9 +280,8 @@ FIX (key_before_hole, 10, "dbm_fetch() doesn't read beyond the end of a key")
     }
 }
 
-FIX (same_number, 30, "a bucket isn't taken for an overflow page")
+FIX (same_number, 10, "a bucket isn't taken for an overflow page")
 {
-  char number[12];
   dbm_close (create_db ());
   set_header (FILL_FACTOR, 1);
   DBM *db = open_db (O_RDWR);
@@ -231,11 +289,7 @@ FIX (same_number, 30, "a bucket isn't taken for an overflow page")
   /* The number of its first overflow page is 2050, because that's how these are
      counted. */
   store (db, neighbor (1), 9000);
-  for (int i = 0; i < 4200; i++)
-    {
-      snprintf (number, sizeof number, "a%d", i);
-      store (db, text (number), 1);
-    }
+  store_numbers (db, 4200);
   /* Now, there are more than 2050 buckets.  The cache has 16 pages.  Try to
      let bucket 2050 replace the overflow page, but not the one before it. */
   for (int others = 0; others < 16; others++)

@@ -776,7 +776,7 @@ overflow_page(
 			hashp->OVFL_POINT = splitnum;
 			hashp->SPARES[splitnum] = hashp->SPARES[splitnum-1];
 			hashp->SPARES[splitnum-1]--;
-			offset = 0;
+			offset = 1;
 		}
 	} else {
 		/*
