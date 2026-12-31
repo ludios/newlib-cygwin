@@ -634,9 +634,6 @@ fhandler_socket_wsock::wait_for_events (const long event_mask,
 
   WSAEVENT ev[3] = { NULL, NULL, NULL };
   wait_signal_arrived here (ev[1]);
-  DWORD ev_cnt = 2;
-  if ((ev[2] = pthread::get_cancel_event ()) != NULL)
-    ++ev_cnt;
 
   if (is_nonblocking () || (flags & MSG_DONTWAIT))
     timeout = 0;
@@ -682,7 +679,10 @@ fhandler_socket_wsock::wait_for_events (const long event_mask,
 	  return SOCKET_ERROR;
 	}
       ev[0] = wsock_evt;
-      DWORD wait_ret = WSAWaitForMultipleEvents (ev_cnt, ev, FALSE,
+      /* If a signal handler has called fork, the child has events of its own. */
+      ev[1] = _my_tls.get_signal_arrived ();
+      ev[2] = pthread::get_cancel_event ();
+      DWORD wait_ret = WSAWaitForMultipleEvents (ev[2] ? 3 : 2, ev, FALSE,
 						 wfmo_timeout, FALSE);
       /* Don't hold them any longer.  A signal handler might not return, and
 	 neither does static_cancel_self(). */

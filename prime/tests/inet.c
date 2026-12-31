@@ -148,6 +148,47 @@ FIX (send_timeout_exact, 30, "send() keeps to SO_SNDTIMEO")
   check_timeout (pair[0], SO_SNDTIMEO, send_byte);
 }
 
+static pid_t forked;
+
+static void
+fork_in_handler (int signal UNUSED)
+{
+  forked = fork ();
+}
+
+static void
+write_later (void *fd)
+{
+  sleep_ms (1000);
+  CHECK (write (*(int *) fd, "xx", 2) == 2);
+}
+
+FIX (forked_in_read, 30, "a signal handler can call fork() during read()")
+{
+  for (int i = 0; i < 2; i++)
+    {
+      int fds[2];
+      char c;
+      if (i == 0)
+	{
+	  connect_pair (fds, 0);
+	}
+      else
+	{
+	  CHECK (pipe (fds) == 0);
+	}
+      pid_t writer = start_child (write_later, &fds[1]);
+      set_alarm (fork_in_handler, SA_RESTART, 200, 0);
+      CHECK (read (fds[0], &c, 1) == 1);
+      if (forked == 0)
+	{
+	  _exit (0);
+	}
+      CHECK (succeeds (forked));
+      CHECK (succeeds (writer));
+    }
+}
+
 TEST (peek, 30, "MSG_PEEK leaves the data there")
 {
   int pair[2];
