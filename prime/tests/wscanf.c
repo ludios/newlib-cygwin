@@ -444,6 +444,27 @@ FIX (huge_exponent, 5, "a tiny number with a huge exponent is 0")
   CHECK (d == .005);
 }
 
+FIX (negative_zero, 5, "-0 and -nan keep their sign")
+{
+  static const wchar_t *const zeroes[] = {
+    L"-0", L"-0.0", L"-.0", L"-0.", L"-000e5", L"-0.00e-5", L"-0x0",
+    L"-1e-9999" };
+  double d;
+  float f;
+  long double ld;
+  for (size_t i = 0; i < sizeof zeroes / sizeof *zeroes; i++)
+    {
+      CHECK (swscanf (zeroes[i], L"%lf", &d) == 1 && d == 0 && signbit (d));
+      CHECK (swscanf (zeroes[i], L"%f", &f) == 1 && f == 0 && signbit (f));
+      CHECK (swscanf (zeroes[i], L"%Lf", &ld) == 1 && ld == 0);
+      CHECK (signbit (ld));
+      CHECK (swscanf (zeroes[i] + 1, L"%lf", &d) == 1 && d == 0);
+      CHECK (!signbit (d));
+    }
+  CHECK (swscanf (L"-nan", L"%f", &f) == 1 && isnan (f) && signbit (f));
+  CHECK (swscanf (L"nan", L"%f", &f) == 1 && isnan (f) && !signbit (f));
+}
+
 TEST (floats, 5, "%f, %lf and %g store the number")
 {
   float f, g;

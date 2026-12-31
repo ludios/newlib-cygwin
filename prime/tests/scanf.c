@@ -207,6 +207,24 @@ FIX (huge_exponent, 5, "a tiny number with a huge exponent is 0")
   CHECK (d == .005);
 }
 
+FIX (negative_zero, 5, "-0 and -nan keep their sign")
+{
+  static const char *const zeroes[] = {
+    "-0", "-0.0", "-.0", "-0.", "-000e5", "-0.00e-5", "-0x0", "-1e-9999" };
+  double d;
+  float f;
+  long double ld;
+  for (size_t i = 0; i < sizeof zeroes / sizeof *zeroes; i++)
+    {
+      CHECK (sscanf (zeroes[i], "%lf", &d) == 1 && d == 0 && signbit (d));
+      CHECK (sscanf (zeroes[i], "%f", &f) == 1 && f == 0 && signbit (f));
+      CHECK (sscanf (zeroes[i], "%Lf", &ld) == 1 && ld == 0 && signbit (ld));
+      CHECK (sscanf (zeroes[i] + 1, "%lf", &d) == 1 && d == 0 && !signbit (d));
+    }
+  CHECK (sscanf ("-nan", "%f", &f) == 1 && isnan (f) && signbit (f));
+  CHECK (sscanf ("nan", "%f", &f) == 1 && isnan (f) && !signbit (f));
+}
+
 #ifdef __CYGWIN__
 /* In glibc, these aren't numbers at all. */
 FIX (no_exponent, 5, "an e without digits isn't a part of the number")

@@ -1943,6 +1943,14 @@ __SVFSCANF_R (struct _reent *rptr,
 #endif
 	        res = _strtod_r (rptr, buf, NULL);
 
+	      /* buf lacks leading zeroes, so there may be no digits in it.  */
+	      if (*buf == '-' && res == 0)
+		res = -0.0;
+#ifndef _NO_LONGDBL /* !_NO_LONGDBL */
+	      if (*buf == '-' && qres == 0)
+		qres = -0.0L;
+#endif
+
 	      if (flags & LONG)
 		{
 		  dp = GET_ARG (N, ap, double *);
@@ -1957,7 +1965,7 @@ __SVFSCANF_R (struct _reent *rptr,
 		{
 		  flp = GET_ARG (N, ap, float *);
 		  if (isnan (res))
-		    *flp = nanf ("");
+		    *flp = signbit (res) ? -nanf ("") : nanf ("");
 		  else
 		    *flp = res;
 		}
