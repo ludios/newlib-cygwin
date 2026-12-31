@@ -133,9 +133,9 @@ __fgetwc (struct _reent *ptr,
 
   if (fp->_r <= 0 && __srefill_r (ptr, fp))
     return (WEOF);
-  if (MB_CUR_MAX == 1)
+  if (*fp->_p < 0x80 && MB_CUR_MAX == 1)
     {
-      /* Fast path for single-byte encodings. */
+      /* Fast path for ASCII in single-byte encodings. */
       wc = *fp->_p++;
       fp->_r--;
       return (wc);

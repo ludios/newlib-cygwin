@@ -429,3 +429,55 @@ FIX (smiley_push_back, 5, "ungetwc() pushes back what fgetwc() has just read")
   CHECK (fgetwc (file) == WEOF && feof (file) && !ferror (file));
   CHECK (fclose (file) == 0);
 }
+
+#ifdef __CYGWIN__
+/* Read and write bytes from 0x80 on in a locale where each is a character. */
+static void
+check_single_bytes (const char *locale, const char *bytes,
+		    const wchar_t *characters)
+{
+  char again[10] = "";
+  wchar_t w[10];
+  CHECK (setlocale (LC_ALL, locale));
+  FILE *file = open_text (bytes);
+  CHECK (fwscanf (file, L" %ls", w) == 1 && wcscmp (w, characters) == 0);
+  rewind (file);
+  for (int i = 0; characters[i]; i++)
+    {
+      CHECK (fgetwc (file) == characters[i]);
+    }
+  CHECK (fgetwc (file) == WEOF && !ferror (file) && fclose (file) == 0);
+
+  file = fopen ("text", "w+");
+  for (int i = 0; characters[i]; i++)
+    {
+      CHECK (fputwc (characters[i], file) == characters[i]);
+    }
+  CHECK (fclose (file) == 0);
+  file = fopen ("text", "r");
+  CHECK (fread (again, 1, 9, file) == strlen (bytes) && fclose (file) == 0);
+  CHECK (strcmp (again, bytes) == 0);
+}
+
+FIX (single_bytes, 5, "fgetwc() and fputwc() convert in single-byte locales")
+{
+  check_single_bytes ("ru_RU.KOI8-R", "\301\302z", L"\x430\x431z");
+  check_single_bytes ("ru_RU.CP1251", "z\340\341", L"z\x430\x431");
+  check_single_bytes ("de_DE.ISO-8859-15", "\244\344", L"\x20ac\xe4");
+
+  /* The bytes of these are other characters there. */
+  FILE *file = fopen ("text", "w");
+  CHECK (setlocale (LC_ALL, "ru_RU.KOI8-R"));
+  CHECK (fputwc (L'\xc1', file) == WEOF && ferror (file));
+  clearerr (file);
+  CHECK (setlocale (LC_ALL, "de_DE.ISO-8859-15"));
+  CHECK (fputwc (L'\xa4', file) == WEOF && ferror (file));
+}
+
+TEST (latin_1, 5, "fgetwc() and fputwc() work with ISO-8859-1, and in C")
+{
+  check_single_bytes ("de_DE.ISO-8859-1", "\344z\377", L"\xe4z\xff");
+  check_single_bytes ("C", "az", L"az");
+  check_single_bytes ("C", "\344z\377", L"\xe4z\xff");
+}
+#endif

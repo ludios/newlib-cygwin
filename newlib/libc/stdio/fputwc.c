@@ -135,13 +135,9 @@ __fputwc (struct _reent *ptr,
   char buf[MB_LEN_MAX];
   size_t i, len;
 
-  if (MB_CUR_MAX == 1 && wc > 0 && wc <= UCHAR_MAX)
+  if (wc > 0 && wc < 0x80 && MB_CUR_MAX == 1)
     {
-      /*
-       * Assume single-byte locale with no special encoding.
-       * A more careful test would be to check
-       * _CurrentRuneLocale->encoding.
-       */
+      /* Fast path for ASCII in single-byte encodings. */
       *buf = (unsigned char)wc;
       len = 1;
     }
