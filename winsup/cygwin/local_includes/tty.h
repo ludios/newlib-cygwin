@@ -128,7 +128,7 @@ private:
   HANDLE pcon_handle_ready_event;
   UINT term_code_page;
   ULONGLONG fwd_last_time;
-  bool fwd_not_empty;
+  ULONGLONG fwd_count;
   HANDLE h_pcon_write_pipe;
   HANDLE h_pcon_condrv_reference;
   HANDLE h_pcon_conhost_process;

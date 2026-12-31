@@ -291,7 +291,7 @@ tty::init ()
   nat_pipe_owner_pid = 0;
   term_code_page = 0;
   fwd_last_time = 0;
-  fwd_not_empty = false;
+  fwd_count = 0;
   pcon_start = false;
   pcon_start_pid = 0;
   pcon_start_csi_c = false;
@@ -372,15 +372,21 @@ tty::wait_fwd ()
      If the time without transfer exceeds 32 msec, the
      forwarding is supposed to be finished. fwd_last_time
      is reset to GetTickCount64() in pty master forwarding
-     thread when the last data is transfered. */
+     thread when the last data is transfered.
+     Another program might write all the time.  So after three
+     times as long, only wait until as much was transfered as
+     fits into the pipe, see pty_master_fwd_thread(). */
   const ULONGLONG sleep_in_nat_pipe = 16;
   const ULONGLONG time_to_wait = sleep_in_nat_pipe * 2 + 1/* margine */;
-  ULONGLONG elapsed = 0;
-  while (fwd_not_empty
-	 || (elapsed = GetTickCount64 () - fwd_last_time) < time_to_wait)
+  const ULONGLONG begin = GetTickCount64 ();
+  ULONGLONG now, elapsed, enough = 0;
+  while ((elapsed = (now = GetTickCount64 ()) - fwd_last_time) < time_to_wait)
     {
-      int tw = fwd_not_empty ? 10 : (time_to_wait - elapsed);
-      cygwait (tw);
+      if (!enough && now - begin > time_to_wait * 3)
+	enough = fwd_count + fhandler_pty_common::pipesize;
+      if (enough && fwd_count >= enough)
+	break;
+      cygwait ((DWORD) (time_to_wait - elapsed));
     }
 }
 

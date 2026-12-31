@@ -843,6 +843,25 @@ FIX (kill_during_flood, 40, "a signal ends a Windows program that writes")
 }
 
 static void
+end_while_writing (void)
+{
+  pid_t pid = start_cmd (WRITE_FOREVER);
+  sleep_ms (1000);
+  for (int i = 0; i < 5; i++)
+    {
+      run_cmd ("echo hello");
+    }
+  say ("ended");
+  CHECK (kill (pid, SIGTERM) == 0);
+  CHECK (waitpid (pid, NULL, 0) == pid);
+}
+
+FIX (end_during_flood, 40, "a Windows program can end while another one writes")
+{
+  talk (end_while_writing, "xxx", "", "hello", "", "ended", NULL);
+}
+
+static void
 end_with_ctrl_c (void)
 {
   CHECK (signal (SIGINT, do_nothing) != SIG_ERR);

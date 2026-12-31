@@ -3578,7 +3578,7 @@ fhandler_pty_master::workarounds_for_pseudo_console_output (char *outbuf,
 DWORD
 fhandler_pty_master::pty_master_fwd_thread (const master_fwd_thread_param_t *p)
 {
-  DWORD rlen;
+  DWORD rlen, forwarded = 0;
   tmp_pathbuf tp;
   char *outbuf = tp.c_get ();
   char *mbbuf = tp.c_get ();
@@ -3591,17 +3591,23 @@ fhandler_pty_master::pty_master_fwd_thread (const master_fwd_thread_param_t *p)
   for (;;)
     {
       p->ttyp->fwd_last_time = GetTickCount64 ();
-      if (!ReadFile (p->from_slave_nat, outbuf, NT_MAX_PATH, NULL, &ov)
-	  && GetLastError () != ERROR_IO_PENDING)
+      p->ttyp->fwd_count += forwarded;
+      if (!ReadFile (p->from_slave_nat, outbuf, NT_MAX_PATH, NULL, &ov))
 	{
-	  termios_printf ("ReadFile for forwarding failed, %E");
-	  break;
+	  if (GetLastError () != ERROR_IO_PENDING)
+	    {
+	      termios_printf ("ReadFile for forwarding failed, %E");
+	      break;
+	    }
+	  /* The pipe is empty.  For wait_fwd (), this counts like a full one. */
+	  p->ttyp->fwd_count += pipesize;
 	}
 wait_event:
       switch (WaitForMultipleObjects (2, w, FALSE, INFINITE))
 	{
 	case WAIT_OBJECT_0:
 	  GetOverlappedResult (p->from_slave_nat, &ov, &rlen, FALSE);
+	  forwarded = rlen;
 	  ResetEvent (ov.hEvent);
 	  break;
 	case WAIT_OBJECT_0 + 1:
