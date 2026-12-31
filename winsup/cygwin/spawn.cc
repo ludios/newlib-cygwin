@@ -593,6 +593,8 @@ child_info_spawn::worker (const char *prog_arg, const char *const *argv,
 	 up on ruid. The new process will have ruid == euid. */
       ::cygheap->user.deimpersonate ();
 
+      attach_mutex_guard console_lock (iscygwin ());
+
       cygpid = (mode != _P_OVERLAY) ? create_cygwin_pid () : myself->pid;
 
       cygheap->lock ();
@@ -837,6 +839,7 @@ child_info_spawn::worker (const char *prog_arg, const char *const *argv,
 	   wait for it to exit in maybe_set_exit_code_from_windows(). */
 	synced = iscygwin () ? sync (pi.dwProcessId, pi.hProcess, INFINITE) : true;
       cygheap->unlock ();
+      console_lock.release ();
 
       switch (mode)
 	{

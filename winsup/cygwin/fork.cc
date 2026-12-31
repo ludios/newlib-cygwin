@@ -266,6 +266,8 @@ frok::parent (volatile char * volatile stack_here)
   errmsg = NULL;
   hchild = NULL;
 
+  attach_mutex_guard console_lock;
+
   /* If we don't have a console, then don't create a console for the
      child either.  */
   HANDLE console_handle = CreateFile ("CONOUT$", GENERIC_WRITE,
@@ -433,6 +435,8 @@ frok::parent (volatile char * volatile stack_here)
 	}
       break;
     }
+
+  console_lock.release ();
 
   /* Restore impersonation */
   cygheap->user.reimpersonate ();

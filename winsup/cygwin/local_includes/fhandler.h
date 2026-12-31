@@ -2042,6 +2042,28 @@ void create_attach_mutex (void);
 DWORD acquire_attach_mutex (DWORD t);
 void release_attach_mutex (void);
 
+/* Hold this while starting a Cygwin process, until it has initialized itself.
+   Another thread might be attached to the console of a Windows program for a
+   moment.  If the new process inherited that one, and it disappeared, Windows
+   would end the process with STATUS_DLL_INIT_FAILED. */
+class attach_mutex_guard
+{
+  bool held;
+public:
+  attach_mutex_guard (bool hold = true): held (hold)
+  {
+    if (held)
+      acquire_attach_mutex (mutex_timeout);
+  }
+  void release ()
+  {
+    if (held)
+      release_attach_mutex ();
+    held = false;
+  }
+  ~attach_mutex_guard () { release (); }
+};
+
 class tty;
 class tty_min;
 class fhandler_termios: public fhandler_base
