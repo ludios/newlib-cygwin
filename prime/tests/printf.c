@@ -357,6 +357,18 @@ FIX (overflow_length, 60, "printf() fails if the text is longer than INT_MAX")
   CHECK (overflows ("%.*d", INT_MAX, -1));
 }
 
+FIX (overflow_float, 60, "printf() fails if it can't store all digits")
+{
+  CHECK (overflows ("%.*a", INT_MAX, 1.0));
+#ifdef __CYGWIN__
+  /* It's the same with glibc, but takes 5 seconds for each number. */
+  CHECK (overflows ("%.*f", INT_MAX, 1.0));
+  CHECK (overflows ("%.*f", INT_MAX - 10, 1e300));
+  CHECK (overflows ("%.*e", INT_MAX, 1.0));
+  CHECK (overflows ("%#.*g", INT_MAX, 1.0));
+#endif
+}
+
 /*** Strings ***/
 
 TEST (precision, 60, "a string can have a precision")

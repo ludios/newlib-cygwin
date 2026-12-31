@@ -253,6 +253,10 @@ __sbprintf (struct _reent *rptr,
 # define MAXEXPLEN		7
 # define DEFPREC		6
 
+/* What %f prints besides the digits after the decimal point is shorter than
+   this: mostly the digits before it, with separators.  */
+# define MAXINTLEN		(LDBL_MAX_10_EXP * (1 + MB_LEN_MAX))
+
 # ifdef _NO_LONGDBL
 
 extern char *_dtoa_r (struct _reent *, double, int,
@@ -1048,6 +1052,11 @@ reswitch:	switch (ch) {
 				break;
 			}
 # endif /* !_NO_LONGDBL */
+
+			/* %g doesn't print all digits of a large precision. */
+			if (prec > INT_MAX - MAXINTLEN
+			    && ((ch != 'g' && ch != 'G') || flags & ALT))
+				goto overflow;
 
 # ifdef _WANT_IO_C99_FORMATS
 			if (ch == 'a' || ch == 'A') {
