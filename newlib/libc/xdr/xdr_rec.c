@@ -271,7 +271,7 @@ xdrrec_getlong (XDR * xdrs,
   if ((rstrm->fbtbc >= sizeof (int32_t)) &&
       (((long) rstrm->in_boundry - (long) buflp) >= sizeof (int32_t)))
     {
-      *lp = (long) ntohl ((u_int32_t) (*buflp));
+      *lp = (int32_t) ntohl ((u_int32_t) (*buflp));
       rstrm->fbtbc -= sizeof (int32_t);
       rstrm->in_finger += sizeof (int32_t);
     }
@@ -280,7 +280,7 @@ xdrrec_getlong (XDR * xdrs,
       if (!xdrrec_getbytes (xdrs, (char *) (void *) &mylong,
                             sizeof (int32_t)))
         return FALSE;
-      *lp = (long) ntohl ((u_int32_t) mylong);
+      *lp = (int32_t) ntohl ((u_int32_t) mylong);
     }
   return TRUE;
 }

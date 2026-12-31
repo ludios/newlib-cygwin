@@ -153,7 +153,7 @@ xdrmem_getlong_unaligned (XDR * xdrs,
     return FALSE;
   xdrs->x_handy -= sizeof (int32_t);
   memmove (&l, xdrs->x_private, sizeof (int32_t));
-  *lp = ntohl (l);
+  *lp = (int32_t) ntohl (l);
   xdrs->x_private = (char *) xdrs->x_private + sizeof (int32_t);
   return TRUE;
 }
