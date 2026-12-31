@@ -1033,11 +1033,9 @@ fhandler_dev_dsp::wait_for_callback ()
   switch (cygwait (get_select_sem (), 10))
     {
     case WAIT_SIGNALED:
-      if (!_my_tls.call_signal_handler ())
-	{
-	  set_errno (EINTR);
-	  res = false;
-	}
+      /* cygwait() has called the handler, which doesn't have SA_RESTART. */
+      set_errno (EINTR);
+      res = false;
       break;
     case WAIT_CANCELED:
       pthread::static_cancel_self ();
