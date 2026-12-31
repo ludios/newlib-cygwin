@@ -586,6 +586,11 @@ _dtoa_r (struct _reent *ptr,
 		      }
 		  ++*s++;
 		}
+	      else
+		{
+		  while (*--s == '0');
+		  s++;
+		}
 	      break;
 	    }
 	  if (!(d.d *= 10.))

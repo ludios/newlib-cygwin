@@ -126,3 +126,40 @@ TEST (exact, 10, "ecvt() and fcvt() return all digits of a number")
   CHECK (decpt == -323);
 }
 #endif
+
+/*** gcvt() ***/
+
+/* Whether gcvt() writes the same as printf ("%.*g") */
+static bool
+like_printf (double value, int count)
+{
+  char result[100], expected[100];
+  snprintf (expected, sizeof expected, "%.*g", count, value);
+  CHECK (gcvt (value, count, result) == result);
+  if (strcmp (result, expected) == 0)
+    {
+      return true;
+    }
+  fprintf (stderr, "        %.17g, %d: \"%s\", not \"%s\"\n", value, count,
+	   result, expected);
+  return false;
+}
+
+TEST (gcvt, 10, "gcvt() chooses a format like printf()")
+{
+  CHECK (like_printf (0, 5));
+  CHECK (like_printf (3.14159, 3));
+  CHECK (like_printf (1234.5, 10));
+  CHECK (like_printf (123456, 6));
+  CHECK (like_printf (1234567, 6));
+  CHECK (like_printf (0.00012345, 3));
+  CHECK (like_printf (0.000012345, 3));
+  CHECK (like_printf (1.5e300, 17));
+  CHECK (like_printf (0x1p-1074, 17));
+}
+
+FIX (gcvt_zeros, 10, "gcvt() removes the zero of a number that is rounded down")
+{
+  CHECK (like_printf (3505, 3));
+  CHECK (like_printf (50500, 2));
+}
