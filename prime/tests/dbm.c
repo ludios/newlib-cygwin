@@ -190,6 +190,19 @@ FIX (exact_size, 10, "records can fill pages exactly")
     }
 }
 
+FIX (reuse_last_page, 30, "a big record can use all pages of another one")
+{
+  /* It needs 2056 overflow pages, but the first group of them has 2047. */
+  int size = 8400000;
+  DBM *db = create_db ();
+  for (int i = 0; i < 2; i++)
+    {
+      store (db, text ("key"), size);
+      CHECK (has (db, text ("key"), size));
+      CHECK (dbm_delete (db, text ("key")) == 0);
+    }
+}
+
 /*** Finding records ***/
 
 FIX (key_before_hole, 10, "dbm_fetch() doesn't read beyond the end of a key")
