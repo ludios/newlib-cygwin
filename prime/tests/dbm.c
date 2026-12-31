@@ -10,6 +10,7 @@
 #include "test.h"
 #ifdef __CYGWIN__
 #include <ndbm.h>
+#include <sys/mman.h>
 
 static DBM *
 open_db (int flags)
@@ -157,6 +158,24 @@ FIX (exact_size, 10, "records can fill pages exactly")
 	}
       CHECK (dbm_delete (db, key) == 0);
       CHECK (!dbm_firstkey (db).dptr);
+    }
+}
+
+/*** Finding records ***/
+
+FIX (key_before_hole, 10, "dbm_fetch() doesn't read beyond the end of a key")
+{
+  size_t hole = 65536;
+  char *memory = mmap (NULL, 2 * hole, PROT_READ | PROT_WRITE,
+		       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  CHECK (memory != MAP_FAILED);
+  CHECK (mprotect (memory + hole, hole, PROT_NONE) == 0);
+  DBM *db = create_db ();
+  store (db, (datum) { calloc (1, 10000), 10000 }, 1);
+  /* Some of these have the same hash as the key in the database. */
+  for (int size = 5000; size < 5010; size++)
+    {
+      CHECK (!dbm_fetch (db, (datum) { memory + hole - size, size }).dptr);
     }
 }
 
