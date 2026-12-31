@@ -324,11 +324,6 @@ _strtod_l (struct _reent *ptr, const char *__restrict s00, char **__restrict se,
 					Bfree(ptr,bb);
 					}
 				ULtod(rv.i, bits, exp, i);
-#ifndef NO_ERRNO
-                                /* try to avoid the bug of testing an 8087 register value */
-                                if ((dword0(rv)&Exp_mask) == 0)
-                                    errno = ERANGE;
-#endif
 			  }}
 			goto ret;
 		  }

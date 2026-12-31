@@ -30,6 +30,7 @@ THIS SOFTWARE.
  * with " at " changed at "@" and " dot " changed to ".").	*/
 
 #include <_ansi.h>
+#include <errno.h>
 #include <reent.h>
 #include <string.h>
 #include <locale.h>
@@ -278,6 +279,9 @@ gethex (struct _reent *ptr, const char **sp, const FPI *fpi,
  ovfl:
 		Bfree(ptr, b);
 		*bp = 0;
+#ifndef NO_ERRNO
+		_REENT_ERRNO(ptr) = ERANGE;
+#endif
 		return STRTOG_Infinite | STRTOG_Overflow | STRTOG_Inexhi;
 		}
 	irv = STRTOG_Normal;
@@ -285,6 +289,9 @@ gethex (struct _reent *ptr, const char **sp, const FPI *fpi,
 		irv = STRTOG_Denormal;
 		n = fpi->emin - e;
 		if (n >= nbits) {
+#ifndef NO_ERRNO
+			_REENT_ERRNO(ptr) = ERANGE;
+#endif
 			switch (fpi->rounding) {
 			  case FPI_Round_near:
 				if (n == nbits && (n < 2 || lostbits || any_on(b,n-1)))
@@ -315,6 +322,10 @@ gethex (struct _reent *ptr, const char **sp, const FPI *fpi,
 			lostbits = any_on(b,k);
 		if (x[k>>kshift] & 1 << (k & kmask))
 			lostbits |= 2;
+#ifndef NO_ERRNO
+		if (lostbits)
+			_REENT_ERRNO(ptr) = ERANGE;
+#endif
 		nbits -= n;
 		rshift(b,n);
 		e = fpi->emin;

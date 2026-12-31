@@ -57,6 +57,48 @@ FIX (hex_no_digits, 5, "\"0x\" without digits is the number 0, then an x")
   CHECK (signbit (strtold ("-0xg", &end)) && *end == 'x');
 }
 
+FIX (hex_errno, 5, "hexadecimal numbers that are too big or small set errno")
+{
+  static const struct
+  {
+    const char *text;
+    double value;
+    int error;
+  } doubles[] = { { "0x1p1024", INFINITY, ERANGE },
+		  { "-0x1p99999999999", -INFINITY, ERANGE },
+		  { "0x1.fffffffffffff8p1023", INFINITY, ERANGE },
+		  { "0x1p-1076", 0, ERANGE },
+		  { "0x1p-99999999999", 0, ERANGE },
+		  { "0x1.8p-1075", 0x1p-1074, ERANGE },
+		  { "0x1.00000000000001p-1070", 0x1p-1070, ERANGE },
+		  { "0x1p-1070", 0x1p-1070, 0 }, { "0x1p-1074", 0x1p-1074, 0 },
+		  { "0x1p-1022", DBL_MIN, 0 },
+		  { "0x1.fffffffffffffp1023", DBL_MAX, 0 }, { "0x0", 0, 0 } };
+  static const struct
+  {
+    const char *text;
+    long double value;
+    int error;
+  } longs[] = { { "0x1p16384", INFINITY, ERANGE }, { "0x1p-16447", 0, ERANGE },
+		{ "0x1.8p-16446", 0x1p-16445L, ERANGE },
+		{ "0x1.00000000000001p-16440", 0x1p-16440L, ERANGE },
+		{ "0x1p-16440", 0x1p-16440L, 0 },
+		{ "0x1p-16382", LDBL_MIN, 0 },
+		{ "0x1.fffffffffffffffep16383", LDBL_MAX, 0 } };
+  for (size_t i = 0; i < sizeof doubles / sizeof *doubles; i++)
+    {
+      errno = 0;
+      CHECK (strtod (doubles[i].text, NULL) == doubles[i].value);
+      CHECK (errno == doubles[i].error);
+    }
+  for (size_t i = 0; i < sizeof longs / sizeof *longs; i++)
+    {
+      errno = 0;
+      CHECK (strtold (longs[i].text, NULL) == longs[i].value);
+      CHECK (errno == longs[i].error);
+    }
+}
+
 TEST (hex_syntax, 5, "hexadecimal numbers end where they should")
 {
   static const struct
