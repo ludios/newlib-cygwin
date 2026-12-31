@@ -28,6 +28,7 @@ struct cookie
   off_t position, size;
   int reads, writes, seeks, closes;
   int error;		/* if it isn't 0, the seek function fails with it */
+  bool no_current;	/* the seek function doesn't know SEEK_CUR */
   int copy;		/* a descriptor to write everything to, or 0 */
   FILE *copy_stream;	/* the same with a stream */
   int wait, tell;	/* descriptors: see wait_here() */
@@ -87,9 +88,9 @@ seek_cookie (void *arg, loff_t *offset, int whence)
 {
   struct cookie *cookie = arg;
   cookie->seeks++;
-  if (cookie->error)
+  if (cookie->error || (cookie->no_current && whence == SEEK_CUR))
     {
-      errno = cookie->error;
+      errno = cookie->error ? cookie->error : ENOSYS;
       return -1;
     }
   *offset += whence == SEEK_SET ? 0
@@ -213,6 +214,18 @@ FIX (seek_fails, 10, "fseek() and ftell() fail if the seek function does")
       CHECK (getc (f) == '2');
       CHECK (fclose (f) == 0);
     }
+}
+
+TEST (seek_absolute, 10, "fseek(..., SEEK_SET) doesn't need SEEK_CUR")
+{
+  struct cookie cookie = { .data = "0123456789", .size = 10,
+			   .no_current = true };
+  FILE *f = open_cookie (&cookie, "r");
+  CHECK (getc (f) == '0' && fseek (f, 5, SEEK_SET) == 0 && getc (f) == '5');
+  CHECK (fseek (f, -1, SEEK_END) == 0 && getc (f) == '9');
+  CHECK (ungetc ('x', f) == 'x');
+  rewind (f);
+  CHECK (getc (f) == '0' && !ferror (f));
 }
 
 FIX (keeps_errno, 10, "What works with a cookie stream doesn't clear errno")

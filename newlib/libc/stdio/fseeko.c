@@ -330,7 +330,9 @@ _fseeko_r (struct _reent *ptr,
 #endif
 
 dumb:
-  if (_fflush_r (ptr, fp)
+  /* If we were reading, there is nothing to flush: _fflush_r would only seek
+     to the current position, which not every seek function supports.  */
+  if (((fp->_flags & __SWR) && _fflush_r (ptr, fp))
       || seekfn (ptr, fp->_cookie, offset, whence) == POS_ERR)
     {
       _newlib_flockfile_exit (fp);
