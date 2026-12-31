@@ -75,6 +75,34 @@ FIX (tgamma_error, 5, "tgamma() returns NaN for negative integers")
   CHECK (RETURNS (tgammal (opaque (-2000.5)), -0.0L, ERANGE));
 }
 
+FIX (tgamma_range, 5, "tgamma() and tgammal() report overflows and underflows")
+{
+  static const struct
+  {
+    double x, result;
+    int flag;
+  } ranges[] =
+    { { 172, INFINITY, FE_OVERFLOW }, { 1e300, INFINITY, FE_OVERFLOW },
+      { -200.5, -0.0, FE_UNDERFLOW }, { -2001.5, 0, FE_UNDERFLOW } };
+  for (size_t i = 0; i < sizeof ranges / sizeof *ranges; i++)
+    {
+      double x = opaque (ranges[i].x);
+      feclearexcept (FE_ALL_EXCEPT);
+      CHECK (RETURNS (tgamma (x), ranges[i].result, ERANGE));
+      CHECK (fetestexcept (FE_OVERFLOW | FE_UNDERFLOW) == ranges[i].flag);
+    }
+  feclearexcept (FE_ALL_EXCEPT);
+  CHECK (RETURNS (tgammal (opaque (1e300)), (long double) INFINITY, ERANGE));
+  CHECK (fetestexcept (FE_OVERFLOW));
+
+  /* These are subnormal. */
+  errno = 0;
+  CHECK (fabsl (tgammal (opaque (-1755.25)) / 1.97595e-4934L - 1) < 1e-5);
+  CHECK (fabsl (tgammal (opaque (-1755.5)) / 2.15843e-4935L - 1) < 1e-5);
+  CHECK (fabsl (tgammal (opaque (-1759.5)) / 2.25976e-4948L - 1) < 1e-2);
+  CHECK (errno == 0);
+}
+
 FIX (sincos, 5, "sincos() returns the same as sin() and cos()")
 {
   static const double numbers[] =

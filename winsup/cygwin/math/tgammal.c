@@ -267,6 +267,7 @@ long double __tgammal_r(long double, int *);
 long double __tgammal_r(long double x, int* sgngaml)
 {
 	long double p, q, z;
+	volatile long double range; /* for the overflow or underflow flag */
 
 	*sgngaml = 1;
 #ifdef NANS
@@ -309,8 +310,11 @@ gsing:
 			}
 			if (fmodl(p, 2.0L) == 0.0L)
 				*sgngaml = -1;
-			if (q > MAXGAML)
+			if (q > MAXGAML + 12.0L)
 			{
+				range = 1.0L / MAXNUML;
+				range *= range;
+gunderf:
 				_SET_ERRNO(ERANGE);
 				mtherr("tgammal", UNDERFLOW);
 				return (*sgngaml * 0.0L);
@@ -322,10 +326,28 @@ gsing:
 				z = q - p;
 			}
 			z = q * sinl(PIL * z);
-			z = fabsl(z) * stirf(q);
+			z = fabsl(z);
+			if (q > MAXGAML - 5.0L)
+			{
+				/* z * gamma(q) overflows, but the result isn't
+				   0 yet, so take 16 factors out of gamma(q).  */
+				p = 1.0L;
+				for (int i = 0; i < 16; i++)
+				{
+					q -= 1.0L;
+					p *= q;
+				}
+				z = PIL / (z * stirf(q)) / p;
+				if (z == 0.0L)
+					goto gunderf;
+				return (*sgngaml * z);
+			}
+			z *= stirf(q);
 			if (z <= PIL/MAXNUML)
 			{
 goverf:
+				range = MAXNUML;
+				range *= range;
 				_SET_ERRNO(ERANGE);
 				mtherr("tgammal", OVERFLOW);
 #ifdef INFINITIES
