@@ -136,4 +136,28 @@ FIX (replace_big, 10, "a small value can replace a big one")
   CHECK (dbm_firstkey (db).dsize == 3);
 }
 
+FIX (exact_size, 10, "records can fill pages exactly")
+{
+  /* what a page can hold of a big record */
+  int room = 4096 - 7 * sizeof (short);
+  int key_sizes[] = { 0, 1, room - 1, room, room + 1, 2 * room };
+  char *name = calloc (2, room);
+  DBM *db = create_db ();
+  for (int i = 0; i < 6; i++)
+    {
+      datum key = { name, key_sizes[i] };
+      for (int size = 0; size < 2 * room; size++)
+	{
+	  if (size == 0 || (key.dsize + size + 2) % room < 5)
+	    {
+	      store (db, key, size);
+	      CHECK (has (db, key, size));
+	      CHECK (dbm_firstkey (db).dsize == key.dsize);
+	    }
+	}
+      CHECK (dbm_delete (db, key) == 0);
+      CHECK (!dbm_firstkey (db).dptr);
+    }
+}
+
 #endif

@@ -91,7 +91,7 @@ __big_insert(
 )
 {
 	__uint16_t *p;
-	int key_size, n, val_size;
+	int data_page, key_size, n, val_size;
 	__uint16_t space, move_bytes, off;
 	char *cp, *key_data, *val_data;
 
@@ -102,10 +102,11 @@ __big_insert(
 	key_size = key->size;
 	val_data = (char *)val->data;
 	val_size = val->size;
+	data_page = 0;
 
-	/* First move the Key */
-	for (space = FREESPACE(p) - BIGOVERHEAD; key_size;
-	    space = FREESPACE(p) - BIGOVERHEAD) {
+	/* First move the Key, which can be empty. */
+	do {
+		space = FREESPACE(p) - BIGOVERHEAD;
 		move_bytes = MIN(space, key_size);
 		off = OFFSET(p) - move_bytes;
 		memmove(cp + off, key_data, move_bytes);
@@ -122,7 +123,12 @@ __big_insert(
 			return (-1);
 		n = p[0];
 		if (!key_size) {
-			if (FREESPACE(p)) {
+			/*
+			 * If the data would fill this page, it goes on the
+			 * next one, because FREESPACE has to be at least one
+			 * if the data ends on the same page as the key.
+			 */
+			if (FREESPACE(p) && FREESPACE(p) != val_size) {
 				move_bytes = MIN(FREESPACE(p), val_size);
 				off = OFFSET(p) - move_bytes;
 				p[n] = off;
@@ -132,17 +138,20 @@ __big_insert(
 				p[n - 2] = FULL_KEY_DATA;
 				FREESPACE(p) = FREESPACE(p) - move_bytes;
 				OFFSET(p) = off;
-			} else
+			} else {
 				p[n - 2] = FULL_KEY;
+				data_page = 1;
+			}
 		}
 		p = (__uint16_t *)bufp->page;
 		cp = bufp->page;
 		bufp->flags |= BUF_MOD;
-	}
+	} while (key_size);
 
-	/* Now move the data */
-	for (space = FREESPACE(p) - BIGOVERHEAD; val_size;
+	/* Now move the data.  After FULL_KEY, even no data needs a page. */
+	for (space = FREESPACE(p) - BIGOVERHEAD; val_size || data_page;
 	    space = FREESPACE(p) - BIGOVERHEAD) {
+		data_page = 0;
 		move_bytes = MIN(space, val_size);
 		/*
 		 * Here's the hack to make sure that if the data ends on the
