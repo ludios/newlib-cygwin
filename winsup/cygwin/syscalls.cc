@@ -4498,10 +4498,13 @@ popen (const char *command, const char *in_type)
   int myix = rw == 'r' ? 0 : 1;
   int orig_fds[2] = {fds[0], fds[1]};
 
-  lock_process now;
+  /* Before taking lock_process, because fdopen () needs a lock that fork ()
+     takes before lock_process. */
   FILE *fp = fdopen (fds[myix], fdopen_flags);
   if (fp)
     {
+      lock_process now;
+
       /* If fds are in the range of stdin/stdout/stderr, move them
 	 out of the way (possibly temporarily).  Otherwise, spawn_guts
 	 will be confused.  We do this here rather than adding logic to
@@ -4581,9 +4584,9 @@ err:
   int save_errno = get_errno ();
   if (fp)
     {
-      /* fclose() closes the original slot of our end of the pipe. */
-      if (fds[myix] != orig_fds[myix])
-	cygheap->fdtab.move_fd (fds[myix], orig_fds[myix]);
+      /* Let fclose () close our end of the pipe even if it has been moved.
+	 Another thread might have opened its original slot by now. */
+      fp->_file = fds[myix];
       /* Must fclose fp to avoid memory leak. */
       fclose (fp);
       close (fds[myix ^ 1]);
