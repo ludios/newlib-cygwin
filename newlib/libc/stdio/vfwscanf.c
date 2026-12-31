@@ -120,7 +120,6 @@ C99, POSIX-1.2008
 #define _newlib_flockfile_exit(x) {}
 #define _newlib_flockfile_end(x) {}
 #define _ungetwc_r _sungetwc_r
-#define __srefill_r __ssrefill_r
 #define _fgetwc_r _sfgetwc_r
 #endif
 
@@ -302,16 +301,17 @@ _sungetwc_r (struct _reent *data,
   return wc;
 }
 
-extern int __ssrefill_r (struct _reent *ptr, register FILE * fp);
-
 static size_t
 _sfgetwc_r (struct _reent * ptr,
        FILE * fp)
 {
   wchar_t wc;
 
-  if (fp->_r <= 0 && __ssrefill_r (ptr, fp))
-    return (WEOF);
+  if (fp->_r <= 0)
+    {
+      fp->_flags |= __SEOF;
+      return (WEOF);
+    }
   wc = *(wchar_t *) fp->_p;
   fp->_p += sizeof (wchar_t);
   fp->_r -= sizeof (wchar_t);

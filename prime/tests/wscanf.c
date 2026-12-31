@@ -341,3 +341,22 @@ TEST (m_mixed, 5, "%m keeps what it has read if another conversion fails")
       free (s[i]);
     }
 }
+
+/*** Numbers ***/
+
+#ifdef __CYGWIN__
+/* In glibc, these numbers aren't valid at all. */
+FIX (incomplete_at_end, 5, "an exponent without digits stays in the input")
+{
+  double d;
+  int i;
+  wchar_t w[10];
+  CHECK (swscanf (L"1.5e", L"%lf%ls", &d, w) == 2);
+  CHECK (d == 1.5 && wcscmp (w, L"e") == 0);
+  CHECK (swscanf (L"1.5e+", L"%lf%ls", &d, w) == 2);
+  CHECK (d == 1.5 && wcscmp (w, L"e+") == 0);
+  CHECK (swscanf (L"0x", L"%x%ls", &i, w) == 2);
+  CHECK (i == 0 && wcscmp (w, L"x") == 0);
+  CHECK (swscanf (L"1.5e ", L"%lf%ls", &d, w) == 2 && wcscmp (w, L"e") == 0);
+}
+#endif
