@@ -15,27 +15,20 @@ void
 envz_strip (char **envz,
        size_t *envz_len)
 {
-  char *entry = 0;
-  int len = 0;
-  int null_found = 0;
+  char *entry = *envz;
+  char *end = *envz + *envz_len;
+  size_t len = 0;
 
-  while((entry = argz_next(*envz, *envz_len, entry)))
+  while(entry < end)
     {
-      if(!strchr(entry, '='))
+      len = strlen(entry) + 1;
+      if(strchr(entry, '='))
+        entry += len;
+      else
         {
-          null_found = 1;
-          len = strlen(entry) + 1;
-          /* Make sure this is not the last entry in envz. If it is, it
-           will be chopped off by the realloc anyway.*/
-          if(*envz + *envz_len != entry + len - 1)
-            {
-              memmove(entry, entry + len, *envz + *envz_len - entry - len);
-            }
-          *envz_len -= len;
+          end -= len;
+          memmove(entry, entry + len, end - entry);
         }
     }
-  if(null_found)
-    {
-      *envz = (char *)realloc(*envz, *envz_len);
-    }
+  *envz_len = end - *envz;
 }
