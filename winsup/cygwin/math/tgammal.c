@@ -267,7 +267,6 @@ long double __tgammal_r(long double, int *);
 long double __tgammal_r(long double x, int* sgngaml)
 {
 	long double p, q, z;
-	int i;
 
 	*sgngaml = 1;
 #ifdef NANS
@@ -292,7 +291,7 @@ long double __tgammal_r(long double x, int* sgngaml)
 
 	if (q > 13.0L)
 	{
-		if (q > MAXGAML)
+		if (x > MAXGAML)
 			goto goverf;
 		if (x < 0.0L)
 		{
@@ -308,9 +307,14 @@ gsing:
 				return (*sgngaml * MAXNUML);
 #endif
 			}
-			i = p;
-			if ((i & 1) == 0)
+			if (fmodl(p, 2.0L) == 0.0L)
 				*sgngaml = -1;
+			if (q > MAXGAML)
+			{
+				_SET_ERRNO(ERANGE);
+				mtherr("tgammal", UNDERFLOW);
+				return (*sgngaml * 0.0L);
+			}
 			z = q - p;
 			if (z > 0.5L)
 			{
