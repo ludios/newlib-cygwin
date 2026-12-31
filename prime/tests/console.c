@@ -82,12 +82,18 @@ test_in_console (void (*run) (void))
     {
       CHECK (write (STDERR_FILENO, text, size) == size);
     }
+  if (status > 255)
+    {
+      fprintf (stderr, "        the console ended with status %#x\n",
+	       (unsigned) status);
+      return FAILED;	/* A signal has ended it. */
+    }
   return status;
 }
 
 /* Run a test as a child of the first process in a console, which stays there,
-   as a shell does.  Otherwise, Windows would close the console as soon as the
-   test leaves it, e.g. to look at another one. */
+   as a shell does, also after Ctrl+C.  Otherwise, Windows would close the
+   console as soon as the test leaves it, e.g. to look at another one. */
 static void
 shell (void (*test) (void))
 {
@@ -99,6 +105,7 @@ shell (void (*test) (void))
       test ();
       _exit (0);
     }
+  CHECK (signal (SIGINT, SIG_IGN) != SIG_ERR);
   CHECK (waitpid (pid, &status, 0) == pid);
   if (WIFSIGNALED (status))
     {
