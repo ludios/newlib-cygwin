@@ -49,6 +49,7 @@ fhandler_timerfd::timerfd (clockid_t clock_id, int flags)
       set_errno (-ret);
       return -1;
     }
+  set_flags (O_RDWR | O_BINARY);
   if (flags & TFD_NONBLOCK)
     set_nonblocking (true);
   if (flags & TFD_CLOEXEC)
@@ -56,7 +57,6 @@ fhandler_timerfd::timerfd (clockid_t clock_id, int flags)
   nohandle (true);
   set_unique_id ();
   set_ino (get_unique_id ());
-  set_flags (O_RDWR | O_BINARY);
   timerid = (timer_t) tfd;
   return 0;
 }

@@ -40,10 +40,6 @@ fhandler_signalfd::signalfd (const sigset_t *mask, int flags)
       return -1;
     }
   __endtry
-  if (flags & SFD_NONBLOCK)
-    set_nonblocking (true);
-  if (flags & SFD_CLOEXEC)
-    set_close_on_exec (true);
   if (get_unique_id () == 0)
     {
       nohandle (true);
@@ -51,6 +47,10 @@ fhandler_signalfd::signalfd (const sigset_t *mask, int flags)
       set_ino (get_unique_id ());
       set_flags (O_RDWR | O_BINARY);
     }
+  if (flags & SFD_NONBLOCK)
+    set_nonblocking (true);
+  if (flags & SFD_CLOEXEC)
+    set_close_on_exec (true);
   return 0;
 }
 
