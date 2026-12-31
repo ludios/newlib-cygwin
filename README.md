@@ -22,6 +22,7 @@ Bug fixes for terminals:
     - It cancelled a thread that was in `read()`.
     - It waited for input on one descriptor and for output on another, as ssh does.
 - What you type while a Windows program starts reaches it. In upstream, it sometimes gets something like `^[[1;1R` instead: a part of the terminal's answer to the question where the cursor is.
+- `kill` and `timeout` end a Windows program that writes all the time. In upstream, not even SIGKILL does, until the program pauses.
 - A nonblocking `write()` to a pty fails with EAGAIN if the pty is full. In upstream, it waits. And `poll()` and `select()` know that a pty or a FIFO is full, or that output was stopped with Ctrl+S, so that programs don't need a whole CPU core while they wait.
 - If a program passes an invalid pointer to `read()` or `write()`, the terminal no longer hangs. In upstream, it does until the program ends.
 - `open()` on a console no longer fails now and then with EACCES if many programs start at the same time.

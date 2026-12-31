@@ -4923,13 +4923,6 @@ fhandler_pty_slave::transfer_input (tty::xfer_dir dir, HANDLE from, tty *ttyp,
 }
 
 void
-fhandler_pty_slave::cleanup_before_exit ()
-{
-  if (myself->process_state & PID_NOTCYGWIN)
-    get_ttyp ()->wait_fwd ();
-}
-
-void
 fhandler_pty_slave::get_duplicated_handle_set (handle_set_t *p)
 {
   DuplicateHandle (GetCurrentProcess (), get_handle_nat (),

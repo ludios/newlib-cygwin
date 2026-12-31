@@ -112,6 +112,13 @@ expect (struct terminal *t, const char *text)
   while (!(found = strstr (t->output + t->seen, text)))
     {
       ssize_t n;
+      if (t->length > sizeof t->output / 2)
+	{
+	  /* The program writes without end.  Keep only the last bytes. */
+	  memmove (t->output, t->output + t->length - 100, 101);
+	  t->length = 100;
+	  t->answered = t->seen = 0;
+	}
       if (!readable (t->master, 20000)
 	  || (n = read (t->master, t->output + t->length,
 			sizeof t->output - 1 - t->length)) <= 0)
@@ -798,10 +805,13 @@ TEST (long_output, 40, "all output of a Windows program arrives")
   finish (&terminal);
 }
 
+#define WRITE_FOREVER \
+  "for /l %i in () do @echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
 static void
 write_forever (void)
 {
-  run_cmd ("for /l %i in () do @echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+  run_cmd (WRITE_FOREVER);
 }
 
 FIX (close_during_flood, 40,
@@ -815,6 +825,21 @@ FIX (close_during_flood, 40,
       CHECK (close (terminal.master) == 0);
       CHECK (ended_by (terminal.program, SIGHUP));
     }
+}
+
+static void
+kill_while_writing (void)
+{
+  pid_t pid = start_cmd (WRITE_FOREVER);
+  sleep_ms (1000);
+  CHECK (kill (pid, SIGTERM) == 0);
+  CHECK (ended_by (pid, SIGTERM));
+  say ("ended");
+}
+
+FIX (kill_during_flood, 40, "a signal ends a Windows program that writes")
+{
+  talk (kill_while_writing, "xxx", "", "ended", NULL);
 }
 
 static void
