@@ -90,3 +90,40 @@ FIX (lines, 5, "a loop that reads lines with %[ ends with the file")
   CHECK (count_lines ("one\ntwo\n", L"%l[^\n]%*c") == 2);
   CHECK (count_lines ("one\ntwo", L"%[^\n]%*c") == 2);
 }
+
+/* Return whether a set, e.g. L"%[a-z]%n", matches these and no others of the
+   characters. */
+static bool
+matches (const wchar_t *format, const char *characters, const char *expected)
+{
+  char found[100], *end = found;
+  for (; *characters; characters++)
+    {
+      wchar_t input[] = { *characters, 0 };
+      end += swscanf (input, format, end) == 1 && *end;
+    }
+  *end = 0;
+  return strcmp (found, expected) == 0;
+}
+
+FIX (set_range, 5, "%[a-z] matches all letters from a to z")
+{
+  char s[10];
+  int n;
+  CHECK (swscanf (L"word-1", L"%[a-z]%n", s, &n) == 1);
+  CHECK (strcmp (s, "word") == 0 && n == 4);
+  CHECK (matches (L"%[a-c]", "`abcd-", "abc"));
+  CHECK (matches (L"%[^a-c]", "`abcd-", "`d-"));
+  CHECK (matches (L"%[xa-c0-2]", "x-abcd0123", "xabc012"));
+  CHECK (matches (L"%[]-a]", "\\]^`ab-", "]^`a"));
+  CHECK (matches (L"%[+--]", "*+,-.", "+,-"));
+}
+
+TEST (set_hyphen, 5, "a hyphen at the start or the end of a set is one")
+{
+  CHECK (matches (L"%[a-]", "ab-", "a-"));
+  CHECK (matches (L"%[-c]", "abc-", "c-"));
+  CHECK (matches (L"%[^-c]", "abc-", "ab"));
+  CHECK (matches (L"%[c-a]", "abc-", "ac-"));
+  CHECK (matches (L"%[]a]", "]ab", "]a"));
+}

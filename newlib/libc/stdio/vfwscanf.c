@@ -213,9 +213,27 @@ static void * get_arg (int, va_list *, int *, void **);
 #define	CT_INT		3	/* integer, i.e., wcstol or wcstoul */
 #define	CT_FLOAT	4	/* floating, i.e., wcstod */
 
-#define INCCL(_c)       \
-	(cclcompl ? (wmemchr(ccls, (_c), ccle - ccls) == NULL) : \
-	(wmemchr(ccls, (_c), ccle - ccls) != NULL))
+#define INCCL(_c)	(cclcompl != inccl (ccls, ccle, (_c)))
+
+/* Return whether wc is in the list of characters from ccls to ccle.  As in
+   __sccl, a-z stands for all characters from a to z, but a `-' at the start or
+   the end, or in z-a, only for itself.  */
+static int
+inccl (const wchar_t *ccls, const wchar_t *ccle, wint_t wc)
+{
+  const wchar_t *p;
+
+  for (p = ccls; p < ccle; p++)
+    if (*p == L'-' && p > ccls && p + 1 < ccle && p[-1] <= p[1])
+      {
+	p++;
+	if (wc >= (wint_t) p[-2] && wc <= (wint_t) *p)
+	  return 1;
+      }
+    else if (wc == (wint_t) *p)
+      return 1;
+  return 0;
+}
 
 /*
  * vfwscanf
