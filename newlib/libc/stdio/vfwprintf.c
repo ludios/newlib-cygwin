@@ -1363,6 +1363,9 @@ number:			if ((dprec = prec) >= 0)
 					      && *grouping != CHAR_MAX
 					      && _uquad > 9) {
 					    *--cp = thousands_sep;
+					    /* The precision only counts
+					       digits. */
+					    dprec++;
 					    ndig = 0;
 					    /* If (grouping[1] == '\0') then we
 					       have to use *grouping character

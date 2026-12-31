@@ -1358,6 +1358,9 @@ number:			if ((dprec = prec) >= 0)
 					    cp -= thsnd_len;
 					    strncpy (cp, thousands_sep,
 						     thsnd_len);
+					    /* The precision only counts
+					       digits. */
+					    dprec += thsnd_len;
 					    ndig = 0;
 					    /* If (grouping[1] == '\0') then we
 					       have to use *grouping character

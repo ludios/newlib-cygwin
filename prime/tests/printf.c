@@ -326,8 +326,8 @@ TEST (too_long, 60, "swprintf() fails if the text doesn't fit")
 
 TEST (precision, 60, "a string can have a precision")
 {
-  static const char string[3] = "abc"; /* without a NUL */
-  static const wchar_t wide_string[3] = L"abc";
+  static const char string[3] = { 'a', 'b', 'c' }; /* no NUL */
+  static const wchar_t wide_string[3] = { 'a', 'b', 'c' };
   CHECK (setlocale (LC_ALL, "C.UTF-8"));
   CHECK (narrow ("ab abc  ab", "%.2s %.3s %3.2ls", string, string, wide_string));
   CHECK (wide ("ab abc  ab", "%.2s %.3s %3.2ls", string, string, wide_string));
@@ -433,3 +433,33 @@ FIX (hidden_state, 60, "wprintf() doesn't use the hidden state of mbsrtowcs()")
   CHECK (mbsrtowcs (&c, &string, 1, NULL) == 1 && c == 0xde00);
 }
 #endif
+
+/* Without this locale, there is nothing to test. */
+static void
+use_separators (void)
+{
+  if (!setlocale (LC_ALL, "en_US.UTF-8"))
+    {
+      SKIP ("the locale en_US.UTF-8 doesn't exist");
+    }
+}
+
+TEST (separators, 60, "\"%'d\" separates the thousands")
+{
+  use_separators ();
+  CHECK (narrow ("1,234,567 -123 1,234.5 00001,234", "%'d %'d %'.1f %'09d",
+		 1234567, -123, 1234.5, 1234));
+  CHECK (wide ("1,234,567 -123 1,234.5 00001,234", "%'d %'d %'.1f %'09d",
+	       1234567, -123, 1234.5, 1234));
+}
+
+FIX (separators_precision, 60, "separators don't count for the precision")
+{
+  use_separators ();
+  CHECK (narrow ("0001,234,567 -001,234   01,234", "%'.10d %'.6d %'8.5u",
+		 1234567, -1234, 1234));
+  CHECK (wide ("0001,234,567 -001,234   01,234", "%'.10d %'.6d %'8.5u",
+	       1234567, -1234, 1234));
+  CHECK (narrow ("123 1,234,567", "%'.2d %'.7d", 123, 1234567));
+  CHECK (wide ("123 1,234,567", "%'.2d %'.7d", 123, 1234567));
+}
