@@ -123,7 +123,7 @@ Follow the style of the surrounding code, which is GNU style in `winsup/cygwin/`
 After a change to `winsup/cygwin/`, `newlib/`, `build-dll`, `prime/Dockerfile` or `prime/tests/`:
 
 1. Run `./build-dll`, which must succeed. It includes uncommitted changes. To build in a copy of the repository, make the copy with a plain `git clone`: in one made with `git clone --shared`, the container can't read the commits, so the DLL's version doesn't tell the commit.
-2. Run `./test-dll`, which takes about 15 minutes. It tests the new DLL in the Windows VM (`~/code/system/winvm`), in a Cygwin of its own. All tests must pass, and it must print the version of the new DLL. While you work on something, run only the tests that matter, e.g. `./test-dll pty -n 5 ctrl_s`.
+2. Run `./test-dll`, which takes about 15 minutes. It tests the new DLL in the Windows VM (`~/code/system/winvm`), which runs on aclank, in a Cygwin of its own. If you need a VM of your own, make it on aclank, too. All tests must pass, and it must print the version of the new DLL. While you work on something, run only the tests that matter, e.g. `./test-dll pty -n 5 ctrl_s`.
 
 If you fix a bug, add a test to `prime/tests/`: a `FIX` if it always fails without the fix, or a `RARE` if it only fails sometimes. Make sure of that with a DLL that lacks the fix, which you can build in a clone. Unless the test only makes sense on Cygwin, it must also pass on Linux, which shows that it expects the right thing: `make -C prime/tests linux LINUX=DIRECTORY` compiles the tests there.
 

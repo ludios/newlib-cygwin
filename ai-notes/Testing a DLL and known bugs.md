@@ -11,7 +11,7 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 - Compile programs with `docker run --rm -v DIR:/t -w /t newlib-cygwin-build x86_64-pc-cygwin-gcc ...`.
 - To see where a program hangs, attach gdb to it, with the unstripped DLL (`x86_64-pc-cygwin/winsup/cygwin/new-cygwin1.dll` in the build directory in `~/.cache/newlib-cygwin-build`) as its symbols.
 - CPython's tests are good for sockets: extract `Lib/test` of the same version into `SOMEWHERE/lib/python3.12`, and run e.g. `python3.12 -m unittest -v test.test_socket`. Compare each result with those of the DLL before the change, as 41 of 735 fail with both. asyncio's tests of Unix domain sockets hang with both.
-- For `/dev/dsp`, the VM needs a sound card. Add `-audiodev none,id=snd -device ich9-intel-hda -device hda-duplex,audiodev=snd` to the arguments of QEMU in `winvm.py`.
+- For `/dev/dsp`, the VM needs a sound card. Add `-audiodev none,id=snd -device ich9-intel-hda -device hda-duplex,audiodev=snd` to the arguments of QEMU in a copy of `winvm.py`, for a VM of your own on aclank.
 - To find races with `close()`, let some threads use a descriptor in a loop while another one keeps closing and reopening it, together with some pipes, for 10 seconds or more. If this hangs, look for mutexes that nobody can release: `NtQueryMutant()` with class 1 (`MutantOwnerInformation`) tells which thread owns one.
 
 ## Facts that took long to find out
