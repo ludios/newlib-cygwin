@@ -150,4 +150,6 @@ __cygwin_gettzname (const struct tm *tmp)
     return _tzname[tmp->tm_isdst > 0];
 }
 
-EXPORT_ALIAS (tzset_unlocked, _tzset_unlocked)
+/* For newlib's strftime.  It holds a lock of its own, but that doesn't protect
+   the time zone from localtime etc., so this has to take tzset_guard.  */
+EXPORT_ALIAS (tzset, _tzset_unlocked)

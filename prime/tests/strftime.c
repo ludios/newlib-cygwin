@@ -263,6 +263,41 @@ FIX (offset, 10, "%z writes the sign of an offset of less than an hour")
     }
 }
 
+/* The two threads of zone_race start each round together. */
+static pthread_barrier_t barrier;
+enum { ROUNDS = 2000 };
+
+static void *
+write_offsets (void *arg)
+{
+  char result[20];
+  for (int i = 0; i < ROUNDS; i++)
+    {
+      pthread_barrier_wait (&barrier);
+      strftime (result, sizeof result, "%z", arg);
+      pthread_barrier_wait (&barrier);
+    }
+  return NULL;
+}
+
+RARE (zone_race, 30, "localtime() is right while strftime() loads the zone")
+{
+  time_t t = 1000000000;
+  struct tm utc = *gmtime (&t);
+  CHECK (pthread_barrier_init (&barrier, NULL, 2) == 0);
+  pthread_t thread = start_thread (write_offsets, &utc);
+  for (int i = 0; i < ROUNDS; i++)
+    {
+      /* The other thread doesn't run now. */
+      CHECK (setenv ("TZ", i % 2 ? "AAA5" : "BBB-9", 1) == 0);
+      pthread_barrier_wait (&barrier);
+      struct tm *tm = localtime (&t);
+      pthread_barrier_wait (&barrier);
+      CHECK (tm->tm_hour == (i % 2 ? 20 : 10) && tm->tm_min == 46);
+    }
+  CHECK (ends (thread, 10000));
+}
+
 /*** Locales with digits of their own ***/
 
 FIX (digits_space, 10, "strftime() writes nothing behind its buffer")
