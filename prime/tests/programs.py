@@ -97,6 +97,7 @@ class Terminal:
     def __init__(self, *command: str | Path, cwd: Path, **env: str) -> None:
         """Start a command. env: what to add to its environment"""
         self.output = ""
+        self.unanswered = ""  # Output that might contain a question
         self.pid, self.master = pty.fork()
         if self.pid == 0:
             try:
@@ -126,8 +127,11 @@ class Terminal:
         text = data.decode(errors="replace")
         # Tell where the cursor is. Windows asks for that when it starts a
         # program, and waits for the answer.
-        for _ in range(text.count("\033[6n")):
+        self.unanswered += text
+        while "\033[6n" in self.unanswered:
+            self.unanswered = self.unanswered.partition("\033[6n")[2]
             self.send("\033[1;1R")
+        self.unanswered = self.unanswered[-3:]  # The rest might come later.
         self.output += text
         return bool(data)
 
@@ -153,8 +157,11 @@ class Terminal:
 
     def finish(self) -> int:
         """Wait until the program ends, and return its exit status."""
+        end = time.monotonic() + PATIENCE
         while self.read():
-            pass
+            if time.monotonic() > end:
+                raise AssertionError(
+                    f"the terminal is still open: ...{self.output[-1000:]!r}")
         return self.wait()
 
     def wait(self) -> int:
@@ -204,7 +211,10 @@ class ProgramTest(unittest.TestCase):
                 process.wait(5)
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(process.pid, signal.SIGKILL)
-            process.communicate()
+            process.wait(PATIENCE)
+            for pipe in (process.stdin, process.stdout):
+                if pipe:
+                    pipe.close()
 
         self.addCleanup(end)
         return process
@@ -1100,7 +1110,7 @@ if __name__ == "__main__":
         self.assertEqual(output, "fine\n")
 
     def test_asyncio(self) -> None:
-        """asyncio serves many clients over TCP and Unix domain sockets."""
+        """asyncio serves many clients over TCP."""
 
         async def serve(reader: asyncio.StreamReader,
                         writer: asyncio.StreamWriter) -> None:
