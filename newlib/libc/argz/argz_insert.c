@@ -18,8 +18,9 @@ argz_insert (char **argz,
        char *before,
        const char *entry)
 {
-  int len = 0;
+  size_t len = 0;
   ptrdiff_t delta;
+  char *new_argz;
 
   if (before == NULL)
     return argz_add(argz, argz_len, entry);
@@ -35,8 +36,9 @@ argz_insert (char **argz,
 
   len = strlen(entry) + 1;
 
-  if(!(*argz = (char *)realloc(*argz, *argz_len + len)))
+  if(!(new_argz = (char *)realloc(*argz, *argz_len + len)))
     return ENOMEM;
+  *argz = new_argz;
   
   memmove(*argz + delta + len, *argz + delta,  *argz_len - delta);
   memcpy(*argz + delta, entry, len);

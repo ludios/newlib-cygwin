@@ -15,18 +15,8 @@ argz_add (char **argz,
        size_t *argz_len,
        const char *str)
 {
-  int len_to_add = 0;
-  size_t last = *argz_len;
-
   if (str == NULL)
     return 0;
 
-  len_to_add = strlen(str) + 1;
-  *argz_len += len_to_add;
-
-  if(!(*argz = (char *)realloc(*argz, *argz_len)))
-    return ENOMEM;
-
-  memcpy(*argz + last, str, len_to_add);
-  return 0;
+  return argz_append(argz, argz_len, str, strlen(str) + 1);
 }

@@ -16,16 +16,16 @@ argz_append (char **argz,
        const char *buf,
        size_t buf_len)
 {
+  char *new_argz;
+
   if (buf_len)
     {
-      size_t last = *argz_len;
-
-      *argz_len += buf_len;
-
-      if(!(*argz = (char *)realloc(*argz, *argz_len)))
+      if(!(new_argz = (char *)realloc(*argz, *argz_len + buf_len)))
 	return ENOMEM;
 
-      memcpy(*argz + last, buf, buf_len);
+      memcpy(new_argz + *argz_len, buf, buf_len);
+      *argz = new_argz;
+      *argz_len += buf_len;
     }
   return 0;
 }
