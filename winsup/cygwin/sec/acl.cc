@@ -747,6 +747,12 @@ get_posix_access (PSECURITY_DESCRIPTOR psd,
       __seterrno_from_nt_status (status);
       return -1;
     }
+  /* Not every object has an owner and a group.  This might not even be a file,
+     if another thread has closed that in the meantime. */
+  if (!owner_sid)
+    owner_sid = well_known_null_sid;
+  if (!group_sid)
+    group_sid = well_known_null_sid;
   /* Set uidret, gidret, and initalize attributes. */
   uid = owner_sid.get_uid (&cldap);
   gid = group_sid.get_gid (&cldap);
