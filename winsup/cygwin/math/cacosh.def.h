@@ -46,7 +46,7 @@ __FLT_TYPE __complex__ __cdecl
 __FLT_ABI(cacosh) (__FLT_TYPE __complex__ z)
 {
   __complex__ __FLT_TYPE ret;
-  __complex__ __FLT_TYPE x;
+  __complex__ __FLT_TYPE x, a, b;
   int r_class = fpclassify (__real__ z);
   int i_class = fpclassify (__imag__ z);
 
@@ -69,7 +69,7 @@ __FLT_ABI(cacosh) (__FLT_TYPE __complex__ z)
   if (r_class == FP_NAN || i_class == FP_NAN)
   {
     __real__ ret = __FLT_NAN;
-    __imag__ ret = __FLT_NAN;
+    __imag__ ret = r_class == FP_ZERO ? __FLT_PI_2 : __FLT_NAN;
     return ret;
   }
 
@@ -80,19 +80,18 @@ __FLT_ABI(cacosh) (__FLT_TYPE __complex__ z)
     return ret;
   }
 
-  /* cacosh(z) = log(z + sqrt(z*z - 1)) */
-
   if (__FLT_ABI(fabs) (__real__ z) >= __FLT_CST(1.0)/__FLT_EPSILON
       || __FLT_ABI(fabs) (__imag__ z) >= __FLT_CST(1.0)/__FLT_EPSILON)
   {
-    /* For large z, z + sqrt(z*z - 1) is approximately 2*z.
+    /* cacosh(z) = log(z + sqrt(z*z - 1))
+    For large z, z + sqrt(z*z - 1) is approximately 2*z.
     Use that approximation to avoid overflow when squaring.
     Additionally, use symmetries to perform the calculation in the positive
     half plane. */
     __real__ x = __real__ z;
     __imag__ x = __FLT_ABI(fabs) (__imag__ z);
     x = __FLT_ABI(clog) (x);
-    __real__ x += M_LN2;
+    __real__ x += __FLT_LOGE2;
 
     /* adjust signs for input */
     __real__ ret = __real__ x;
@@ -101,21 +100,18 @@ __FLT_ABI(cacosh) (__FLT_TYPE __complex__ z)
     return ret;
   }
 
-  __real__ x = (__real__ z - __imag__ z) * (__real__ z + __imag__ z) - __FLT_CST(1.0);
-  __imag__ x = __FLT_CST(2.0) * __real__ z * __imag__ z;
+  /* Kahan's formula, in which nothing cancels:
+     a = sqrt(z - 1), b = sqrt(z + 1),
+     cacosh(z) = asinh(Re(conj(a) * b)) + 2i * atan2(Im(a), Re(b)) */
 
-  x = __FLT_ABI(csqrt) (x);
+  __real__ x = __real__ z - __FLT_CST(1.0);
+  __imag__ x = __imag__ z;
+  a = __FLT_ABI(csqrt) (x);
 
-  if (__real__ z < __FLT_CST(0.0))
-    x = -x;
+  __real__ x = __real__ z + __FLT_CST(1.0);
+  b = __FLT_ABI(csqrt) (x);
 
-  __real__ x += __real__ z;
-  __imag__ x += __imag__ z;
-
-  ret = __FLT_ABI(clog) (x);
-
-  if (__real__ ret < __FLT_CST(0.0))
-    ret = -ret;
-
+  __real__ ret = __FLT_ABI(asinh) (__real__ a * __real__ b + __imag__ a * __imag__ b);
+  __imag__ ret = __FLT_CST(2.0) * __FLT_ABI(atan2) (__imag__ a, __real__ b);
   return ret;
 }

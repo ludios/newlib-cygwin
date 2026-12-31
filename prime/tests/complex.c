@@ -408,3 +408,25 @@ FIX (casinl_exact, 10, "casinl() and casinhl() don't lose digits")
 		     1.1547005383792515e-20));
   CHECK (GIVES_LONG (casinl, 2, 0, M_PI_2, 1.3169578969248166));
 }
+
+TEST (cacosl, 10, "cacosl() and cacoshl() of ordinary numbers")
+{
+  CHECK (GIVES_LONG (cacosl, 1, 2, 1.1437177404024206, -1.5285709194809982));
+  CHECK (GIVES_LONG (cacosl, 1, -2, 1.1437177404024206, 1.5285709194809982));
+  CHECK (GIVES_LONG (cacoshl, 1, 2, 1.5285709194809982, 1.1437177404024206));
+  CHECK (GIVES_LONG (cacoshl, -3, -0.25, 1.7668693026241513,
+		     -3.0534758313854544));
+  CHECK (GIVES_LONG (cacoshl, 0, 0, 0, M_PI_2));
+  CHECK (GIVES_LONG (cacosl, -INFINITY, 1, M_PI, -INFINITY));
+}
+
+FIX (cacosl_exact, 10, "cacosl() and cacoshl() don't lose digits")
+{
+  CHECK (GIVES_LONG (cacosl, 1 - 0x1p-40, 0, 1.3486991523487112e-06, -0.0));
+  CHECK (GIVES_LONG (cacosl, 1e10, 1e-5, 1e-15, -23.718998110500401));
+  CHECK (GIVES_LONG (cacosl, 0.5, 1e-20, 1.0471975511965979,
+		     -1.1547005383792515e-20));
+  CHECK (GIVES_LONG (cacoshl, 0.5, -1e-20, 1.1547005383792515e-20,
+		     -1.0471975511965979));
+  CHECK (GIVES_LONG (cacoshl, 0, NAN, NAN, M_PI_2));
+}

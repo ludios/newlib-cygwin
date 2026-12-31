@@ -48,10 +48,12 @@ __FLT_ABI(cacos) (__FLT_TYPE __complex__ z)
   __complex__ __FLT_TYPE x;
   __complex__ __FLT_TYPE ret;
 
-  x = __FLT_ABI(casin) (z);
+  /* Of i * cacos(z) and -i * cacos(z), cacosh(z) is the one whose real part
+     isn't negative.  */
+  x = __FLT_ABI(cacosh) (z);
 
-  __real__ ret = (__FLT_TYPE) __FLT_PI_2 - __real__ x;
-  __imag__ ret = -__imag__ x;
+  __real__ ret = __FLT_ABI(fabs) (__imag__ x);
+  __imag__ ret = __FLT_ABI(copysign) (__real__ x, -__imag__ z);
 
   return ret;
 }
