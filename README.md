@@ -64,17 +64,17 @@ Bug fixes for sockets:
 
 Bug fixes for functions of the C library (newlib). They now do what they do on Linux, with glibc:
 
-- `popen()` no longer hangs if another thread calls `fork()` or `posix_spawn()` at the same time.
+- `popen()` and a `freopen()` that fails no longer hang if another thread calls `fork()` or `posix_spawn()` at the same time.
 - `wordexp()` with WRDE_NOCMD no longer runs commands. In upstream, some words get around that. And it no longer hangs if the words expand to more than 64 KB, or delays signals. It accepts words such as `-a` and `if`, keeps newlines in the names of files, and takes half the time.
 - Databases made with `dbm_open()` no longer lose or damage records. In upstream, that happens in normal use, e.g. when a longer value replaces another one, and after errors. And `dbm_nextkey()` returns each key once, also if the program reads or deletes records meanwhile.
     - The files stay the same, so the official DLL can use them, too. But the new one can't repair what is already damaged.
-- `strtold()` no longer hangs or returns wrong numbers just below powers of 2, and reads hexadecimal numbers right. `wcstod()` no longer returns 0 because of a character after the number.
+- `strtold()` no longer hangs or returns wrong numbers just below powers of 2, and reads hexadecimal numbers right. `wcstod()` no longer returns 0 because of a character after the number. `strtof()` always returns the nearest number.
 - `wscanf()` and `swscanf()` can read `long double`, hexadecimal numbers, infinity and ranges such as `%[a-z]`, and keep to widths and to `%n`. In upstream, they get many of these wrong, and `%mc` writes beyond its memory. Some of this is also true for `scanf()`.
     - `%5c` now fails if fewer than 5 characters are left, as in glibc since version 2.42.
 - `printf()` accepts flags and widths for numbered arguments, as in `%1$-10s`, and `wprintf()` any numbered arguments. In upstream, they print garbage or crash.
 - If several threads print to stderr with `fprintf()`, it no longer mixes their lines. And after one error, `fwprintf()` and `fprintf()` don't fail forever.
 - `printf()` fails with EOVERFLOW if the text is longer than INT_MAX. In upstream, it can write beyond its memory then.
-- `exit()` and `fflush(NULL)` also write what is left in streams of `fopencookie()`, `funopen()` and `fmemopen()`, but only in those that the same thread has opened.
+- `exit()` and `fflush(NULL)` also write what is left in streams of `fopencookie()`, `funopen()` and `fmemopen()`.
 - `open_wmemstream()` stores wide characters. In upstream, it stores multibyte ones, so the string is garbage. After `fseek()`, the string of `open_memstream()` is still complete, and `fmemopen()` no longer leaves a NUL in it.
 - `strftime()`: `%s` agrees with `mktime()`, `%z` keeps the minus sign of offsets such as -00:30, and dates in Persian, Burmese and other locales with digits of their own are right. It no longer makes `localtime()` in other threads return wrong times.
     - `%s` with the result of `gmtime()` now takes it as local time, and `%F` doesn't fill years before 1000 with zeros, as in glibc.
