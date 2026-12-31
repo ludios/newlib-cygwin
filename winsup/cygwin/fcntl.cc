@@ -25,13 +25,14 @@ fcntl (int fd, int cmd, ...)
 
   pthread_testcancel ();
 
+  debug_printf ("fcntl(%d, %d, ...)", fd, cmd);
+
+  /* Don't lock the fd table when performing locking calls. */
+  cygheap_fdget cfd (fd, (cmd < F_GETLK || cmd > F_SETLKW)
+			 && (cmd < F_OFD_GETLK || cmd > F_OFD_SETLKW));
+
   __try
     {
-
-      debug_printf ("fcntl(%d, %d, ...)", fd, cmd);
-
-      /* Don't lock the fd table when performing locking calls. */
-      cygheap_fdget cfd (fd, cmd < F_GETLK || cmd > F_SETLKW);
       if (cfd < 0)
 	__leave;
 
