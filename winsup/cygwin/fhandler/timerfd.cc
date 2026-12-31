@@ -195,7 +195,10 @@ fhandler_timerfd::ioctl (unsigned int cmd, void *p)
 	  exp_cnt = *(uint64_t *) p;
 	  ret = tfd ? tfd->ioctl_set_ticks (exp_cnt) : -EBADF;
 	  if (ret < 0)
-	    set_errno (-ret);
+	    {
+	      set_errno (-ret);
+	      ret = -1;
+	    }
 	}
       __except (EFAULT) {}
       __endtry
