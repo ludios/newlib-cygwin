@@ -163,3 +163,11 @@ FIX (gcvt_zeros, 10, "gcvt() removes the zero of a number that is rounded down")
   CHECK (like_printf (3505, 3));
   CHECK (like_printf (50500, 2));
 }
+
+FIX (gcvt_rounds, 10, "gcvt() chooses the format for the rounded number")
+{
+  CHECK (like_printf (999999.5, 6));
+  CHECK (like_printf (99.7, 2));
+  CHECK (like_printf (0.0001, 6));
+  CHECK (like_printf (0.000099996, 4));
+}

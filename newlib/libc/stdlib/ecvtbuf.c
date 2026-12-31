@@ -127,7 +127,7 @@ print_f (struct _reent *ptr,
   *buf++ = 0;
 }
 
-/* Print number in e format with width chars after.
+/* Print the digits P of a number in e format with width chars after.
 
    TYPE is one of 'e' or 'E'.  It may also be one of 'g' or 'G' indicating
    that _gcvt is calling us and we should remove trailing zeroes.
@@ -135,21 +135,15 @@ print_f (struct _reent *ptr,
    WIDTH is the number of digits of precision after the decimal point.  */
 
 static void
-print_e (struct _reent *ptr,
-	char *buf,
-	double invalue,
+print_e (char *buf,
+	char *p,
+	int decpt,
 	int width,
 	char type,
 	int dot)
 {
-  int sign;
-  char *end;
-  char *p;
-  int decpt;
   int top;
   int ndigit = width;
-
-  p = _dtoa_r (ptr, invalue, 2, width + 1, &decpt, &sign, &end);
 
   if (decpt == 9999)
     {
@@ -387,6 +381,10 @@ _gcvt (struct _reent *ptr,
 	int dot)
 {
   char *save = buf;
+  int decpt;
+  int sign;
+  char *end;
+  char *p;
 
   if (invalue < 0)
     {
@@ -397,14 +395,26 @@ _gcvt (struct _reent *ptr,
     {
       *buf++ = '0';
       *buf = '\0';
+      return save;
     }
-  else
-    /* Which one to print ?
-       ANSI says that anything with more that 4 zeros after the . or more
-       than precision digits before is printed in e with the qualification
-       that trailing zeroes are removed from the fraction portion.  */
 
-  if (0.0001 >= invalue || invalue >= _mprec_log10 (ndigit))
+  /* We always want ndigits of precision, even if that means printing
+   * a bunch of leading zeros for numbers < 1.0
+   */
+  p = _dtoa_r (ptr, invalue, 2, ndigit, &decpt, &sign, &end);
+
+  if (decpt == 9999)
+    {
+      strcpy (buf, p);
+      return save;
+    }
+
+  /* Which one to print ?
+     ANSI says that anything with more that 4 zeros after the . or more
+     than precision digits before is printed in e with the qualification
+     that trailing zeroes are removed from the fraction portion.  */
+
+  if (decpt < -3 || decpt > ndigit)
     {
       /* We subtract 1 from ndigit because in the 'e' format the precision is
 	 the number of digits after the . but in 'g' format it is the number
@@ -413,25 +423,10 @@ _gcvt (struct _reent *ptr,
 	 We defer changing type to e/E so that print_e() can know it's us
 	 calling and thus should remove trailing zeroes.  */
 
-      print_e (ptr, buf, invalue, ndigit - 1, type, dot);
+      print_e (buf, p, decpt, ndigit - 1, type, dot);
     }
   else
     {
-      int decpt;
-      int sign;
-      char *end;
-      char *p;
-
-      /* We always want ndigits of precision, even if that means printing
-       * a bunch of leading zeros for numbers < 1.0
-       */
-      p = _dtoa_r (ptr, invalue, 2, ndigit, &decpt, &sign, &end);
-
-      if (decpt == 9999)
-	{
-	  strcpy (buf, p);
-	  return save;
-	}
       while (*p && decpt > 0)
 	{
 	  *buf++ = *p++;
@@ -490,6 +485,11 @@ _dcvt (struct _reent *ptr,
 	char type,
 	int dot)
 {
+  int decpt;
+  int sign;
+  char *end;
+  char *p;
+
   switch (type)
     {
     case 'f':
@@ -504,7 +504,8 @@ _dcvt (struct _reent *ptr,
       break;
     case 'e':
     case 'E':
-      print_e (ptr, buffer, invalue, precision, type, dot);
+      p = _dtoa_r (ptr, invalue, 2, precision + 1, &decpt, &sign, &end);
+      print_e (buffer, p, decpt, precision, type, dot);
     }
   return buffer;
 }
