@@ -1583,11 +1583,12 @@ __SVFSCANF_R (struct _reent *rptr,
 	      switch (c)
 		{
 		case '0':
-		  if (flags & NDIGITS)
+		  if ((flags & (NDIGITS | HEXFLT)) == NDIGITS)
 		    {
 		      flags &= ~SIGNOK;
 		      zeroes++;
-		      if (width_left)
+		      /* Keep room for the first one, see below. */
+		      if (width_left && zeroes > 1)
 			{
 			  width_left--;
 			  width++;
@@ -1629,15 +1630,14 @@ __SVFSCANF_R (struct _reent *rptr,
 		case 'x':
 		case 'X':
 		  /* Did we have exactly one leading zero yet? */
-		  if ((flags & (SIGNOK | NDIGITS | HEXFLT)) == NDIGITS
+		  if ((flags & (SIGNOK | NDIGITS | DPTOK | EXPOK | HEXFLT)) ==
+			       (NDIGITS | DPTOK | EXPOK)
 		      && zeroes == 1)
 		    {
 		      flags |= HEXFLT;
-                      flags &= ~NDIGITS;
 		      /* We skipped the first zero, so we have to add
 			 it now to the buffer. */
 		      *p++ = '0';
-		      width--;
 		      zeroes = 0;
 		      goto fok;
 		    }
@@ -1654,7 +1654,7 @@ __SVFSCANF_R (struct _reent *rptr,
 		case 'n':
 		case 'N':
 		  if (nancount == 0 && zeroes == 0
-		      && (flags & (NDIGITS | DPTOK | EXPOK)) ==
+		      && (flags & (NDIGITS | DPTOK | EXPOK | HEXFLT)) ==
 				  (NDIGITS | DPTOK | EXPOK))
 		    {
 		      flags &= ~(SIGNOK | DPTOK | EXPOK | NDIGITS);
@@ -1688,7 +1688,7 @@ __SVFSCANF_R (struct _reent *rptr,
 		case 'i':
 		case 'I':
 		  if (infcount == 0 && zeroes == 0
-		      && (flags & (NDIGITS | DPTOK | EXPOK)) ==
+		      && (flags & (NDIGITS | DPTOK | EXPOK | HEXFLT)) ==
 				  (NDIGITS | DPTOK | EXPOK))
 		    {
 		      flags &= ~(SIGNOK | DPTOK | EXPOK | NDIGITS);
@@ -1880,21 +1880,21 @@ __SVFSCANF_R (struct _reent *rptr,
 		  /* no digits at all */
 		  while (p > buf)
 		    {
-		      _ungetc_r (rptr, *--p, fp); /* [-+.] */
+		      _ungetc_r (rptr, *--p, fp); /* [-+.0xX] */
 		      --nread;
 		    }
 		  goto match_failure;
 		}
-	      /* just a bad exponent (e and maybe sign) */
+	      /* just a bad exponent (e or p, and maybe sign) */
 	      c = *--p;
 	      --nread;
-	      if (c != 'e' && c != 'E')
+	      if (c == '-' || c == '+')
 		{
 		  _ungetc_r (rptr, c, fp); /* [-+] */
 		  c = *--p;
 		  --nread;
 		}
-	      _ungetc_r (rptr, c, fp); /* [eE] */
+	      _ungetc_r (rptr, c, fp); /* [eEpP] */
 	    }
 	  if ((flags & SUPPRESS) == 0)
 	    {
