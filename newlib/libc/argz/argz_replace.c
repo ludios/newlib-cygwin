@@ -32,8 +32,6 @@ argz_replace (char **argz,
   char *argz_realloc = NULL;
   unsigned count = 0;
 
-  if (replace_count)
-    *replace_count = 0;
   if (str_len == 0)
     return 0;
 
@@ -94,7 +92,7 @@ argz_replace (char **argz,
       free(new_argz);
 
       if (replace_count)
-        *replace_count = count;
+        *replace_count += count;
     }
 
   return 0;

@@ -194,14 +194,17 @@ TEST (insert, 5, "argz_add(), argz_append() and argz_insert() add entries")
   CHECK (argz_count (v.argz, v.length) == 6);
 }
 
-FIX (replace, 5, "argz_replace() accepts an empty string and no counter")
+FIX (replace, 5, "argz_replace() adds to its counter, and accepts none")
 {
   struct vector v = vector ("a.b|b|x.y");
   unsigned count = 0;
   CHECK (argz_replace (&v.argz, &v.length, ".", "11", &count) == 0);
   CHECK (is (v, "a11b|b|x11y") && count == 2);
+  CHECK (argz_replace (&v.argz, &v.length, "11y", "1", &count) == 0);
+  CHECK (argz_replace (&v.argz, &v.length, "none", "x", &count) == 0);
+  CHECK (is (v, "a11b|b|x1") && count == 3);
   CHECK (argz_replace (&v.argz, &v.length, "1", "", NULL) == 0);
-  CHECK (is (v, "ab|b|xy"));
+  CHECK (is (v, "ab|b|x"));
   CHECK (argz_replace (&v.argz, &v.length, "", "x", NULL) == 0);
-  CHECK (is (v, "ab|b|xy"));
+  CHECK (is (v, "ab|b|x"));
 }
