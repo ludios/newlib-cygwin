@@ -122,6 +122,14 @@ FIX (set_at_end, 5, "%[ returns EOF at the end")
   CHECK (strcmp (s, "old") == 0 && wcscmp (w, L"old") == 0);
 }
 
+FIX (set_unfinished, 5, "a format that ends within a set ends there")
+{
+  char s[10] = "";
+  int n = -1;
+  CHECK (swscanf (L"abc", L"%[abc\0]%n", s, &n) == 0 && n == -1);
+  CHECK (swscanf (L"abc", L"%[]\0abc]%n", s, &n) == 0 && n == -1);
+}
+
 /* Return how many lines fwscanf() reads until it returns EOF. */
 static int
 count_lines (const char *text, const wchar_t *format)

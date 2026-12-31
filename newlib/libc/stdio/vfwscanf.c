@@ -786,6 +786,8 @@ __SVFWSCANF_R (struct _reent *rptr,
 	    fmt++;
 	  while (*fmt != '\0' && *fmt != ']')
 	    fmt++;
+	  if (*fmt == '\0')
+	    goto match_failure;
 	  ccle = fmt;
 	  fmt++;
 	  flags |= NOSKIP;
