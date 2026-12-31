@@ -15,6 +15,7 @@ cd "$(dirname "$(readlink -f "$0")")"
 
 build=${XDG_CACHE_HOME:-$HOME/.cache}/newlib-cygwin-build/${PWD//\//%}
 log=$build/build.log
+rm -rf dist/test # It might contain tests that don't exist anymore.
 mkdir -p "$build" dist/test
 
 echo "Preparing the container (this takes a few minutes the first time) ..."
