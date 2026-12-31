@@ -863,6 +863,11 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 				rvb = set_ones(p, rvb, rvbits = nbits);
 				break;
 				}
+			if (i == 0 && !dsign && bbbits == 1 && rve1 != emin) {
+				/* exactly the number below a power of 2 */
+				irv = STRTOG_Normal;
+				goto drop_down;
+				}
 			irv |= dsign ? STRTOG_Inexlo : STRTOG_Inexhi;
 			break;
 			}

@@ -175,6 +175,17 @@ FIX (toward_zero_below_power_of_2, 5,
   CHECK (strtold (text, NULL) == 1);
 }
 
+FIX (exact_below_power_of_2, 5,
+     "strtold() doesn't round numbers up that a long double can hold")
+{
+  CHECK (fesetround (FE_UPWARD) == 0);
+  CHECK (strtold ("18446744073709551615", NULL) == 18446744073709551615.0L);
+  CHECK (strtold ("0.99999999999999999994578989137572477829"
+		  "96273599565029144287109375", NULL) == 0xf.fffffffffffffffp-4L);
+  CHECK (strtold ("18446744073709551615.0000001", NULL)
+	 == 18446744073709551616.0L);
+}
+
 /*** float ***/
 
 FIX (float_range, 5,
