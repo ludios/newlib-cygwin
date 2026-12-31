@@ -664,7 +664,7 @@ conv_to_alt_digits (CHAR *buf, size_t bufsiz, unsigned num, alt_digits_t *adi)
   if (num < adi->num)
     {
       size_t len = STRLEN (adi->digit[num]);
-      if (bufsiz < len)
+      if (bufsiz <= len)
       	return -1;
       STRCPY (buf, adi->digit[num]);
       return (int) len;

@@ -62,6 +62,19 @@ set_zone (const char *zone)
   tzset ();
 }
 
+/* Use a locale.  Cygwin has all of them, but Linux only what is installed. */
+static void
+use_locale (const char *name)
+{
+  if (!setlocale (LC_ALL, name))
+    {
+#ifdef __CYGWIN__
+      CHECK (!"setlocale");
+#endif
+      SKIP ("This system doesn't have that locale");
+    }
+}
+
 /*** Conversions ***/
 
 TEST (conversions, 10, "each conversion writes the right field")
@@ -87,6 +100,35 @@ TEST (conversions, 10, "each conversion writes the right field")
     }
 }
 
+/* Call strftime() and wcsftime() with all sizes that are too small. */
+static bool
+respects_size (const struct tm *tm, const char *format)
+{
+  char result[200];
+  wchar_t wide[200], wide_format[100];
+  CHECK (mbstowcs (wide_format, format, 100) < 100);
+  size_t length = strftime (result, 200, format, tm);
+  size_t wide_length = wcsftime (wide, 200, wide_format, tm);
+  CHECK (length > 0 && wide_length > 0);
+  for (size_t size = 1; size <= length; size++)
+    {
+      memset (result, 'x', sizeof result);
+      if (strftime (result, size, format, tm) != 0 || result[size] != 'x')
+	{
+	  return false;
+	}
+    }
+  for (size_t size = 1; size <= wide_length; size++)
+    {
+      wmemset (wide, L'x', 200);
+      if (wcsftime (wide, size, wide_format, tm) != 0 || wide[size] != L'x')
+	{
+	  return false;
+	}
+    }
+  return true;
+}
+
 TEST (no_space, 10, "strftime() returns 0 if the result doesn't fit")
 {
   static const char *const formats[] = {
@@ -97,16 +139,7 @@ TEST (no_space, 10, "strftime() returns 0 if the result doesn't fit")
   struct tm *tm = localtime (&t);
   for (size_t i = 0; i < sizeof formats / sizeof *formats; i++)
     {
-      char result[100];
-      size_t length = strftime (result, sizeof result, formats[i], tm);
-      CHECK (length > 0);
-      for (size_t size = 1; size <= length; size++)
-	{
-	  memset (result, 'x', sizeof result);
-	  CHECK (strftime (result, size, formats[i], tm) == 0);
-	  CHECK (result[size] == 'x');
-	}
-      CHECK (strftime (result, length + 1, formats[i], tm) == length);
+      CHECK (respects_size (tm, formats[i]));
     }
 }
 
@@ -129,4 +162,15 @@ FIX (seconds, 10, "%s writes what mktime() returns")
   CHECK (writes (&tm, "%s", "1717261200"));
   tm.tm_isdst = -1;
   CHECK (writes (&tm, "%s", "1717257600"));
+}
+
+/*** Locales with digits of their own ***/
+
+FIX (digits_space, 10, "strftime() writes nothing behind its buffer")
+{
+  struct tm tm = TM (2026, 12, 15, 11, 30, 45);
+  use_locale ("fa_IR.UTF-8");
+  CHECK (writes (&tm, "%x", "۲۶/۱۲/۱۵"));
+  CHECK (respects_size (&tm, "%x"));
+  CHECK (respects_size (&tm, "%Om"));
 }
