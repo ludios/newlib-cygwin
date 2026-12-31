@@ -1798,7 +1798,7 @@ wmemcpy NOSIGFE
 wmemmove NOSIGFE
 wmempcpy NOSIGFE
 wmemset NOSIGFE
-wordexp NOSIGFE
+wordexp SIGFE
 wordfree NOSIGFE
 wprintf SIGFE
 write SIGFE
