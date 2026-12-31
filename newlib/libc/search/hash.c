@@ -188,20 +188,42 @@ __hash_open (const char *file,
                 /* Check bucket size isn't too big for target int. */
                 if (hashp->BSIZE > INT_MAX)
                         RETURN_ERROR(EFTYPE, error1);
+		/* Verify the values that the memory accesses depend on */
+		if (hashp->BSIZE < 16 || hashp->BSIZE > 32768 ||
+		    (hashp->BSIZE & (hashp->BSIZE - 1)) != 0)
+			RETURN_ERROR(EFTYPE, error1);
+		if (hashp->OVFL_POINT < 0 || hashp->OVFL_POINT >= NCACHED ||
+		    hashp->LAST_FREED < 0 ||
+		    hashp->SPARES[hashp->OVFL_POINT] < 0)
+			RETURN_ERROR(EFTYPE, error1);
+		/* The masks are 2^n - 1 and 2^(n + 1) - 1. */
+		if (hashp->LOW_MASK < 0 ||
+		    hashp->LOW_MASK > hashp->MAX_BUCKET ||
+		    hashp->LOW_MASK != hashp->HIGH_MASK >> 1 ||
+		    (hashp->HIGH_MASK & 1) == 0 ||
+		    (hashp->LOW_MASK & (hashp->LOW_MASK + 1)) != 0)
+			RETURN_ERROR(EFTYPE, error1);
+
+		hashp->BSHIFT = __log2(hashp->BSIZE);
+		hashp->SGSIZE = DEF_SEGSIZE;
+		hashp->SSHIFT = DEF_SEGSIZE_SHIFT;
 		/*
 		 * Figure out how many segments we need.  Max_Bucket is the
 		 * maximum bucket number, so the number of buckets is
 		 * max_bucket + 1.
 		 */
-		nsegs = (hashp->MAX_BUCKET + 1 + hashp->SGSIZE - 1) /
-			 hashp->SGSIZE;
+		nsegs = (hashp->MAX_BUCKET >> hashp->SSHIFT) + 1;
+		if (hashp->DSIZE < nsegs)
+			RETURN_ERROR(EFTYPE, error1);
 		hashp->nsegs = 0;
 		if (alloc_segs(hashp, nsegs))
 			RETURN_ERROR(errno, error1);
 		/* Read in bitmaps */
-		bpages = (hashp->SPARES[hashp->OVFL_POINT] +
+		bpages = ((__uint32_t)hashp->SPARES[hashp->OVFL_POINT] +
 		    (hashp->BSIZE << BYTE_SHIFT) - 1) >>
 		    (hashp->BSHIFT + BYTE_SHIFT);
+		if (bpages > NCACHED)
+			RETURN_ERROR(EFTYPE, error1);
 
 		hashp->nmaps = bpages;
 		(void)memset(&hashp->mapp[0], 0, bpages * sizeof(__uint32_t *));

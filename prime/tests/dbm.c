@@ -711,6 +711,24 @@ FIX (text_mode, 10, "a program that opens files as text can use databases")
   CHECK (has (db, text ("key"), 1000));
 }
 
+FIX (damaged_header, 10, "dbm_open() rejects files with a damaged header")
+{
+  static const struct { int field; uint32_t number; } damages[] = {
+    { BUCKET_SIZE, 0 }, { BUCKET_SIZE, 4095 }, { BUCKET_SIZE, 65536 },
+    { DIRECTORY_SIZE, 0 }, { LAST_GROUP, 32 }, { LAST_GROUP, -1 },
+    { LAST_BUCKET, -1 }, { LAST_BUCKET, 0 }, { LAST_BUCKET, 1 << 20 },
+    { HIGH_MASK, 1 }, { HIGH_MASK, 2 }, { LOW_MASK, 2 }, { LOW_MASK, -1 },
+    { GROUP_ENDS + 1, 1 << 30 }, { GROUP_ENDS + 1, -1 }
+  };
+  for (size_t i = 0; i < sizeof damages / sizeof *damages; i++)
+    {
+      dbm_close (create_db ());
+      set_header (damages[i].field, damages[i].number);
+      CHECK (!dbm_open ("test", O_RDWR, 0));
+      CHECK (errno == EFTYPE);
+    }
+}
+
 FIX (leaks, 10, "dbm_close() frees everything")
 {
   DBM *db = create_db ();
