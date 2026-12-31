@@ -1,0 +1,121 @@
+/* dbm.c: Do databases of <ndbm.h> keep what was stored?
+
+   newlib's dbm comes from the BSDs.  Such a file consists of pages, usually of
+   4096 bytes.  Each key belongs to a bucket, which has a page of its own, and
+   overflow pages after that one if its records need more room.  A record that
+   doesn't fit on a page gets overflow pages for itself.
+
+   glibc has no dbm.  */
+
+#include "test.h"
+#ifdef __CYGWIN__
+#include <ndbm.h>
+
+static DBM *
+open_db (int flags)
+{
+  DBM *db = dbm_open ("test", flags, 0600);
+  CHECK (db);
+  return db;
+}
+
+static DBM *
+create_db (void)
+{
+  return open_db (O_RDWR | O_CREAT | O_TRUNC);
+}
+
+static DBM *
+reopen (DBM *db)
+{
+  dbm_close (db);
+  return open_db (O_RDWR);
+}
+
+static datum
+text (const char *s)
+{
+  return (datum) { (void *) s, strlen (s) };
+}
+
+/* Return the key with that number, of some that always share a bucket. */
+static datum
+neighbor (int number)
+{
+  static char keys[10][8];
+  static int count, i;
+  for (; count <= number; i++)
+    {
+      unsigned hash = 0;
+      snprintf (keys[count], sizeof *keys, "%d", i);
+      for (const char *p = keys[count]; *p; p++)
+	{
+	  hash = hash * 33 + *p;
+	}
+      count += hash % 256 == 0;
+    }
+  return text (keys[number]);
+}
+
+/* Return a value of that size.  Each size has different contents. */
+static datum
+value (int size)
+{
+  static char *data;
+  CHECK ((data = realloc (data, size + 1)));
+  for (int i = 0; i < size; i++)
+    {
+      data[i] = size + i * 7 + i / 256;
+    }
+  return (datum) { data, size };
+}
+
+static void
+store (DBM *db, datum key, int size)
+{
+  CHECK (dbm_store (db, key, value (size), DBM_REPLACE) == 0);
+}
+
+/* Return whether the database has the value (size) for this key. */
+static bool
+has (DBM *db, datum key, int size)
+{
+  datum found = dbm_fetch (db, key);
+  return found.dptr && found.dsize == size
+	 && memcmp (found.dptr, value (size).dptr, size) == 0;
+}
+
+/* Store values of these sizes, up to a 0, in the same bucket. */
+static void
+store_neighbors (DBM *db, const int *sizes)
+{
+  for (int i = 0; sizes[i]; i++)
+    {
+      store (db, neighbor (i), sizes[i]);
+    }
+}
+
+static void
+check_neighbors (DBM *db, const int *sizes)
+{
+  for (int i = 0; sizes[i]; i++)
+    {
+      CHECK (has (db, neighbor (i), sizes[i]));
+    }
+}
+
+/*** Storing records ***/
+
+FIX (replace_longer, 10, "a longer value is still there after dbm_close()")
+{
+  int sizes[] = { 500, 1700, 1700, 1500, 1500, 2000, 0 };
+  DBM *db = create_db ();
+  store_neighbors (db, sizes);
+  db = reopen (db);
+  store (db, neighbor (0), sizes[0] = 1000);
+  check_neighbors (db, sizes);
+  db = reopen (db);
+  check_neighbors (db, sizes);
+}
+
+#endif
