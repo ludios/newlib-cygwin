@@ -322,6 +322,41 @@ TEST (too_long, 60, "swprintf() fails if the text doesn't fit")
 #endif
 }
 
+/* Return whether both functions fail because an int can't hold the length. */
+static bool
+overflows (const char *format, ...)
+{
+  va_list ap;
+  va_start (ap, format);
+  int length = print_narrow (format, ap);
+  va_end (ap);
+  if (length != -1 || errno != EOVERFLOW)
+    {
+      return false;
+    }
+  va_start (ap, format);
+  length = print_wide (format, ap);
+  va_end (ap);
+  /* glibc uses E2BIG for all texts that don't fit. */
+  return length == -1 && (errno == EOVERFLOW || errno == E2BIG);
+}
+
+FIX (overflow_width, 60, "printf() fails if a width or precision is too large")
+{
+  CHECK (overflows ("%4294967301d", 1));
+  CHECK (overflows ("%2147483648d", 1));
+  CHECK (overflows ("%.4294967301s", "hello"));
+  CHECK (overflows ("%*d", INT_MIN, 1));
+  CHECK (overflows ("%4294967297$d", 1));
+}
+
+FIX (overflow_length, 60, "printf() fails if the text is longer than INT_MAX")
+{
+  CHECK (overflows ("x%2147483647d", 1));
+  CHECK (overflows ("%.10d%2147483640s", 1, ""));
+  CHECK (overflows ("%.*d", INT_MAX, -1));
+}
+
 /*** Strings ***/
 
 TEST (precision, 60, "a string can have a precision")
@@ -331,6 +366,8 @@ TEST (precision, 60, "a string can have a precision")
   CHECK (setlocale (LC_ALL, "C.UTF-8"));
   CHECK (narrow ("ab abc  ab", "%.2s %.3s %3.2ls", string, string, wide_string));
   CHECK (wide ("ab abc  ab", "%.2s %.3s %3.2ls", string, string, wide_string));
+  CHECK (narrow ("abc", "%.*s", INT_MAX, "abc"));
+  CHECK (wide ("abc", "%.*s", INT_MAX, "abc"));
   /* printf() counts bytes, and wprintf() characters. */
   CHECK (narrow ("h\u00e9 h", "%.3s %.2ls", "h\u00e9llo", L"h\u00e9llo"));
   CHECK (wide ("h\u00e9l h\u00e9l", "%.3s %.3ls", "h\u00e9llo", L"h\u00e9llo"));

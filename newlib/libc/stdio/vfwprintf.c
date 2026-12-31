@@ -585,6 +585,17 @@ _VFWPRINTF_R (struct _reent *data,
 	    (u_long)GET_ARG (N, ap, u_int))
 #endif
 
+	/* Append a digit to a number, and check for overflow.  */
+#define APPEND_DIGIT(val, dig) {		\
+	int digit = to_digit (dig);		\
+	if ((val) > INT_MAX / 10)		\
+		goto overflow;			\
+	(val) *= 10;				\
+	if ((val) > INT_MAX - digit)		\
+		goto overflow;			\
+	(val) += digit;				\
+}
+
 #ifndef STRING_ONLY
 	/* Initialize std streams if not dealing with sprintf family.  */
 	CHECK_INIT (data, fp);
@@ -646,6 +657,8 @@ _VFWPRINTF_R (struct _reent *data,
 	        cp = fmt;
                 while (*fmt != L'\0' && *fmt != L'%')
                     ++fmt;
+		if (fmt - cp > INT_MAX - ret)
+			goto overflow;
 		if ((m = fmt - cp) != 0) {
 			PRINT (cp, m);
 			ret += m;
@@ -722,7 +735,7 @@ reswitch:	switch (ch) {
 				n = 0;
 				ch = *fmt++;
 				do {
-					n = 10 * n + to_digit (ch);
+					APPEND_DIGIT (n, ch);
 					ch = *fmt++;
 				} while (is_digit (ch));
 
@@ -753,6 +766,8 @@ reswitch:	switch (ch) {
 #endif
 			if (width >= 0)
 				goto rflag;
+			if (width == INT_MIN)
+				goto overflow;
 			width = -width;
 			/* FALLTHROUGH */
 		case L'-':
@@ -774,7 +789,7 @@ reswitch:	switch (ch) {
 					n = 0;
 					ch = *fmt++;
 					do {
-						n = 10 * n + to_digit (ch);
+						APPEND_DIGIT (n, ch);
 						ch = *fmt++;
 					} while (is_digit (ch));
 
@@ -802,10 +817,10 @@ reswitch:	switch (ch) {
 			}
 			n = 0;
 			while (is_digit (ch)) {
-				n = 10 * n + to_digit (ch);
+				APPEND_DIGIT (n, ch);
 				ch = *fmt++;
 			}
-			prec = n < 0 ? -1 : n;
+			prec = n;
 			goto reswitch;
 		case L'0':
 			/*
@@ -819,7 +834,7 @@ reswitch:	switch (ch) {
 		case L'5': case L'6': case L'7': case L'8': case L'9':
 			n = 0;
 			do {
-				n = 10 * n + to_digit (ch);
+				APPEND_DIGIT (n, ch);
 				ch = *fmt++;
 			} while (is_digit (ch));
 #ifndef _NO_POS_ARGS
@@ -1245,6 +1260,8 @@ string:
 					goto error;
 				}
 				*p = L'\0';
+				if (p - cp > INT_MAX)
+					goto overflow;
 				size = p - cp;
 			}
 #else
@@ -1285,8 +1302,13 @@ string:
 						size = prec;
 				} else
 					size = prec;
-			} else
-				size = wcslen (cp);
+			} else {
+				size_t len = wcslen (cp);
+
+				if (len > INT_MAX)
+					goto overflow;
+				size = len;
+			}
 
 			break;
 		case L'u':
@@ -1319,6 +1341,9 @@ nosign:			sign = L'\0';
 			 */
 number:			if ((dprec = prec) >= 0)
 				flags &= ~ZEROPAD;
+			/* leave space for a sign, a prefix and separators */
+			if (dprec > INT_MAX - BUF)
+				goto overflow;
 
 			/*
 			 * ``The result of converting a zero value with an
@@ -1439,6 +1464,12 @@ number:			if ((dprec = prec) >= 0)
 		if (flags & HEXPREFIX)
 			realsz+= 2;
 
+		/* adjust ret */
+		n = width > realsz ? width : realsz;
+		if (n > INT_MAX - ret)
+			goto overflow;
+		ret += n;
+
 		/* right-adjusting blank padding */
 		if ((flags & (LADJUST|ZEROPAD)) == 0)
 			PAD (width - realsz, blanks);
@@ -1527,9 +1558,6 @@ number:			if ((dprec = prec) >= 0)
 		if (flags & LADJUST)
 			PAD (width - realsz, blanks);
 
-		/* finally, adjust ret */
-		ret += width > realsz ? width : realsz;
-
 		FLUSH ();	/* copy out the I/O vectors */
 
                 if (malloc_buf != NULL) {
@@ -1540,6 +1568,8 @@ number:			if ((dprec = prec) >= 0)
 done:
 	FLUSH ();
 	goto finish;
+overflow:
+	_REENT_ERRNO (data) = EOVERFLOW;
 error:
 	ret = EOF;
 finish:
