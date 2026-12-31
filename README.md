@@ -25,6 +25,8 @@ Bug fixes for terminals:
 - A nonblocking `write()` to a pty fails with EAGAIN if the pty is full. In upstream, it waits. And `poll()` and `select()` know that a pty or a FIFO is full, or that output was stopped with Ctrl+S, so that programs don't need a whole CPU core while they wait.
 - If a program passes an invalid pointer to `read()` or `write()`, the terminal no longer hangs. In upstream, it does until the program ends.
 - `open()` on a console no longer fails now and then with EACCES if many programs start at the same time.
+- `fork()` no longer fails now and then in a terminal such as tmux while Windows programs start and end in it.
+- `dup()` of a terminal's descriptor no longer makes `read()` return 0 in a process that has no controlling terminal. And a new pty accepts input even if `tcflow()` had stopped that of an earlier one.
 - Opening and closing ptys no longer leaves two or three handles open each time. The same is true for each call of `system()`, `popen()` and `spawn()`, which left one.
 - If a program is ended with the Task Manager or `taskkill /F` while it writes to a console, the others in this console no longer hang. In upstream, that happens if another program is started right afterwards, and lasts until that one ends.
 
@@ -42,6 +44,7 @@ Bug fixes for programs in which one thread closes a descriptor (of a file, pipe,
 Bug fixes for sockets:
 
 - `send()` no longer loses data after a timeout (`SO_SNDTIMEO`). In upstream, it can leave out a piece and go on after that, and what it returns doesn't tell.
+- `send()` no longer hangs if another thread receives on the same socket. In upstream, it can wait forever for space that is there already.
 - `poll()` and `select()` no longer miss data if another thread or process uses the same socket. In upstream, they sometimes keep waiting although there is something to read. (Very rarely, they still notice it only after a second.)
 - `close()` returns when the time of `SO_LINGER` is over. In upstream, it waits until the other side has read everything, and meanwhile, other threads hang when they open or close something.
 - Unix domain sockets:
@@ -50,6 +53,8 @@ Bug fixes for sockets:
     - A listening socket still accepts clients if the program calls `connect()` on it by mistake. In upstream, it rejects all of them then.
 - `connect()` can be called again after it failed or was interrupted by a signal. And it returns if another thread polls the same socket. In upstream, it can wait forever then, or return the wrong result.
 - A child can call `connect()` on a socket that its parent has made, and then both can use it, also with `SO_PEERCRED`. In upstream, that fails with Unix domain sockets, and with others, even a nonblocking `connect()` waits, for up to 21 seconds.
+- `shutdown()` and `getpeername()` work in each process that has the socket, and with duplicates of the descriptor. In upstream, they sometimes fail with ENOTCONN. For example, a server might never see the end of what bash has sent with `/dev/tcp`.
+- `recv()` with MSG_WAITALL returns when the other side closes the connection. In upstream, it uses a whole CPU core forever.
 - `recv()` fails at once if a TCP or Unix stream socket isn't connected. In upstream, it waits forever, or fails with EAGAIN, so the `ssl` module of Python 3.12 can't wrap a socket before it is connected.
 - After `shutdown()` with SHUT_RD, `connect()` still works, and `recv()` returns 0 if there is nothing to read. In upstream, `connect()` fails, and `recv()` can hang then, and not even SIGKILL ends it.
 - `accept4()` respects `SOCK_NONBLOCK` and `SOCK_CLOEXEC`, also if the listening socket has other settings.
@@ -64,14 +69,18 @@ Other bug fixes:
 - `poll()` returns at once, with POLLNVAL, if a descriptor isn't open. In upstream, if it has no timeout, it waits until another descriptor is ready, maybe forever. And it crashes if the number of the descriptor is huge.
 - Closing one of two descriptors that share a `flock()` lock no longer drops the lock. In upstream, it does if the process also has an `fcntl()` lock on the file. And with `spawn()`, others can wait for such a lock until the new program ends.
 - `recv()` keeps to the timeout `SO_RCVTIMEO`. In upstream, it waits about a quarter longer.
-- `dup3()` with invalid flags no longer makes other threads hang when they open or close something. Neither do `accept()` with an invalid pointer, and `pthread_cancel()` during `dup2()`.
+- `dup3()` with invalid flags no longer makes other threads hang when they open or close something. Neither do `accept()` and `fcntl()` with an invalid pointer, and `pthread_cancel()` during `dup2()`.
+- `fcntl()` returns -1 instead of 22 if `l_whence` of a lock is invalid, and `socketpair()` closes its descriptors again if it can't return them.
 - After `mmap()` beyond the end of a file, later anonymous mappings no longer fail with ENODEV.
 - `FreeConsole()` no longer breaks Cygwin programs that have opened a console.
 - Opening a FIFO for reading and writing no longer hangs. In upstream, that happens once in tens of thousands of times.
+- `poll()` on the writing end of a FIFO no longer makes a reader in another process hang. In upstream, it can, and not even SIGKILL ends the reader then.
+- `fork()` no longer fails if a program has opened a FIFO with O_CLOEXEC and cleared the flag later.
 - If two threads call `posix_openpt()` at the same time, each gets a pty of its own. In upstream, they often get the same one.
 - Timers made with `timerfd_create()` also work in child processes. In upstream, `read()` fails there, unless the flag `TFD_CLOEXEC` is set.
+- `timerfd_create()` and `signalfd()` respect TFD_NONBLOCK and SFD_NONBLOCK. And `poll()` no longer reports a timer that has gone off before it was stopped.
 - If `timerfd_settime()` gets an invalid pointer for the old value, other threads and processes that use the timer no longer hang.
-- If a program plays or records sound with `/dev/dsp`, its child processes no longer hang when they exit or start another program. Neither does the program itself if a signal handler closes the device during `write()`.
+- If a program plays or records sound with `/dev/dsp`, its child processes no longer hang when they exit or start another program. Neither does the program itself if a signal handler closes the device during `write()`. And a signal without SA_RESTART ends `write()`.
 - `open()` on `/dev/dsp` fails if there is no sound device, and invalid pointers make its functions fail with EFAULT instead of crashing the program.
 
 The [commit messages](https://github.com/ludios/newlib-cygwin/commits/prime) have the details, and the [notes](ai-notes/Testing%20a%20DLL%20and%20known%20bugs.md) list the bugs that are left. None of this has been sent upstream.
