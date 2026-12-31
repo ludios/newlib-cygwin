@@ -1332,25 +1332,19 @@ fhandler_socket_local::recv_internal (LPWSAMSG wsamsg, bool use_recvmsg)
       if (!res)
 	{
 	  ret += wret;
-	  if (!waitall)
+	  /* 0 bytes mean that the peer has closed the connection. */
+	  if (!waitall || !wret)
 	    break;
-	  while (wret && wsacnt)
+	  while (wsacnt && wsabuf->len <= wret)
 	    {
-	      if (wsabuf->len > wret)
-		{
-		  wsabuf->len -= wret;
-		  wsabuf->buf += wret;
-		  wret = 0;
-		}
-	      else
-		{
-		  wret -= wsabuf->len;
-		  ++wsabuf;
-		  --wsacnt;
-		}
+	      wret -= wsabuf->len;
+	      ++wsabuf;
+	      --wsacnt;
 	    }
 	  if (!wsacnt)
 	    break;
+	  wsabuf->len -= wret;
+	  wsabuf->buf += wret;
 	}
       else if (WSAGetLastError () != WSAEWOULDBLOCK)
 	break;
