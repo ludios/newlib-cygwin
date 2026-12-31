@@ -123,6 +123,27 @@ TEST (hex_syntax, 5, "hexadecimal numbers end where they should")
     }
 }
 
+/*** What is a number ***/
+
+FIX (no_number, 5, "text that isn't a number gives 0, not -0")
+{
+  static const char *const texts[] = { "", " ", "-", " -", "+", "-.", "-e5",
+				       "-abc", "-.e1", "- 1", "--1", "-i",
+				       "-na", "-.inf", "-\t1", ".-1" };
+  for (size_t i = 0; i < sizeof texts / sizeof *texts; i++)
+    {
+      char *end;
+      errno = 0;
+      double value = strtod (texts[i], &end);
+      CHECK (value == 0 && !signbit (value) && end == texts[i]);
+      float value_f = strtof (texts[i], &end);
+      CHECK (value_f == 0 && !signbit (value_f) && end == texts[i]);
+      long double value_l = strtold (texts[i], &end);
+      CHECK (value_l == 0 && !signbit (value_l) && end == texts[i]);
+      CHECK (errno == 0);
+    }
+}
+
 /*** Decimal numbers ***/
 
 FIX (many_digits, 5, "numbers with many digits just below DBL_MIN are precise")

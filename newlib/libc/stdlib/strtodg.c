@@ -445,10 +445,7 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 				goto break2;
 			/* no break */
 		case 0:
-			sign = 0;
-			irv = STRTOG_NoNumber;
-			s = s00;
-			goto ret;
+			goto ret0;
 		case '\t':
 		case '\n':
 		case '\v':
@@ -527,11 +524,8 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
  dig_done:
 	e = 0;
 	if (c == 'e' || c == 'E') {
-		if (!nd && !nz && !nz0) {
-			irv = STRTOG_NoNumber;
-			s = s00;
-			goto ret;
-			}
+		if (!nd && !nz && !nz0)
+			goto ret0;
 		s00 = s;
 		esign = 0;
 		switch(c = *++s) {
@@ -593,8 +587,10 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 					}
 			  }
 #endif /* INFNAN_CHECK */
+ ret0:
 			irv = STRTOG_NoNumber;
 			s = s00;
+			sign = 0;
 			}
 		goto ret;
 		}
