@@ -698,12 +698,19 @@ class Ssh(ProgramTest):
 
     @needs("autossh")
     def test_autossh(self) -> None:
-        """autossh starts ssh again after it was killed."""
+        """autossh kills ssh and starts it again when it's told to."""
         forwarded = free_port()
-        self.serve(forwarded, "autossh", "-M", "0", *self.ssh[1:], "-N", "-L",
-                   f"{forwarded}:127.0.0.1:{self.port}", "server")
-        with socket.create_connection(("127.0.0.1", forwarded)) as s:
-            self.assertEqual(s.recv(4), b"SSH-")
+        autossh = self.serve(
+            forwarded, "autossh", "-M", "0", *self.ssh[1:], "-N", "-L",
+            f"{forwarded}:127.0.0.1:{self.port}", "server")
+        for _ in range(2):
+            wait_until(lambda: is_listening(forwarded), "ssh to listen")
+            with socket.create_connection(("127.0.0.1", forwarded)) as s:
+                self.assertEqual(s.recv(4), b"SSH-")
+                autossh.send_signal(signal.SIGUSR1)
+                with contextlib.suppress(ConnectionResetError):
+                    while s.recv(1000):
+                        pass
 
 
 def make_repository(path: Path, commits: int) -> None:
