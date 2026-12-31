@@ -431,3 +431,18 @@ FIX (float_nan_sign, 5, "the functions for float keep the sign of \"-nan\"")
     }
   CHECK (isnan (wcstof (L"nan", NULL)) && !signbit (wcstof (L"nan", NULL)));
 }
+
+/*** Wide characters ***/
+
+FIX (wide_no_number, 5,
+     "without a number, the wide functions set the end to the beginning")
+{
+  static const wchar_t *const texts[] = { L"  ", L" abc", L"\t-", L"", L"x" };
+  for (size_t i = 0; i < sizeof texts / sizeof *texts; i++)
+    {
+      wchar_t *end;
+      CHECK (wcstod (texts[i], &end) == 0 && end == texts[i]);
+      CHECK (wcstof (texts[i], &end) == 0 && end == texts[i]);
+      CHECK (wcstold (texts[i], &end) == 0 && end == texts[i]);
+    }
+}

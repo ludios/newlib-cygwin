@@ -150,11 +150,12 @@ _wcstod_l (struct _reent *ptr, const wchar_t *nptr, wchar_t **endptr,
         mbstate_t mbs;
         double val;
         char *buf, *end;
-        const wchar_t *wcp;
+        const wchar_t *start, *wcp;
         size_t len;
 
-        while (iswspace_l(*nptr, loc))
-                nptr++;
+        start = nptr;
+        while (iswspace_l(*start, loc))
+                start++;
 
         /*
          * Convert the supplied numeric wide char. string to multibyte.
@@ -166,16 +167,15 @@ _wcstod_l (struct _reent *ptr, const wchar_t *nptr, wchar_t **endptr,
          * duplicates a lot of strtod()'s functionality and slows down the
          * most common cases.
          */
-        wcp = nptr;
+        wcp = start;
         mbs = initial;
         if ((len = _wcsnrtombs_l(ptr, NULL, &wcp, (size_t) -1, 0, &mbs, loc))
-	    == (size_t) -1) {
+	    == (size_t) -1
+	    || (buf = _malloc_r(ptr, len + 1)) == NULL) {
                 if (endptr != NULL)
                         *endptr = (wchar_t *)nptr;
                 return (0.0);
         }
-        if ((buf = _malloc_r(ptr, len + 1)) == NULL)
-                return (0.0);
         mbs = initial;
         _wcsnrtombs_l(ptr, buf, &wcp, (size_t) -1, len + 1, &mbs, loc);
 
@@ -206,7 +206,7 @@ _wcstod_l (struct _reent *ptr, const wchar_t *nptr, wchar_t **endptr,
 			if (d && d < end)
 				end -= len - 1;
 		}
-                *endptr = (wchar_t *)nptr + (end - buf);
+                *endptr = (wchar_t *)(end == buf ? nptr : start + (end - buf));
 	}
 
         _free_r(ptr, buf);

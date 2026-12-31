@@ -51,25 +51,24 @@ wcstold_l (const wchar_t *__restrict nptr, wchar_t **__restrict endptr,
   mbstate_t mbs;
   long double val;
   char *buf, *end;
-  const wchar_t *wcp;
+  const wchar_t *start, *wcp;
   size_t len;
 
-  while (iswspace (*nptr))
-    nptr++;
+  start = nptr;
+  while (iswspace_l (*start, loc))
+    start++;
 
   /* Convert the supplied numeric wide char string to multibyte.  */
-  wcp = nptr;
+  wcp = start;
   mbs = initial;
   if ((len = _wcsnrtombs_l (_REENT, NULL, &wcp, (size_t) -1, 0, &mbs, loc))
-      == (size_t) -1)
+      == (size_t) -1
+      || (buf = malloc (len + 1)) == NULL)
     {
       if (endptr != NULL)
 	*endptr = (wchar_t *) nptr;
       return 0.0L;
     }
-
-  if ((buf = malloc (len + 1)) == NULL)
-    return 0.0L;
 
   mbs = initial;
   _wcsnrtombs_l (_REENT, buf, &wcp, (size_t) -1, len + 1, &mbs, loc);
@@ -103,7 +102,7 @@ wcstold_l (const wchar_t *__restrict nptr, wchar_t **__restrict endptr,
 	    end -= len - 1;
 	}
 
-      *endptr = (wchar_t *) nptr + (end - buf);
+      *endptr = (wchar_t *) (end == buf ? nptr : start + (end - buf));
     }
 
   free (buf);
