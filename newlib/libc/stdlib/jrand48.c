@@ -18,7 +18,7 @@ _jrand48_r (struct _reent *r,
        unsigned short xseed[3])
 {
   __dorand48(r, xseed);
-  return ((long) xseed[2] << 16) + (long) xseed[1];
+  return (__int32_t) (((__uint32_t) xseed[2] << 16) | xseed[1]);
 }
 
 #ifndef _REENT_ONLY
