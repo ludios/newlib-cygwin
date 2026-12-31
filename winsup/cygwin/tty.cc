@@ -279,6 +279,7 @@ void
 tty::init ()
 {
   output_stopped = 0;
+  input_stopped = 0;
   setsid (0);
   pgid = 0;
   was_opened = false;
@@ -306,6 +307,7 @@ tty::init ()
   last_sig = 0;
   discard_input = false;
   stop_fwd_thread = false;
+  req_fixup_pcon_cur_pos = false;
 }
 
 HANDLE
