@@ -189,6 +189,7 @@ __sbwprintf (struct _reent *rptr,
 	fake._file = fp->_file;
 	fake._cookie = fp->_cookie;
 	fake._write = fp->_write;
+	fake._mbstate = fp->_mbstate;
 
 	/* set up the buffer */
 	fake._bf._base = fake._p = buf;
@@ -204,6 +205,7 @@ __sbwprintf (struct _reent *rptr,
 		ret = EOF;
 	if (fake._flags & __SERR)
 		fp->_flags |= __SERR;
+	fp->_mbstate = fake._mbstate;
 
 #ifndef __SINGLE_THREAD__
 	__lock_close_recursive (fake._lock);

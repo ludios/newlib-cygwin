@@ -193,6 +193,39 @@ FIX (after_error, 60, "after an error, a stream goes on working")
   CHECK (wrote (stream, "hello\n"));
 }
 
+#ifdef __CYGWIN__
+/* Leave something on the stack. */
+static void __attribute__ ((noinline))
+use_stack (void)
+{
+  volatile char garbage[10000];
+  for (size_t i = 0; i < sizeof garbage; i++)
+    {
+      garbage[i] = 0x55;
+    }
+}
+
+/* On Linux, there are no surrogate pairs. */
+FIX (surrogate_pair, 60, "an unbuffered stream remembers half of a character")
+{
+  CHECK (setlocale (LC_ALL, "C.UTF-8"));
+  FILE *stream = open_stream (_IONBF);
+  CHECK (fwprintf (stream, L"%lc", 0xd83d) == 1);
+  use_stack ();
+  CHECK (fwprintf (stream, L"%lc", 0xde00) == 1);
+  CHECK (wrote (stream, "\xf0\x9f\x98\x80"));
+}
+
+FIX (conversion_state, 60, "converting to GB18030 doesn't depend on old data")
+{
+  CHECK (setlocale (LC_ALL, "zh_CN.GB18030"));
+  FILE *stream = open_stream (_IONBF);
+  use_stack ();
+  CHECK (fwprintf (stream, L"hello \u4f60") == 7);
+  CHECK (wrote (stream, "hello \xc4\xe3"));
+}
+#endif
+
 /*** Errors ***/
 
 FIX (invalid_string, 60, "swprintf() fails with EILSEQ if a string is invalid")
