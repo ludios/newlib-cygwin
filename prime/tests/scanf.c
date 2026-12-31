@@ -157,6 +157,59 @@ TEST (exactly_enough, 5, "%5c reads 5 characters, white space, too")
 
 /*** Numbers ***/
 
+TEST (integers, 5, "%d, %i, %o, %u, %x and %p store the number")
+{
+  int i, j, k, l, n;
+  unsigned u, v;
+  void *p;
+  long long ll;
+  signed char c;
+  short h;
+  CHECK (sscanf ("-12 +0034 0 00", "%d%d%d%d%n", &i, &j, &k, &l, &n) == 4);
+  CHECK (i == -12 && j == 34 && k == 0 && l == 0 && n == 14);
+  CHECK (sscanf ("-0x1f 010 08 9", "%i%i%i%n%i", &i, &j, &k, &n, &l) == 4);
+  CHECK (i == -31 && j == 8 && k == 0 && n == 11 && l == 8);
+  CHECK (sscanf ("0X00fF 0fg", "%x%x%n", &u, &v, &n) == 2);
+  CHECK (u == 255 && v == 15 && n == 9);
+  CHECK (sscanf ("00x1", "%x%n", &u, &n) == 1 && u == 0 && n == 2);
+  CHECK (sscanf ("0123 4294967295", "%o%u", &u, &v) == 2);
+  CHECK (u == 0123 && v == UINT_MAX);
+  CHECK (sscanf ("0x100000002", "%p", &p) == 1);
+  CHECK (p == (void *) 0x100000002);
+  CHECK (sscanf ("-9223372036854775808 -128 -32768", "%lld%hhd%hd", &ll, &c,
+		 &h) == 3);
+  CHECK (ll == LLONG_MIN && c == -128 && h == SHRT_MIN);
+  CHECK (sscanf ("-", "%d", &i) == 0 && sscanf ("x1", "%x", &u) == 0);
+  CHECK (sscanf ("+-1", "%d", &i) == 0 && sscanf ("8", "%o", &u) == 0);
+  CHECK (sscanf ("12345", "%2d%*2d%i", &i, &j) == 2 && i == 12 && j == 5);
+  CHECK (sscanf ("0x123", "%3x%n%i", &u, &n, &i) == 2);
+  CHECK (u == 1 && n == 3 && i == 23);
+}
+
+FIX (long_integer, 5, "%d reads numbers with any count of digits")
+{
+  enum { LENGTH = 20000 };
+  static char text[LENGTH + 10];
+  int n;
+  long l;
+  unsigned u;
+  memset (text, '9', LENGTH);
+  strcpy (text + LENGTH, " 7");
+  CHECK (sscanf (text, "%ld%n%x", &l, &n, &u) == 2);
+  CHECK (l == LONG_MAX && n == LENGTH && u == 7);
+  memset (text, '0', LENGTH);
+  strcpy (text + LENGTH, "12 7");
+  CHECK (sscanf (text, "%ld%n%x", &l, &n, &u) == 2);
+  CHECK (l == 12 && n == LENGTH + 2 && u == 7);
+  CHECK (sscanf (text, "%li%n%x", &l, &n, &u) == 2);
+  CHECK (l == 012 && n == LENGTH + 2 && u == 7);
+  CHECK (sscanf (text, "%20001ld%n%x", &l, &n, &u) == 2);
+  CHECK (l == 1 && n == LENGTH + 1 && u == 2);
+  text[1] = 'x';
+  CHECK (sscanf (text, "%li%n%x", &l, &n, &u) == 2);
+  CHECK (l == 0x12 && n == LENGTH + 2 && u == 7);
+}
+
 TEST (hexadecimal, 5, "%f reads hexadecimal numbers")
 {
   double d, e;

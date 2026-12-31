@@ -369,6 +369,59 @@ TEST (m_mixed, 5, "%m keeps what it has read if another conversion fails")
 
 /*** Numbers ***/
 
+TEST (integers, 5, "%d, %i, %o, %u, %x and %p store the number")
+{
+  int i, j, k, l, n;
+  unsigned u, v;
+  void *p;
+  long long ll;
+  signed char c;
+  short h;
+  CHECK (swscanf (L"-12 +0034 0 00", L"%d%d%d%d%n", &i, &j, &k, &l, &n) == 4);
+  CHECK (i == -12 && j == 34 && k == 0 && l == 0 && n == 14);
+  CHECK (swscanf (L"-0x1f 010 08 9", L"%i%i%i%n%i", &i, &j, &k, &n, &l) == 4);
+  CHECK (i == -31 && j == 8 && k == 0 && n == 11 && l == 8);
+  CHECK (swscanf (L"0X00fF 0fg", L"%x%x%n", &u, &v, &n) == 2);
+  CHECK (u == 255 && v == 15 && n == 9);
+  CHECK (swscanf (L"00x1", L"%x%n", &u, &n) == 1 && u == 0 && n == 2);
+  CHECK (swscanf (L"0123 4294967295", L"%o%u", &u, &v) == 2);
+  CHECK (u == 0123 && v == UINT_MAX);
+  CHECK (swscanf (L"0x100000002", L"%p", &p) == 1);
+  CHECK (p == (void *) 0x100000002);
+  CHECK (swscanf (L"-9223372036854775808 -128 -32768", L"%lld%hhd%hd", &ll, &c,
+		 &h) == 3);
+  CHECK (ll == LLONG_MIN && c == -128 && h == SHRT_MIN);
+  CHECK (swscanf (L"-", L"%d", &i) == 0 && swscanf (L"x1", L"%x", &u) == 0);
+  CHECK (swscanf (L"+-1", L"%d", &i) == 0 && swscanf (L"8", L"%o", &u) == 0);
+  CHECK (swscanf (L"12345", L"%2d%*2d%i", &i, &j) == 2 && i == 12 && j == 5);
+  CHECK (swscanf (L"0x123", L"%3x%n%i", &u, &n, &i) == 2);
+  CHECK (u == 1 && n == 3 && i == 23);
+}
+
+FIX (long_integer, 5, "%d reads numbers with any count of digits")
+{
+  enum { LENGTH = 20000 };
+  static wchar_t text[LENGTH + 10];
+  int n;
+  long l;
+  unsigned u;
+  wmemset (text, L'9', LENGTH);
+  wcscpy (text + LENGTH, L" 7");
+  CHECK (swscanf (text, L"%ld%n%x", &l, &n, &u) == 2);
+  CHECK (l == LONG_MAX && n == LENGTH && u == 7);
+  wmemset (text, L'0', LENGTH);
+  wcscpy (text + LENGTH, L"12 7");
+  CHECK (swscanf (text, L"%ld%n%x", &l, &n, &u) == 2);
+  CHECK (l == 12 && n == LENGTH + 2 && u == 7);
+  CHECK (swscanf (text, L"%li%n%x", &l, &n, &u) == 2);
+  CHECK (l == 012 && n == LENGTH + 2 && u == 7);
+  CHECK (swscanf (text, L"%20001ld%n%x", &l, &n, &u) == 2);
+  CHECK (l == 1 && n == LENGTH + 1 && u == 2);
+  text[1] = L'x';
+  CHECK (swscanf (text, L"%li%n%x", &l, &n, &u) == 2);
+  CHECK (l == 0x12 && n == LENGTH + 2 && u == 7);
+}
+
 FIX (long_double, 5, "%Lf stores the number")
 {
   long double a, b;

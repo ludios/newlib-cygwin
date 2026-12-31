@@ -1332,18 +1332,9 @@ __SVFSCANF_R (struct _reent *rptr,
 	case CT_INT:
 	{
 	  /* scan an integer as if by strtol/strtoul */
-	  unsigned width_left = 0;
 	  int skips = 0;
-#ifdef hardway
-	  if (width == 0 || width > sizeof (buf) - 1)
-#else
-	  /* size_t is unsigned, hence this optimisation */
-	  if (width - 1 > sizeof (buf) - 2)
-#endif
-	    {
-	      width_left = width - (sizeof (buf) - 1);
-	      width = sizeof (buf) - 1;
-	    }
+	  if (width == 0)
+	    width = SIZE_MAX;
 	  flags |= SIGNOK | NDIGITS | NZDIGITS | NNZDIGITS;
 	  for (p = buf; width; width--)
 	    {
@@ -1377,11 +1368,6 @@ __SVFSCANF_R (struct _reent *rptr,
 		      goto ok;
 		    }
 		  flags &= ~(SIGNOK | PFXOK | NDIGITS);
-		  if (width_left)
-		    {
-		      width_left--;
-		      width++;
-		    }
 		  ++skips;
 		  goto skip;
 
@@ -1458,9 +1444,13 @@ __SVFSCANF_R (struct _reent *rptr,
 	      break;
 	    ok:
 	      /*
-	       * c is legal: store it and look at the next.
+	       * c is legal: store it and look at the next.  If there is no
+	       * room for it, the number is too large anyway.
 	       */
-	      *p++ = c;
+	      if (p < buf + sizeof (buf) - 1)
+		*p++ = c;
+	      else
+		++skips;
 	    skip:
 	      if (--fp->_r > 0)
 		fp->_p++;

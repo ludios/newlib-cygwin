@@ -200,7 +200,7 @@ static void * get_arg (int, va_list *, int *, void **);
 
 #define	PFXOK		0x200	/* 0x prefix is (still) legal */
 #define	NZDIGITS	0x400	/* no zero digits detected */
-#define HAVESIGN        0x10000 /* sign detected */
+#define	NNZDIGITS	0x800	/* no non-zero digits detected */
 
 /*
  * Conversion types.
@@ -1168,9 +1168,10 @@ __SVFWSCANF_R (struct _reent *rptr,
 	case CT_INT:
 	{
 	  /* scan an integer as if by wcstol/wcstoul */
-	  if (width == 0 || width > sizeof (buf) / sizeof (*buf) - 1)
-	    width = sizeof(buf) / sizeof (*buf) - 1;
-	  flags |= SIGNOK | NDIGITS | NZDIGITS;
+	  int skips = 0;
+	  if (width == 0)
+	    width = SIZE_MAX;
+	  flags |= SIGNOK | NDIGITS | NZDIGITS | NNZDIGITS;
 	  for (p = buf; width; width--)
 	    {
 	      c = _fgetwc_r (rptr, fp);
@@ -1190,16 +1191,21 @@ __SVFWSCANF_R (struct _reent *rptr,
 		   * will turn it off if we have scanned any nonzero digits).
 		   */
 		case L'0':
+		  if (! (flags & NNZDIGITS))
+		    goto ok;
 		  if (base == 0)
 		    {
 		      base = 8;
 		      flags |= PFXOK;
 		    }
 		  if (flags & NZDIGITS)
-		    flags &= ~(SIGNOK | NZDIGITS | NDIGITS);
-		  else
-		    flags &= ~(SIGNOK | PFXOK | NDIGITS);
-		  goto ok;
+		    {
+		      flags &= ~(SIGNOK | NZDIGITS | NDIGITS);
+		      goto ok;
+		    }
+		  flags &= ~(SIGNOK | PFXOK | NDIGITS);
+		  ++skips;
+		  continue;
 
 		  /* 1 through 7 always legal */
 		case L'1':
@@ -1210,7 +1216,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		case L'6':
 		case L'7':
 		  base = basefix[base];
-		  flags &= ~(SIGNOK | PFXOK | NDIGITS);
+		  flags &= ~(SIGNOK | PFXOK | NDIGITS | NNZDIGITS);
 		  goto ok;
 
 		  /* digits 8 and 9 ok iff decimal or hex */
@@ -1219,7 +1225,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		  base = basefix[base];
 		  if (base <= 8)
 		    break;	/* not legal here */
-		  flags &= ~(SIGNOK | PFXOK | NDIGITS);
+		  flags &= ~(SIGNOK | PFXOK | NDIGITS | NNZDIGITS);
 		  goto ok;
 
 		  /* letters ok iff hex */
@@ -1238,7 +1244,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		  /* no need to fix base here */
 		  if (base <= 10)
 		    break;	/* not legal here */
-		  flags &= ~(SIGNOK | PFXOK | NDIGITS);
+		  flags &= ~(SIGNOK | PFXOK | NDIGITS | NNZDIGITS);
 		  goto ok;
 
 		  /* sign ok only as first character */
@@ -1247,7 +1253,6 @@ __SVFWSCANF_R (struct _reent *rptr,
 		  if (flags & SIGNOK)
 		    {
 		      flags &= ~SIGNOK;
-		      flags |= HAVESIGN;
 		      goto ok;
 		    }
 		  break;
@@ -1255,10 +1260,14 @@ __SVFWSCANF_R (struct _reent *rptr,
 		  /* x ok iff flag still set & single 0 seen */
 		case L'x':
 		case L'X':
-		  if ((flags & PFXOK) && p == buf + 1 + !!(flags & HAVESIGN))
+		  if ((flags & (PFXOK | NZDIGITS)) == PFXOK)
 		    {
 		      base = 16;/* if %i */
 		      flags &= ~PFXOK;
+		      /* We must reset the NZDIGITS and NDIGITS
+			 flags that would have been unset by seeing
+			 the zero that preceded the X or x.  */
+		      flags |= NZDIGITS | NDIGITS;
 		      goto ok;
 		    }
 		  break;
@@ -1273,9 +1282,13 @@ __SVFWSCANF_R (struct _reent *rptr,
 	      break;
 	    ok:
 	      /*
-	       * c is legal: store it and look at the next.
+	       * c is legal: store it and look at the next.  If there is no
+	       * room for it, the number is too large anyway.
 	       */
-	      *p++ = (wchar_t) c;
+	      if (p < buf + sizeof (buf) / sizeof (*buf) - 1)
+		*p++ = (wchar_t) c;
+	      else
+		++skips;
 	    }
 	  /*
 	   * If we had only a sign, it is no good; push back the sign.
@@ -1289,13 +1302,8 @@ __SVFWSCANF_R (struct _reent *rptr,
 	    {
 	      if (p > buf)
 		_ungetwc_r (rptr, *--p, fp); /* [-+xX] */
-	      goto match_failure;
-	    }
-	  c = p[-1];
-	  if (c == L'x' || c == L'X')
-	    {
-	      --p;
-	      _ungetwc_r (rptr, c, fp);
+	      if (p == buf)
+		goto match_failure;
 	    }
 	  if ((flags & SUPPRESS) == 0)
 	    {
@@ -1353,7 +1361,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		}
 	      nassigned++;
 	    }
-	  nread += p - buf;
+	  nread += p - buf + skips;
 	  break;
 	}
 #ifdef FLOATING_POINT
