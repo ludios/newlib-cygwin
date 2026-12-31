@@ -132,10 +132,14 @@ gcvt (double d,
 	char *buf)
 {
   char *tbuf = buf;
+
+  /* printf ignores a negative precision, and uses its default of 6.  */
+  if (ndigit <= 0)
+    ndigit = ndigit < 0 ? 6 : 1;
+
   if (d < 0) {
     *buf = '-';
     buf++;
-    ndigit--;
   }
   return (_gcvt (_REENT, d, ndigit, buf, 'g', 0) ? tbuf : 0);
 }

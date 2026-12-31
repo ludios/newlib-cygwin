@@ -398,6 +398,9 @@ _gcvt (struct _reent *ptr,
       return save;
     }
 
+  if (ndigit > MAX_NDIGIT)
+    ndigit = MAX_NDIGIT;
+
   /* We always want ndigits of precision, even if that means printing
    * a bunch of leading zeros for numbers < 1.0
    */

@@ -171,3 +171,15 @@ FIX (gcvt_rounds, 10, "gcvt() chooses the format for the rounded number")
   CHECK (like_printf (0.0001, 6));
   CHECK (like_printf (0.000099996, 4));
 }
+
+FIX (gcvt_count, 10, "gcvt() writes the right number of digits")
+{
+  CHECK (like_printf (-0.5, 1));
+  CHECK (like_printf (-1234.5678, 6));
+  CHECK (like_printf (0.5, 0));
+  CHECK (like_printf (77, 0));
+  CHECK (like_printf (1.23456789, -1));
+
+  char result[10];
+  CHECK (strcmp (gcvt (0.75, INT_MAX, result), "0.75") == 0);
+}
