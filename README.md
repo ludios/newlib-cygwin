@@ -1,8 +1,8 @@
-A personal fork of [newlib-cygwin](https://sourceware.org/git/?p=newlib-cygwin.git), the source code of [Cygwin](https://cygwin.com/). It makes terminals faster, fixes hangs and lost keyboard input in them, fixes crashes and hangs in programs with several threads, and fixes lost data and hangs with sockets.
+A personal fork of [newlib-cygwin](https://sourceware.org/git/?p=newlib-cygwin.git), the source code of [Cygwin](https://cygwin.com/). It makes terminals faster, fixes hangs and lost keyboard input in them, fixes crashes and hangs in programs with several threads, fixes lost data and hangs with sockets, and fixes about 200 bugs in functions of the C library, such as `scanf()` and `strtold()`.
 
 The changes were written by an LLM, Claude Opus 5.6. Use at your own risk.
 
-The branch `prime` is upstream's development version (`main`) plus these changes. They are all in `cygwin1.dll`, so that is the only file that you build and install. It is for 64-bit Cygwin, not for MSYS2.
+The branch `prime` is upstream's development version (`main`) plus these changes. They are in `cygwin1.dll`, so that is the only file that you build and install. It is for 64-bit Cygwin, not for MSYS2.
 
 Speed:
 
@@ -62,6 +62,32 @@ Bug fixes for sockets:
 - After `shutdown()` with SHUT_RD, `connect()` still works, and `recv()` returns 0 if there is nothing to read. In upstream, `connect()` fails, and `recv()` can hang then, and not even SIGKILL ends it.
 - `accept4()` respects `SOCK_NONBLOCK` and `SOCK_CLOEXEC`, also if the listening socket has other settings.
 
+Bug fixes for functions of the C library (newlib). They now do what they do on Linux, with glibc:
+
+- `popen()` no longer hangs if another thread calls `fork()` or `posix_spawn()` at the same time.
+- `wordexp()` with WRDE_NOCMD no longer runs commands. In upstream, some words get around that. And it no longer hangs if the words expand to more than 64 KB, or delays signals. It accepts words such as `-a` and `if`, keeps newlines in the names of files, and takes half the time.
+- Databases made with `dbm_open()` no longer lose or damage records. In upstream, that happens in normal use, e.g. when a longer value replaces another one, and after errors. And `dbm_nextkey()` returns each key once, also if the program reads or deletes records meanwhile.
+    - The files stay the same, so the official DLL can use them, too. But the new one can't repair what is already damaged.
+- `strtold()` no longer hangs or returns wrong numbers just below powers of 2, and reads hexadecimal numbers right. `wcstod()` no longer returns 0 because of a character after the number.
+- `wscanf()` and `swscanf()` can read `long double`, hexadecimal numbers, infinity and ranges such as `%[a-z]`, and keep to widths and to `%n`. In upstream, they get many of these wrong, and `%mc` writes beyond its memory. Some of this is also true for `scanf()`.
+    - `%5c` now fails if fewer than 5 characters are left, as in glibc since version 2.42.
+- `printf()` accepts flags and widths for numbered arguments, as in `%1$-10s`, and `wprintf()` any numbered arguments. In upstream, they print garbage or crash.
+- If several threads print to stderr with `fprintf()`, it no longer mixes their lines. And after one error, `fwprintf()` and `fprintf()` don't fail forever.
+- `printf()` fails with EOVERFLOW if the text is longer than INT_MAX. In upstream, it can write beyond its memory then.
+- `exit()` and `fflush(NULL)` also write what is left in streams of `fopencookie()`, `funopen()` and `fmemopen()`, but only in those that the same thread has opened.
+- `open_wmemstream()` stores wide characters. In upstream, it stores multibyte ones, so the string is garbage. After `fseek()`, the string of `open_memstream()` is still complete, and `fmemopen()` no longer leaves a NUL in it.
+- `strftime()`: `%s` agrees with `mktime()`, `%z` keeps the minus sign of offsets such as -00:30, and dates in Persian, Burmese and other locales with digits of their own are right. It no longer makes `localtime()` in other threads return wrong times.
+    - `%s` with the result of `gmtime()` now takes it as local time, and `%F` doesn't fill years before 1000 with zeros, as in glibc.
+- `ecvt()`, `fcvt()` and `gcvt()` no longer write beyond their memory or return a tenth of the number.
+- Complex functions such as `casin()`, `catan()`, `ctan()`, `csqrt()` and `cexp()` are right for large and small numbers, and for infinities. In upstream, they often return NaN, or have the wrong sign.
+- `sincos()` is as accurate as `sin()` and `cos()`, `tgamma()` is almost exact, and `llround()` returns large numbers unchanged. In upstream, `sincos(1e22)` is wrong from the first digit. (GCC calls `sincos()` if a program needs both.)
+- `mrand48()` and `jrand48()` also return negative numbers.
+- `envz_get()` etc. no longer take the end of a longer name for the name, and `argz_replace()` no longer hangs.
+- `xdr_long()` reads negative numbers right, and `xdrrec_create()` streams that don't block can receive records in pieces.
+- Emoji no longer crash programs in a GB18030 locale.
+- `errno` is no longer set to 0 by functions that succeed, such as `open()` with a relative path.
+- `pthread_timedjoin_np()` joins a thread that has already ended, even if the time has passed.
+
 Other bug fixes:
 
 - `poll()` reports a hangup (POLLHUP) of pipes, FIFOs and ptys, also if `events` is 0, as on Linux. In upstream, it doesn't notice it then.
@@ -89,7 +115,7 @@ Other bug fixes:
 - If a program plays or records sound with `/dev/dsp`, its child processes no longer hang when they exit or start another program. Neither does the program itself if a signal handler closes the device during `write()`. And a signal without SA_RESTART ends `read()` and `write()`.
 - `open()` on `/dev/dsp` fails if there is no sound device, and invalid pointers make its functions fail with EFAULT instead of crashing the program.
 
-The [commit messages](https://github.com/ludios/newlib-cygwin/commits/prime) have the details, and the [notes](ai-notes/Testing%20a%20DLL%20and%20known%20bugs.md) list the bugs that are left. None of this has been sent upstream.
+The [commit messages](https://github.com/ludios/newlib-cygwin/commits/prime) have the details, and the notes list the bugs that are left, [in Cygwin](ai-notes/Testing%20a%20DLL%20and%20known%20bugs.md) and [in newlib](ai-notes/Known%20bugs%20in%20newlib.md). None of this has been sent upstream.
 
 ## 1. Build it, on Linux
 
