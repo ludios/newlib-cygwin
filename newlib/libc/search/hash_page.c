@@ -634,16 +634,21 @@ __put_page(
 	__uint32_t page;
 	int fd, size;
 	int wsize;
+	char *copy;
 
 	size = hashp->BSIZE;
 	if ((hashp->fp == -1) && open_temp(hashp))
 		return (-1);
 	fd = hashp->fp;
+	copy = NULL;
 
        if (hashp->LORDER != DB_BYTE_ORDER) {
 		int i;
 		int max;
 
+		if ((copy = (char *)malloc(size)) == NULL)
+			return (-1);
+		p = memcpy(copy, p, size);
 		if (is_bitmap) {
 			max = hashp->BSIZE >> 2;	/* divide by 4 */
 			for (i = 0; i < max; i++)
@@ -658,8 +663,12 @@ __put_page(
 		page = BUCKET_TO_PAGE(bucket);
 	else
 		page = OADDR_TO_PAGE(bucket);
-	if ((lseek(fd, (off_t)page << hashp->BSHIFT, SEEK_SET) == -1) ||
-	    ((wsize = write(fd, p, size)) == -1))
+	if (lseek(fd, (off_t)page << hashp->BSHIFT, SEEK_SET) == -1)
+		wsize = -1;
+	else
+		wsize = write(fd, p, size);
+	free(copy);
+	if (wsize == -1)
 		/* Errno is set */
 		return (-1);
 	if (wsize != size) {
