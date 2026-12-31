@@ -144,6 +144,29 @@ FIX (no_number, 5, "text that isn't a number gives 0, not -0")
     }
 }
 
+FIX (nan_is_quiet, 5, "\"nan(...)\" always gives a quiet NaN")
+{
+  static const char *const texts[]
+    = { "nan", "nan()", "nan(1)", "nan(8000000000000000)", "-NaN(123)",
+	"nan(7fffffffffffffff)", "nan(0)", "nan(ffffffffffffffffffff)" };
+  for (size_t i = 0; i < sizeof texts / sizeof *texts; i++)
+    {
+      char *end;
+      volatile double value = strtod (texts[i], &end);
+      CHECK (*end == '\0' && isnan (value));
+      CHECK (!signbit (value) == (texts[i][0] != '-'));
+      volatile long double value_l = strtold (texts[i], &end);
+      CHECK (*end == '\0' && isnan (value_l));
+      CHECK (!signbit (value_l) == (texts[i][0] != '-'));
+      /* A signaling one would raise FE_INVALID. */
+      CHECK (feclearexcept (FE_ALL_EXCEPT) == 0);
+      value += 1;
+      value_l += 1;
+      CHECK (isnan (value) && isnan (value_l));
+      CHECK (!fetestexcept (FE_INVALID));
+    }
+}
+
 /*** Decimal numbers ***/
 
 FIX (many_digits, 5, "numbers with many digits just below DBL_MIN are precise")

@@ -86,8 +86,12 @@ ULtox(__UShort *L, __ULong *bits, Long exp, int k)
 		L[_0] = 0;
 		goto normal_bits;
 
-	  case STRTOG_Normal:
 	  case STRTOG_NaNbits:
+		/* A quiet NaN has the two highest bits set. */
+		bits[1] |= 0xc0000000;
+		/* no break */
+
+	  case STRTOG_Normal:
 		L[_0] = exp + 0x3fff + 63;
  normal_bits:
 		L[_4] = (__UShort)bits[0];
