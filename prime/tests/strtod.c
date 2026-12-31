@@ -186,6 +186,14 @@ FIX (exact_below_power_of_2, 5,
 	 == 18446744073709551616.0L);
 }
 
+FIX (read_back_below_power_of_2, 10,
+     "21 digits are enough to read a long double back")
+{
+  CHECK (strtold ("6.49713110352806201123e-114", NULL)
+	 == 0xf.fffffffffffffffp-380L);
+  CHECK (survive_below_powers_of_2 (21));
+}
+
 /*** float ***/
 
 FIX (float_range, 5,

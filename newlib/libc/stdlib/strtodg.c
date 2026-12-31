@@ -1042,9 +1042,11 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 		if (finished)
 			break;
 
+		bb0 = denorm ? 0 : trailz(rvb);
 		z = rve + rvbits;
-		if (y == z && L) {
-			/* Can we stop now? */
+		if (y == z && L && bb0 < rvbits - 1) {
+			/* Can we stop now?  Not at a power of 2, because */
+			/* the numbers below it are closer together. */
 			tol = dval(adj) * 5e-16; /* > max rel error */
 			dval(adj) = adj0 - .5;
 			if (dval(adj) < -tol) {
@@ -1058,7 +1060,6 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 				break;
 				}
 			}
-		bb0 = denorm ? 0 : trailz(rvb);
 		Bfree(p,bb);
 		Bfree(p,bd);
 		Bfree(p,bs);
