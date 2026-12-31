@@ -46,7 +46,7 @@ __FLT_TYPE __complex__ __cdecl
 __FLT_ABI(catanh) (__FLT_TYPE __complex__ z)
 {
   __complex__ __FLT_TYPE ret;
-  __FLT_TYPE i2, n, d;
+  __FLT_TYPE x, y, d;
   int r_class = fpclassify (__real__ z);
   int i_class = fpclassify (__imag__ z);
 
@@ -75,19 +75,24 @@ __FLT_ABI(catanh) (__FLT_TYPE __complex__ z)
   if (r_class == FP_ZERO && i_class == FP_ZERO)
     return z;
 
-  i2 = __imag__ z * __imag__ z;
+  /* Calculate in the first quadrant, where nothing cancels:
+     Re(catanh(z)) = log(|1 + z|^2 / |1 - z|^2) / 4
+		   = log1p(4 * Re(z) / |1 - z|^2) / 4 */
+  x = __FLT_ABI(fabs) (__real__ z);
+  y = __FLT_ABI(fabs) (__imag__ z);
+  d = __FLT_ABI(hypot) (__FLT_CST(1.0) - x, y);
 
-  n = __FLT_CST(1.0) + __real__ z;
-  n = i2 + n * n;
+  if (d < __FLT_EPSILON)
+    __real__ ret = __FLT_CST(0.5) * (__FLT_LOGE2 - __FLT_ABI(log) (d));
+  else
+    __real__ ret = __FLT_CST(0.25) * __FLT_ABI(log1p) (__FLT_CST(4.0) * (x / d / d));
 
-  d = __FLT_CST(1.0) - __real__ z;
-  d = i2 + d * d;
+  d = (__FLT_CST(1.0) - x) * (__FLT_CST(1.0) + x) - y * y;
+  __imag__ ret = __FLT_CST(0.5) * __FLT_ABI(atan2) (y, __FLT_CST(0.5) * d);
 
-  __real__ ret = __FLT_CST(0.25) * (__FLT_ABI(log) (n) - __FLT_ABI(log) (d));
-
-  d = 1 - __real__ z * __real__ z - i2;
-
-  __imag__ ret = __FLT_CST(0.5) * __FLT_ABI(atan2) (__FLT_CST(2.0) * __imag__ z, d);
+  /* adjust signs for input quadrant */
+  __real__ ret = __FLT_ABI(copysign) (__real__ ret, __real__ z);
+  __imag__ ret = __FLT_ABI(copysign) (__imag__ ret, __imag__ z);
 
   return ret;
 }

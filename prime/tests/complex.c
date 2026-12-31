@@ -430,3 +430,21 @@ FIX (cacosl_exact, 10, "cacosl() and cacoshl() don't lose digits")
 		     -1.0471975511965979));
   CHECK (GIVES_LONG (cacoshl, 0, NAN, NAN, M_PI_2));
 }
+
+TEST (catanl, 10, "catanl() and catanhl() of ordinary numbers")
+{
+  CHECK (GIVES_LONG (catanl, 1, 2, 1.3389725222944935, 0.40235947810852507));
+  CHECK (GIVES_LONG (catanhl, 2, 1, 0.40235947810852507, 1.3389725222944935));
+  CHECK (GIVES_LONG (catanhl, 1, 0, INFINITY, 0));
+  CHECK (GIVES_LONG (catanl, -0.0, 0.0, -0.0, 0.0));
+  CHECK (GIVES_LONG (catanl, INFINITY, -1, M_PI_2, -0.0));
+}
+
+FIX (catanl_exact, 10, "catanl() and catanhl() don't lose digits")
+{
+  CHECK (GIVES_LONG (catanhl, 1e-10, 1e-10, 1e-10, 1e-10));
+  CHECK (GIVES_LONG (catanhl, -1e-25, 0.5, -8e-26, 0.46364760900080609));
+  CHECK (GIVES_LONG (catanhl, 1e25, 1, 1e-25, M_PI_2));
+  CHECK (GIVES_LONG (catanl, 1, 1e-25, M_PI_4, 5e-26));
+  CHECK (GIVES_LONG (catanl, 1e-25, 1, M_PI_4, 29.128887252705542));
+}
