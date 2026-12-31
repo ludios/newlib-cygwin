@@ -15,22 +15,15 @@ argz_delete (char **argz,
        size_t *argz_len,
        char *entry)
 {
-  int len = 0;
-  char *moveto = entry;
+  size_t len = 0;
 
   if (entry)
     {
       len = strlen(entry) + 1;
-      entry += len;
-      
-      memmove(moveto, entry, *argz + *argz_len - entry);
-
       *argz_len -= len;
+      memmove(entry, entry + len, *argz + *argz_len - entry);
 
-      if(!(*argz = (char *)realloc(*argz, *argz_len)))
-        return ENOMEM;
-
-      if (*argz_len <= 0)
+      if (*argz_len == 0)
         {
           free(*argz);
           *argz = NULL;
