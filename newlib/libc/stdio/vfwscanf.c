@@ -1705,7 +1705,10 @@ __SVFWSCANF_R (struct _reent *rptr,
 		qres = wcstold (buf, NULL);
 	      else
 #endif
-	        res = _wcstod_r (rptr, buf, NULL);
+	      if (flags & LONG)
+		res = _wcstod_r (rptr, buf, NULL);
+	      else
+		res = wcstof (buf, NULL);
 
 	      /* buf lacks leading zeroes, so there may be no digits in it.  */
 	      if (*buf == L'-' && res == 0)
@@ -1728,10 +1731,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 	      else
 		{
 		  flp = GET_ARG (N, ap, float *);
-		  if (isnan (res))
-		    *flp = signbit (res) ? -nanf ("") : nanf ("");
-		  else
-		    *flp = res;
+		  *flp = res;
 		}
 	      nassigned++;
 	    }

@@ -522,6 +522,13 @@ FIX (negative_zero, 5, "-0 and -nan keep their sign")
   CHECK (swscanf (L"nan", L"%f", &f) == 1 && isnan (f) && !signbit (f));
 }
 
+FIX (float_once, 5, "%f doesn't round to double first")
+{
+  float f;
+  CHECK (swscanf (L"1.0000000596046447753906251", L"%f", &f) == 1);
+  CHECK (f == 0x1.000002p0f);
+}
+
 /* Make a text: a beginning, a digit that is repeated 5000 times, and an end. */
 static wchar_t *
 long_text (const wchar_t *begin, wchar_t digit, const wchar_t *end)

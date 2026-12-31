@@ -280,6 +280,13 @@ FIX (negative_zero, 5, "-0 and -nan keep their sign")
   CHECK (sscanf ("nan", "%f", &f) == 1 && isnan (f) && !signbit (f));
 }
 
+FIX (float_once, 5, "%f doesn't round to double first")
+{
+  float f;
+  CHECK (sscanf ("1.0000000596046447753906251", "%f", &f) == 1);
+  CHECK (f == 0x1.000002p0f);
+}
+
 /* Make a text: a beginning, a digit that is repeated 5000 times, and an end. */
 static char *
 long_text (const char *begin, char digit, const char *end)
