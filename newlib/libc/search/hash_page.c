@@ -425,7 +425,8 @@ __addel(
 			bp = (__uint16_t *)bufp->page;
 		} else
 			/* Try to squeeze key on this page */
-			if (FREESPACE(bp) > PAIRSIZE(key, val)) {
+			if (bp[2] >= REAL_KEY &&
+			    FREESPACE(bp) >= PAIRSIZE(key, val)) {
 				squeeze_key(bp, key, val);
 				goto stats;
 			} else {

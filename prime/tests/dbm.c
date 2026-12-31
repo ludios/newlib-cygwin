@@ -118,4 +118,13 @@ FIX (replace_longer, 10, "a longer value is still there after dbm_close()")
   check_neighbors (db, sizes);
 }
 
+FIX (replace_beside_big, 10, "a longer value doesn't damage a big one")
+{
+  int sizes[] = { 500, 1700, 1700, 5000, 700, 0 };
+  DBM *db = create_db ();
+  store_neighbors (db, sizes);
+  store (db, neighbor (0), sizes[0] = 1000);
+  check_neighbors (db, sizes);
+}
+
 #endif
