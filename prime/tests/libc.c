@@ -49,3 +49,19 @@ FIX (l64a, 5, "l64a() ends its result with a NUL, also after six characters")
   CHECK (strcmp (l64a (65), "//") == 0);
   CHECK (a64l ("//") == 65);
 }
+
+FIX (errno_unchanged, 10, "functions with a relative path leave errno alone")
+{
+  char name[] = "errno-XXXXXX", path[PATH_MAX];
+  struct stat st;
+  CHECK (chdir ("/tmp") == 0);
+  int fd = mkstemp (name);
+  CHECK (fd >= 0 && close (fd) == 0);
+
+  errno = EDOM;
+  CHECK (stat (name, &st) == 0 && errno == EDOM);
+  CHECK ((fd = open (name, O_RDWR)) >= 0 && errno == EDOM);
+  CHECK (close (fd) == 0 && errno == EDOM);
+  CHECK (getcwd (path, sizeof path) == path && errno == EDOM);
+  CHECK (unlink (name) == 0 && errno == EDOM);
+}
