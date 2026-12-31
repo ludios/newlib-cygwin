@@ -117,7 +117,7 @@ __hash_open (const char *file,
 	struct stat statbuf;
 #endif
 	DB *dbp;
-	int bpages, hdrsize, new_table, nsegs, save_errno;
+	int bpages, hdrsize, i, new_table, nsegs, save_errno;
 
 	if ((flags & O_ACCMODE) == O_WRONLY) {
 		errno = EINVAL;
@@ -192,10 +192,17 @@ __hash_open (const char *file,
 		if (hashp->BSIZE < 16 || hashp->BSIZE > 32768 ||
 		    (hashp->BSIZE & (hashp->BSIZE - 1)) != 0)
 			RETURN_ERROR(EFTYPE, error1);
+		if (hashp->LORDER != DB_BIG_ENDIAN &&
+		    hashp->LORDER != DB_LITTLE_ENDIAN)
+			RETURN_ERROR(EFTYPE, error1);
 		if (hashp->OVFL_POINT < 0 || hashp->OVFL_POINT >= NCACHED ||
 		    hashp->LAST_FREED < 0 ||
-		    hashp->SPARES[hashp->OVFL_POINT] < 0)
+		    hashp->LAST_FREED > hashp->SPARES[hashp->OVFL_POINT])
 			RETURN_ERROR(EFTYPE, error1);
+		/* They count the overflow pages up to a split point. */
+		for (i = 0; i <= hashp->OVFL_POINT; i++)
+			if (hashp->SPARES[i] < (i ? hashp->SPARES[i - 1] : 0))
+				RETURN_ERROR(EFTYPE, error1);
 		/* The masks are 2^n - 1 and 2^(n + 1) - 1. */
 		if (hashp->LOW_MASK < 0 ||
 		    hashp->LOW_MASK > hashp->MAX_BUCKET ||

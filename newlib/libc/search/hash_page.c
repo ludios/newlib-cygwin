@@ -588,7 +588,7 @@ __get_page(
 	    ((rsize = read(fd, p, size)) == -1))
 		return (-1);
 	bp = (__uint16_t *)p;
-	if (!rsize)
+	if (!rsize && !is_bitmap)
 		bp[0] = 0;	/* We hit the EOF, so initialize a new page */
 	else
 		if (rsize != size) {

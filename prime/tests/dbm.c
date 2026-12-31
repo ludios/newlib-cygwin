@@ -87,7 +87,7 @@ neighbor (int number)
 
 /* The numbers in the header of the file, which are big-endian */
 enum { ORDER = 2, BUCKET_SIZE, BUCKET_SHIFT, DIRECTORY_SIZE, LAST_GROUP = 8,
-       LAST_BUCKET = 10, HIGH_MASK, LOW_MASK, FILL_FACTOR, RECORDS,
+       LAST_FREED, LAST_BUCKET, HIGH_MASK, LOW_MASK, FILL_FACTOR, RECORDS,
        HEADER_PAGES, GROUP_ENDS = 17 };
 
 /* Change the header of a closed database. */
@@ -768,6 +768,10 @@ FIX (unreadable_bitmap, 10, "after an error, dbm_close() frees only its memory")
   store (db, text ("key"), 1);
   dbm_close (db);
   /* The bitmap of overflow pages is the fourth page. */
+  CHECK (truncate ("test.db", 3 * 4096) == 0);
+  db = open_db (O_RDWR);
+  CHECK (dbm_store (db, text ("big"), value (6000), DBM_REPLACE) == -1);
+  dbm_close (db);
   CHECK (truncate ("test.db", 3 * 4096 + 100) == 0);
   db = open_db (O_RDWR);
   CHECK (dbm_store (db, text ("big"), value (6000), DBM_REPLACE) == -1);
@@ -938,7 +942,9 @@ FIX (damaged_header, 10, "dbm_open() rejects files with a damaged header")
     { DIRECTORY_SIZE, 0 }, { LAST_GROUP, 32 }, { LAST_GROUP, -1 },
     { LAST_BUCKET, -1 }, { LAST_BUCKET, 0 }, { LAST_BUCKET, 1 << 20 },
     { HIGH_MASK, 1 }, { HIGH_MASK, 2 }, { LOW_MASK, 2 }, { LOW_MASK, -1 },
-    { GROUP_ENDS + 1, 1 << 30 }, { GROUP_ENDS + 1, -1 }
+    { GROUP_ENDS + 1, 1 << 30 }, { GROUP_ENDS + 1, -1 },
+    { GROUP_ENDS, 3 }, { GROUP_ENDS, -1 }, { LAST_FREED, 3 },
+    { LAST_FREED, -1 }, { ORDER, 0 }
   };
   for (size_t i = 0; i < sizeof damages / sizeof *damages; i++)
     {
