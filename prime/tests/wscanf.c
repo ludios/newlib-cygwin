@@ -8,14 +8,14 @@
 
 /* Our own malloc() etc., which on Cygwin the DLL uses, too.  free() and
    realloc() check that nobody has written beyond the end of the block.  They
-   never use memory again. */
+   only use the memory of the last block again. */
 static _Alignas (16) unsigned char heap[8 << 20];
+static size_t used;
 enum { MARGIN = 16 };
 
 void *
 malloc (size_t size)
 {
-  static size_t used;
   unsigned char *block = heap + used + MARGIN;
   if (size > sizeof heap - used - 3 * MARGIN)
     {
@@ -33,9 +33,15 @@ free (void *block)
 {
   if (block)
     {
-      unsigned char *end = (unsigned char *) block
-			   + *(size_t *) ((unsigned char *) block - MARGIN);
+      unsigned char *begin = (unsigned char *) block - MARGIN;
+      unsigned char *end = begin + MARGIN + *(size_t *) begin;
       CHECK (memcmp (end, "################", MARGIN) == 0);
+      if (heap + used - end < 2 * MARGIN)
+	{
+	  /* calloc() needs zeros. */
+	  memset (begin, 0, heap + used - begin);
+	  used = begin - heap;
+	}
     }
 }
 
