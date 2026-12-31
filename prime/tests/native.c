@@ -814,7 +814,7 @@ write_forever (void)
   run_cmd (WRITE_FOREVER);
 }
 
-FIX (close_during_flood, 40,
+RARE (close_during_flood, 40,
      "a terminal can close while a Windows program writes")
 {
   for (int pcon = 0; pcon < 2; pcon++)

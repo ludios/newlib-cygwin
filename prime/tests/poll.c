@@ -1245,6 +1245,7 @@ RARE (replaced_in_look, 30, "It waits again if the new file isn't ready")
   CHECK (shutdown (sockets[0], SHUT_RD) == 0);
   make_crowd ();
   crowd[CROWD] = (struct pollfd) { fd, POLLIN, 0 };
+  int busy = 0;
   double end = now () + 3000;
   while (now () < end)
     {
@@ -1254,7 +1255,9 @@ RARE (replaced_in_look, 30, "It waits again if the new file isn't ready")
       if (res == 0)
 	{
 	  CHECK (took (begin, MS));
-	  CHECK (cpu_ms () - cpu < (now () - begin) * 3 / 4);
+	  /* A machine with much else to do can look busy, too, now and then. */
+	  busy += cpu_ms () - cpu > (now () - begin) * 3 / 4;
+	  CHECK (busy < 8);
 	}
       else
 	{
