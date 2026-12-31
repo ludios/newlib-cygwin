@@ -299,3 +299,50 @@ FIX (csqrt_infinite, 10, "csqrt() of infinite numbers")
   CHECK (BOTH_GIVE (csqrt, INFINITY, NAN, INFINITY, NAN));
   CHECK (BOTH_GIVE (csqrt, -INFINITY, -1, 0, -INFINITY));
 }
+
+/*** Exponential function, sine and cosine ***/
+
+TEST (cexp, 10, "cexp(), csin() etc. of ordinary numbers")
+{
+  CHECK (BOTH_GIVE (cexp, 1, 2, -1.1312043837568136, 2.4717266720048189));
+  CHECK (BOTH_GIVE (ccosh, 1, 2, -0.64214812471551996, 1.0686074213827783));
+  CHECK (BOTH_GIVE (csinh, 1, 2, -0.48905625904129367, 1.4031192506220406));
+  CHECK (BOTH_GIVE (ccos, 1, 2, 2.0327230070196655, -3.0518977991518001));
+  CHECK (BOTH_GIVE (csin, 1, 2, 3.1657785132161681, 1.9596010414216059));
+}
+
+FIX (cexp_overflow, 10, "cexp(), csin() etc. of large numbers are infinite")
+{
+  CHECK (BOTH_GIVE (cexp, 10000, 0, INFINITY, 0));
+  CHECK (BOTH_GIVE (cexp, 10000, 1, INFINITY, INFINITY));
+  CHECK (BOTH_GIVE (cexp, INFINITY, -0.0, INFINITY, -0.0));
+  CHECK (BOTH_GIVE (ccosh, -10000, 1, INFINITY, -INFINITY));
+  CHECK (BOTH_GIVE (csinh, -10000, 1, -INFINITY, INFINITY));
+  CHECK (BOTH_GIVE (ccos, 1, 10000, INFINITY, -INFINITY));
+  CHECK (BOTH_GIVE (csin, 1, -10000, INFINITY, -INFINITY));
+}
+
+FIX (cexp_large, 10, "cexp() etc. are finite where only exp() is too large")
+{
+  CHECK (GIVES (cexp, 710, 0.75, 1.6345891035228983e308,
+		1.5227774223050871e308));
+  CHECK (GIVES (ccosh, 710.5, 0.75, 1.3474909119164281e308,
+		1.2553177633481544e308));
+  CHECK (GIVES (csinh, 710.5, 0.75, 1.3474909119164281e308,
+		1.2553177633481544e308));
+  CHECK (GIVES_FLOAT (cexpf, 89, 0.75, 3.2849997253430828e38,
+		      3.0602941150468663e38));
+  CHECK (GIVES_FLOAT (ccoshf, 89.5, 0.75, 2.7080244607086097e38,
+		      2.5227860010380968e38));
+  CHECK (GIVES_FLOAT (csinhf, 89.5, 0.75, 2.7080244607086097e38,
+		      2.5227860010380968e38));
+}
+
+FIX (cexp_zeros, 10, "csin(), cexp() etc. keep zeros and their signs")
+{
+  CHECK (BOTH_GIVE (csin, -0.0, 1, -0.0, 1.1752011936438015));
+  CHECK (BOTH_GIVE (csin, NAN, -0.0, NAN, -0.0));
+  CHECK (BOTH_GIVE (csinh, -0.0, 1, -0.0, 0.8414709848078965));
+  CHECK (BOTH_GIVE (csinh, -0.0, INFINITY, -0.0, NAN));
+  CHECK (BOTH_GIVE (cexp, NAN, -0.0, NAN, -0.0));
+}

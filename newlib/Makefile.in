@@ -3245,7 +3245,6 @@ am__objects_157 = libm/complex/libm_a-cabs.$(OBJEXT) \
 	libm/complex/libm_a-catanh.$(OBJEXT) \
 	libm/complex/libm_a-ccos.$(OBJEXT) \
 	libm/complex/libm_a-ccosh.$(OBJEXT) \
-	libm/complex/libm_a-cephes_subr.$(OBJEXT) \
 	libm/complex/libm_a-cexp.$(OBJEXT) \
 	libm/complex/libm_a-cimag.$(OBJEXT) \
 	libm/complex/libm_a-clog.$(OBJEXT) \
@@ -3274,7 +3273,6 @@ am__objects_158 = libm/complex/libm_a-cabsf.$(OBJEXT) \
 	libm/complex/libm_a-ctanf.$(OBJEXT) \
 	libm/complex/libm_a-cacoshf.$(OBJEXT) \
 	libm/complex/libm_a-catanf.$(OBJEXT) \
-	libm/complex/libm_a-cephes_subrf.$(OBJEXT) \
 	libm/complex/libm_a-conjf.$(OBJEXT) \
 	libm/complex/libm_a-csinf.$(OBJEXT) \
 	libm/complex/libm_a-ctanhf.$(OBJEXT) \
@@ -5074,7 +5072,7 @@ libm_a_CFLAGS_libm_common = -fbuiltin -fno-math-errno
 @HAVE_FPMATH_H_TRUE@libm_a_CFLAGS_libm_ld = -fbuiltin -fno-math-errno
 libm_complex_src = \
 	libm/complex/cabs.c libm/complex/cacos.c libm/complex/cacosh.c libm/complex/carg.c libm/complex/casin.c libm/complex/casinh.c \
-	libm/complex/catan.c libm/complex/catanh.c libm/complex/ccos.c libm/complex/ccosh.c libm/complex/cephes_subr.c \
+	libm/complex/catan.c libm/complex/catanh.c libm/complex/ccos.c libm/complex/ccosh.c \
 	libm/complex/cexp.c libm/complex/cimag.c libm/complex/clog.c libm/complex/clog10.c libm/complex/conj.c \
 	libm/complex/cpow.c libm/complex/cproj.c libm/complex/creal.c \
 	libm/complex/csin.c libm/complex/csinh.c libm/complex/csqrt.c libm/complex/ctan.c libm/complex/ctanh.c
@@ -5090,7 +5088,7 @@ libm_complex_fsrc = \
 	libm/complex/cabsf.c libm/complex/casinf.c libm/complex/ccosf.c libm/complex/cimagf.c libm/complex/cprojf.c \
 	libm/complex/csqrtf.c libm/complex/cacosf.c libm/complex/casinhf.c libm/complex/ccoshf.c libm/complex/clogf.c libm/complex/clog10f.c \
 	libm/complex/crealf.c libm/complex/ctanf.c libm/complex/cacoshf.c libm/complex/catanf.c \
-	libm/complex/cephes_subrf.c libm/complex/conjf.c libm/complex/csinf.c libm/complex/ctanhf.c \
+	libm/complex/conjf.c libm/complex/csinf.c libm/complex/ctanhf.c \
 	libm/complex/cargf.c libm/complex/catanhf.c libm/complex/cexpf.c libm/complex/cpowf.c libm/complex/csinhf.c
 
 libm_fenv_src = \
@@ -11116,9 +11114,6 @@ libm/complex/libm_a-ccos.$(OBJEXT): libm/complex/$(am__dirstamp) \
 	libm/complex/$(DEPDIR)/$(am__dirstamp)
 libm/complex/libm_a-ccosh.$(OBJEXT): libm/complex/$(am__dirstamp) \
 	libm/complex/$(DEPDIR)/$(am__dirstamp)
-libm/complex/libm_a-cephes_subr.$(OBJEXT):  \
-	libm/complex/$(am__dirstamp) \
-	libm/complex/$(DEPDIR)/$(am__dirstamp)
 libm/complex/libm_a-cexp.$(OBJEXT): libm/complex/$(am__dirstamp) \
 	libm/complex/$(DEPDIR)/$(am__dirstamp)
 libm/complex/libm_a-cimag.$(OBJEXT): libm/complex/$(am__dirstamp) \
@@ -11174,9 +11169,6 @@ libm/complex/libm_a-ctanf.$(OBJEXT): libm/complex/$(am__dirstamp) \
 libm/complex/libm_a-cacoshf.$(OBJEXT): libm/complex/$(am__dirstamp) \
 	libm/complex/$(DEPDIR)/$(am__dirstamp)
 libm/complex/libm_a-catanf.$(OBJEXT): libm/complex/$(am__dirstamp) \
-	libm/complex/$(DEPDIR)/$(am__dirstamp)
-libm/complex/libm_a-cephes_subrf.$(OBJEXT):  \
-	libm/complex/$(am__dirstamp) \
 	libm/complex/$(DEPDIR)/$(am__dirstamp)
 libm/complex/libm_a-conjf.$(OBJEXT): libm/complex/$(am__dirstamp) \
 	libm/complex/$(DEPDIR)/$(am__dirstamp)
@@ -14773,8 +14765,6 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@libm/complex/$(DEPDIR)/libm_a-ccoshf.Po@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@libm/complex/$(DEPDIR)/libm_a-ccoshl.Po@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@libm/complex/$(DEPDIR)/libm_a-ccosl.Po@am__quote@
-@AMDEP_TRUE@@am__include@ @am__quote@libm/complex/$(DEPDIR)/libm_a-cephes_subr.Po@am__quote@
-@AMDEP_TRUE@@am__include@ @am__quote@libm/complex/$(DEPDIR)/libm_a-cephes_subrf.Po@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@libm/complex/$(DEPDIR)/libm_a-cephes_subrl.Po@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@libm/complex/$(DEPDIR)/libm_a-cexp.Po@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@libm/complex/$(DEPDIR)/libm_a-cexpf.Po@am__quote@
@@ -43967,20 +43957,6 @@ libm/complex/libm_a-ccosh.obj: libm/complex/ccosh.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libm_a_CPPFLAGS) $(CPPFLAGS) $(libm_a_CFLAGS) $(CFLAGS) -c -o libm/complex/libm_a-ccosh.obj `if test -f 'libm/complex/ccosh.c'; then $(CYGPATH_W) 'libm/complex/ccosh.c'; else $(CYGPATH_W) '$(srcdir)/libm/complex/ccosh.c'; fi`
 
-libm/complex/libm_a-cephes_subr.o: libm/complex/cephes_subr.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libm_a_CPPFLAGS) $(CPPFLAGS) $(libm_a_CFLAGS) $(CFLAGS) -MT libm/complex/libm_a-cephes_subr.o -MD -MP -MF libm/complex/$(DEPDIR)/libm_a-cephes_subr.Tpo -c -o libm/complex/libm_a-cephes_subr.o `test -f 'libm/complex/cephes_subr.c' || echo '$(srcdir)/'`libm/complex/cephes_subr.c
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) libm/complex/$(DEPDIR)/libm_a-cephes_subr.Tpo libm/complex/$(DEPDIR)/libm_a-cephes_subr.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='libm/complex/cephes_subr.c' object='libm/complex/libm_a-cephes_subr.o' libtool=no @AMDEPBACKSLASH@
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libm_a_CPPFLAGS) $(CPPFLAGS) $(libm_a_CFLAGS) $(CFLAGS) -c -o libm/complex/libm_a-cephes_subr.o `test -f 'libm/complex/cephes_subr.c' || echo '$(srcdir)/'`libm/complex/cephes_subr.c
-
-libm/complex/libm_a-cephes_subr.obj: libm/complex/cephes_subr.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libm_a_CPPFLAGS) $(CPPFLAGS) $(libm_a_CFLAGS) $(CFLAGS) -MT libm/complex/libm_a-cephes_subr.obj -MD -MP -MF libm/complex/$(DEPDIR)/libm_a-cephes_subr.Tpo -c -o libm/complex/libm_a-cephes_subr.obj `if test -f 'libm/complex/cephes_subr.c'; then $(CYGPATH_W) 'libm/complex/cephes_subr.c'; else $(CYGPATH_W) '$(srcdir)/libm/complex/cephes_subr.c'; fi`
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) libm/complex/$(DEPDIR)/libm_a-cephes_subr.Tpo libm/complex/$(DEPDIR)/libm_a-cephes_subr.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='libm/complex/cephes_subr.c' object='libm/complex/libm_a-cephes_subr.obj' libtool=no @AMDEPBACKSLASH@
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libm_a_CPPFLAGS) $(CPPFLAGS) $(libm_a_CFLAGS) $(CFLAGS) -c -o libm/complex/libm_a-cephes_subr.obj `if test -f 'libm/complex/cephes_subr.c'; then $(CYGPATH_W) 'libm/complex/cephes_subr.c'; else $(CYGPATH_W) '$(srcdir)/libm/complex/cephes_subr.c'; fi`
-
 libm/complex/libm_a-cexp.o: libm/complex/cexp.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libm_a_CPPFLAGS) $(CPPFLAGS) $(libm_a_CFLAGS) $(CFLAGS) -MT libm/complex/libm_a-cexp.o -MD -MP -MF libm/complex/$(DEPDIR)/libm_a-cexp.Tpo -c -o libm/complex/libm_a-cexp.o `test -f 'libm/complex/cexp.c' || echo '$(srcdir)/'`libm/complex/cexp.c
 @am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) libm/complex/$(DEPDIR)/libm_a-cexp.Tpo libm/complex/$(DEPDIR)/libm_a-cexp.Po
@@ -44372,20 +44348,6 @@ libm/complex/libm_a-catanf.obj: libm/complex/catanf.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='libm/complex/catanf.c' object='libm/complex/libm_a-catanf.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libm_a_CPPFLAGS) $(CPPFLAGS) $(libm_a_CFLAGS) $(CFLAGS) -c -o libm/complex/libm_a-catanf.obj `if test -f 'libm/complex/catanf.c'; then $(CYGPATH_W) 'libm/complex/catanf.c'; else $(CYGPATH_W) '$(srcdir)/libm/complex/catanf.c'; fi`
-
-libm/complex/libm_a-cephes_subrf.o: libm/complex/cephes_subrf.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libm_a_CPPFLAGS) $(CPPFLAGS) $(libm_a_CFLAGS) $(CFLAGS) -MT libm/complex/libm_a-cephes_subrf.o -MD -MP -MF libm/complex/$(DEPDIR)/libm_a-cephes_subrf.Tpo -c -o libm/complex/libm_a-cephes_subrf.o `test -f 'libm/complex/cephes_subrf.c' || echo '$(srcdir)/'`libm/complex/cephes_subrf.c
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) libm/complex/$(DEPDIR)/libm_a-cephes_subrf.Tpo libm/complex/$(DEPDIR)/libm_a-cephes_subrf.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='libm/complex/cephes_subrf.c' object='libm/complex/libm_a-cephes_subrf.o' libtool=no @AMDEPBACKSLASH@
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libm_a_CPPFLAGS) $(CPPFLAGS) $(libm_a_CFLAGS) $(CFLAGS) -c -o libm/complex/libm_a-cephes_subrf.o `test -f 'libm/complex/cephes_subrf.c' || echo '$(srcdir)/'`libm/complex/cephes_subrf.c
-
-libm/complex/libm_a-cephes_subrf.obj: libm/complex/cephes_subrf.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libm_a_CPPFLAGS) $(CPPFLAGS) $(libm_a_CFLAGS) $(CFLAGS) -MT libm/complex/libm_a-cephes_subrf.obj -MD -MP -MF libm/complex/$(DEPDIR)/libm_a-cephes_subrf.Tpo -c -o libm/complex/libm_a-cephes_subrf.obj `if test -f 'libm/complex/cephes_subrf.c'; then $(CYGPATH_W) 'libm/complex/cephes_subrf.c'; else $(CYGPATH_W) '$(srcdir)/libm/complex/cephes_subrf.c'; fi`
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) libm/complex/$(DEPDIR)/libm_a-cephes_subrf.Tpo libm/complex/$(DEPDIR)/libm_a-cephes_subrf.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='libm/complex/cephes_subrf.c' object='libm/complex/libm_a-cephes_subrf.obj' libtool=no @AMDEPBACKSLASH@
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libm_a_CPPFLAGS) $(CPPFLAGS) $(libm_a_CFLAGS) $(CFLAGS) -c -o libm/complex/libm_a-cephes_subrf.obj `if test -f 'libm/complex/cephes_subrf.c'; then $(CYGPATH_W) 'libm/complex/cephes_subrf.c'; else $(CYGPATH_W) '$(srcdir)/libm/complex/cephes_subrf.c'; fi`
 
 libm/complex/libm_a-conjf.o: libm/complex/conjf.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libm_a_CPPFLAGS) $(CPPFLAGS) $(libm_a_CFLAGS) $(CFLAGS) -MT libm/complex/libm_a-conjf.o -MD -MP -MF libm/complex/$(DEPDIR)/libm_a-conjf.Tpo -c -o libm/complex/libm_a-conjf.o `test -f 'libm/complex/conjf.c' || echo '$(srcdir)/'`libm/complex/conjf.c
