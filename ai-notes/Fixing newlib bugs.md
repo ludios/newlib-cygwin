@@ -20,7 +20,7 @@ An earlier search in 41 suspicious newlib files found 184 bugs, 180 of which aff
 | wscanf | 1-21 | wscanf.c | agent |
 | printf | 22-35 | printf.c | agent |
 | strtod | 36-56 | strtod.c | agent |
-| complex | 57-74 | complex.c | agent |
+| complex | 57-74 | complex.c | reviewed, in copies/all |
 | dbm | 83-106 | dbm.c | agent |
 | streams | 119-139 | streams.c | agent |
 | strftime | 140-160 | strftime.c, ecvt.c | reviewed, in copies/all; skipped 151, 152 (glibc does the same) |
