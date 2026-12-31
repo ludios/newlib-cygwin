@@ -473,6 +473,9 @@ _VFPRINTF_R (struct _reent *data,
 	mbstate_t state;        /* mbtowc calls from library must not change state */
 #endif
 	char *malloc_buf = NULL;/* handy pointer for malloced buffers */
+#ifdef _GLIBC_EXTENSION
+	int saved_errno = _REENT_ERRNO (data);	/* errno for %m */
+#endif
 
 	/*
 	 * Choose PADSIZE to trade efficiency vs. size.  If larger printf
@@ -1156,7 +1159,7 @@ reswitch:	switch (ch) {
 		case 'm':  /* extension */
 			{
 				int dummy;
-				cp = _strerror_r (data, _REENT_ERRNO(data), 1, &dummy);
+				cp = _strerror_r (data, saved_errno, 1, &dummy);
 			}
 			flags &= ~LONGINT;
 			goto string;

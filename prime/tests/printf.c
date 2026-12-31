@@ -369,6 +369,16 @@ FIX (overflow_float, 60, "printf() fails if it can't store all digits")
 #endif
 }
 
+/* The byte in ISO-8859-1 sets errno to EILSEQ. */
+FIX (error_text, 60, "\"%m\" is the error from before the call")
+{
+  CHECK (setlocale (LC_ALL, "C.UTF-8"));
+  errno = ENOENT;
+  CHECK (narrow ("K\xf6ln: No such file or directory", "K\xf6ln: %m"));
+  errno = ENOENT;
+  CHECK (wide ("K\u00f6ln: No such file or directory", "K\u00f6ln: %m"));
+}
+
 /*** Strings ***/
 
 TEST (precision, 60, "a string can have a precision")

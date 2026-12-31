@@ -445,6 +445,9 @@ _VFWPRINTF_R (struct _reent *data,
 	wchar_t buf[BUF];	/* space for %c, %ls/%S, %[diouxX], %[aA] */
 	wchar_t ox[2];		/* space for 0x hex-prefix */
 	wchar_t *malloc_buf = NULL;/* handy pointer for malloced buffers */
+#ifdef _GLIBC_EXTENSION
+	int saved_errno = _REENT_ERRNO (data);	/* errno for %m */
+#endif
 
 	/*
 	 * Choose PADSIZE to trade efficiency vs. size.  If larger printf
@@ -1150,7 +1153,7 @@ reswitch:	switch (ch) {
 		case L'm':  /* GNU extension */
 			{
 				int dummy;
-				cp = (wchar_t *) _strerror_r (data, _REENT_ERRNO(data), 1, &dummy);
+				cp = (wchar_t *) _strerror_r (data, saved_errno, 1, &dummy);
 			}
 			flags &= ~LONGINT;
 			goto string;
