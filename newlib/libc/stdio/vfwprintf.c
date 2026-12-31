@@ -1765,6 +1765,8 @@ get_arg (struct _reent *data,
 
       if (*fmt == L'\0')
 				break;
+
+      fmt++;
       state = START;
       flags = 0;
       pos = -1;
