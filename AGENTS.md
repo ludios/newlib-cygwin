@@ -113,14 +113,14 @@ AskUserQuestion: if not requesting permission or what the user saw or did, try t
 
 # This fork
 
-The fork changes Cygwin itself only in `winsup/cygwin/`, mostly in `select.cc` and `fhandler/pty.cc`. These files are the fork's own:
+The fork changes Cygwin in `winsup/cygwin/`, mostly in `select.cc` and `fhandler/pty.cc`, and fixes bugs in functions of the C library in `newlib/`, which do what glibc does. These files are the fork's own:
 
 - `README.md` tells users what the fork changes, and how to build, install and undo it. If a commit changes something that a user would notice, update the lists in it. (`README`, without `.md`, is upstream's.)
 - `build-dll` builds `cygwin1.dll` in a Docker container, and puts it into `dist/`, which git ignores.
 - `prime/` has the Dockerfile of that container, the installer for Windows, and `tests/`: programs that check the fixes, and what has to go on working. `prime/tests/test.h` tells how they work.
 - `test-dll` runs these tests, and Cygwin's own ones, in the Windows VM. `./test-dll -h` explains its arguments.
 
-Follow the style of the surrounding code, which is GNU style in `winsup/cygwin/`. Begin the subject of a commit that changes Cygwin with `Cygwin: ` and the area, as upstream does, e.g. `Cygwin: pty: ` or `Cygwin: select: `. For the fork's own files, begin it with the name of the file, e.g. `build-dll: ` or `tests/pty: `.
+Follow the style of the surrounding code, which is GNU style in `winsup/cygwin/`. Begin the subject of a commit that changes Cygwin with `Cygwin: ` and the area, as upstream does, e.g. `Cygwin: pty: ` or `Cygwin: select: `, and in `newlib/` with `newlib: ` and the area, e.g. `newlib: stdio: `. For the fork's own files, begin it with the name of the file, e.g. `build-dll: ` or `tests/pty: `.
 
 # Before committing
 
