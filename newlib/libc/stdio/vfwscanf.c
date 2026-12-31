@@ -934,10 +934,10 @@ __SVFWSCANF_R (struct _reent *rptr,
 		    width--;
 		  if (!(flags & SUPPRESS))
 		    {
+		      mbp += nconv;
 #ifdef _WANT_IO_POSIX_EXTENSIONS
 		      mbp_siz = realloc_m_ptr (char, mbp, mbp0, mbp_p, mbp_siz);
 #endif
-		      mbp += nconv;
 		    }
 		  n++;
 		}

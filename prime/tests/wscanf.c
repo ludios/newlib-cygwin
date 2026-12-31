@@ -4,6 +4,58 @@
 #include <locale.h>
 #include <wchar.h>
 
+/* Our own malloc() etc., which on Cygwin the DLL uses, too.  free() and
+   realloc() check that nobody has written beyond the end of the block.  They
+   never use memory again. */
+static _Alignas (16) unsigned char heap[8 << 20];
+enum { MARGIN = 16 };
+
+void *
+malloc (size_t size)
+{
+  static size_t used;
+  unsigned char *block = heap + used + MARGIN;
+  if (size > sizeof heap - used - 3 * MARGIN)
+    {
+      errno = ENOMEM;
+      return NULL;
+    }
+  used += (size + 3 * MARGIN - 1) / MARGIN * MARGIN;
+  *(size_t *) (block - MARGIN) = size;
+  memset (block + size, '#', MARGIN);
+  return block;
+}
+
+void
+free (void *block)
+{
+  if (block)
+    {
+      unsigned char *end = (unsigned char *) block
+			   + *(size_t *) ((unsigned char *) block - MARGIN);
+      CHECK (memcmp (end, "################", MARGIN) == 0);
+    }
+}
+
+void *
+calloc (size_t count, size_t size)
+{
+  return malloc (count * size);
+}
+
+void *
+realloc (void *block, size_t size)
+{
+  void *copy = malloc (size);
+  if (copy && block)
+    {
+      size_t old = *(size_t *) ((unsigned char *) block - MARGIN);
+      memcpy (copy, block, old < size ? old : size);
+      free (block);
+    }
+  return copy;
+}
+
 /* Open a new file with that text. */
 static FILE *
 open_text (const char *text)
@@ -201,3 +253,49 @@ FIX (smiley_width_gb18030, 5, "a character is one for the width in GB18030, too"
   CHECK (strcmp (t, s) == 0 && strcmp (u, s) == 0 && c == L'a');
 }
 #endif
+
+/*** %m ***/
+
+/* Read a text of that many characters with %mc, %ms and %m[, and check that it
+   is right, and that nothing gets written beyond the end of the block. */
+static void
+read_allocated (const wchar_t *text, int length)
+{
+  static const wchar_t *const formats[] = { L"%%%dmc", L"%%%dms", L"%%%dm[^!]" };
+  char expected[1000];
+  size_t size = wcstombs (expected, text, sizeof expected);
+  CHECK (size < sizeof expected);
+  for (int i = 0; i < 3; i++)
+    {
+      wchar_t format[20];
+      char *s = NULL;
+      swprintf (format, 20, formats[i], length);
+      CHECK (swscanf (text, format, &s) == 1);
+      CHECK (memcmp (s, expected, i == 0 ? size : size + 1) == 0);
+      free (s);
+    }
+}
+
+FIX (m_room, 5, "%mc doesn't write beyond the end of its block")
+{
+  static const char *const locales[] = {
+#ifdef __CYGWIN__
+    "ja_JP.SJIS", "zh_CN.GBK", "zh_CN.GB18030",
+#endif
+    "C.UTF-8" };
+  for (size_t i = 0; i < sizeof locales / sizeof *locales; i++)
+    {
+      CHECK (setlocale (LC_ALL, locales[i]));
+      for (int length = 1; length < 100; length++)
+	{
+	  /* Up to 4 letters, then hiragana */
+	  for (int letters = 0; letters < 5 && letters <= length; letters++)
+	    {
+	      wchar_t text[100] = L"";
+	      wmemset (text, L'\x3042', length);
+	      wmemset (text, L'a', letters);
+	      read_allocated (text, length);
+	    }
+	}
+    }
+}
