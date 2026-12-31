@@ -104,7 +104,7 @@ static BUFHEAD *newbuf(HTAB *, __uint32_t, BUFHEAD *);
  *
  * CAVEAT:  The buffer header accessed via prev_bp's ovfl field may no longer
  * be valid.  Therefore, you must always verify that its address matches the
- * address you are seeking.
+ * address you are seeking, and that it isn't a bucket with the same number.
  */
 extern BUFHEAD *
 __get_buf(
@@ -123,7 +123,7 @@ __get_buf(
 	is_disk_mask = 0;
 	if (prev_bp) {
 		bp = prev_bp->ovfl;
-		if (!bp || (bp->addr != addr))
+		if (!bp || (bp->addr != addr) || IS_BUCKET(bp->flags))
 			bp = NULL;
 		if (!newpage)
 			is_disk = BUF_DISK;

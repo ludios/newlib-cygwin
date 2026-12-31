@@ -39,23 +39,52 @@ text (const char *s)
   return (datum) { (void *) s, strlen (s) };
 }
 
-/* Return the key with that number, of some that always share a bucket. */
+/* Return a key, one of those that belong to that bucket if there are 4096.  If
+   there are fewer, they share a bucket, too. */
 static datum
-neighbor (int number)
+key_in (unsigned bucket, int number)
 {
-  static char keys[10][8];
-  static int count, i;
-  for (; count <= number; i++)
+  char *key = malloc (12);
+  CHECK (key);
+  for (int i = 0;; i++)
     {
       unsigned hash = 0;
-      snprintf (keys[count], sizeof *keys, "%d", i);
-      for (const char *p = keys[count]; *p; p++)
+      snprintf (key, 12, "%d", i);
+      for (const char *p = key; *p; p++)
 	{
 	  hash = hash * 33 + *p;
 	}
-      count += hash % 256 == 0;
+      if (hash % 4096 == bucket && number-- == 0)
+	{
+	  return text (key);
+	}
     }
-  return text (keys[number]);
+}
+
+/* Return one of some keys that always share a bucket. */
+static datum
+neighbor (int number)
+{
+  static datum keys[10];
+  if (!keys[number].dptr)
+    {
+      keys[number] = key_in (0, number);
+    }
+  return keys[number];
+}
+
+/* The numbers in the header of the file, which are big-endian */
+enum { FILL_FACTOR = 13 };
+
+/* Change the header of a closed database. */
+static void
+set_header (int field, uint32_t number)
+{
+  unsigned char bytes[] = { number >> 24, number >> 16, number >> 8, number };
+  int fd = open ("test.db", O_WRONLY);
+  CHECK (fd >= 0);
+  CHECK (pwrite (fd, bytes, 4, field * 4) == 4);
+  CHECK (close (fd) == 0);
 }
 
 /* Return a value of that size.  Each size has different contents. */
@@ -176,6 +205,37 @@ FIX (key_before_hole, 10, "dbm_fetch() doesn't read beyond the end of a key")
   for (int size = 5000; size < 5010; size++)
     {
       CHECK (!dbm_fetch (db, (datum) { memory + hole - size, size }).dptr);
+    }
+}
+
+FIX (same_number, 30, "a bucket isn't taken for an overflow page")
+{
+  char number[12];
+  dbm_close (create_db ());
+  set_header (FILL_FACTOR, 1);
+  DBM *db = open_db (O_RDWR);
+  store (db, neighbor (0), 1);
+  /* The number of its first overflow page is 2050, because that's how these are
+     counted. */
+  store (db, neighbor (1), 9000);
+  for (int i = 0; i < 4200; i++)
+    {
+      snprintf (number, sizeof number, "a%d", i);
+      store (db, text (number), 1);
+    }
+  /* Now, there are more than 2050 buckets.  The cache has 16 pages.  Try to
+     let bucket 2050 replace the overflow page, but not the one before it. */
+  for (int others = 0; others < 16; others++)
+    {
+      db = reopen (db);
+      CHECK (has (db, neighbor (1), 9000));
+      CHECK (has (db, neighbor (0), 1));
+      for (int i = 0; i < others; i++)
+	{
+	  dbm_fetch (db, key_in (i + 1, 0));
+	}
+      dbm_fetch (db, key_in (2050, 0));
+      CHECK (has (db, neighbor (1), 9000));
     }
 }
 
