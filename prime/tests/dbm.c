@@ -127,4 +127,13 @@ FIX (replace_beside_big, 10, "a longer value doesn't damage a big one")
   check_neighbors (db, sizes);
 }
 
+FIX (replace_big, 10, "a small value can replace a big one")
+{
+  DBM *db = create_db ();
+  store (db, text ("key"), 6000);
+  store (db, text ("key"), 5);
+  CHECK (has (db, text ("key"), 5));
+  CHECK (dbm_firstkey (db).dsize == 3);
+}
+
 #endif
