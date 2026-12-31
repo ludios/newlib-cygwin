@@ -85,7 +85,7 @@ neighbor (int number)
 }
 
 /* The numbers in the header of the file, which are big-endian */
-enum { BUCKET_SIZE = 3, BUCKET_SHIFT, DIRECTORY_SIZE, LAST_GROUP = 8,
+enum { ORDER = 2, BUCKET_SIZE, BUCKET_SHIFT, DIRECTORY_SIZE, LAST_GROUP = 8,
        LAST_BUCKET = 10, HIGH_MASK, LOW_MASK, FILL_FACTOR, RECORDS,
        HEADER_PAGES, GROUP_ENDS = 17 };
 
@@ -157,6 +157,15 @@ create_with_pages (int size)
   int fd = open ("test.db", O_WRONLY);
   CHECK (pwrite (fd, bitmap, size, (header_pages + 2) * size) == size);
   CHECK (close (fd) == 0);
+}
+
+/* Let a closed and empty database have the byte order that others don't use. */
+static void
+swap_order (void)
+{
+  set_header (ORDER, 4321);
+  /* The same bitmap of overflow pages as in create_with_pages() */
+  set_header (3 * 4096 / 4, 0xfffffffd);
 }
 
 /* Overflow pages are numbered in 32 groups of up to 2047, each for tables that
@@ -504,6 +513,69 @@ FIX (read_error, 10, "dbm_error() tells that reading failed")
   dbm_clearerr (db);
   CHECK (!dbm_firstkey (db).dptr);
   CHECK (dbm_error (db));
+}
+
+/* Replace the descriptor of a database, so that reading or writing fails. */
+static void
+set_descriptor (DBM *db, int flags)
+{
+  int fd = open ("test.db", flags);
+  CHECK (fd >= 0);
+  CHECK (dup2 (fd, dbm_dirfno (db)) >= 0);
+  CHECK (close (fd) == 0);
+}
+
+/* Check that a database keeps all records if its descriptor has the wrong flags
+   for a while. */
+static void
+check_errors (DBM *db, int flags)
+{
+  int failed = 10;
+  for (int i = 0; i < 100; i++)
+    {
+      store (db, number (i), 1000);
+    }
+  db = reopen (db);
+  for (int i = 0; i < 10; i++)
+    {
+      store (db, number (i), 999);
+    }
+  set_descriptor (db, flags);
+  while (dbm_fetch (db, number (failed)).dptr)
+    {
+      failed++;
+    }
+  CHECK (failed < 100);
+  set_descriptor (db, O_RDWR);
+  store (db, number (failed), 999);
+  for (int i = 99; i >= 0; i--)
+    {
+      CHECK (dbm_fetch (db, number (i)).dptr);
+      CHECK (has (db, number (0), 999));
+      CHECK (has (db, number (failed), 999));
+    }
+  db = reopen (db);
+  for (int i = 0; i < 100; i++)
+    {
+      CHECK (has (db, number (i), i < 10 || i == failed ? 999 : 1000));
+    }
+}
+
+FIX (failed_reads, 10, "if reading fails for a while, no record gets lost")
+{
+  check_errors (create_db (), O_WRONLY);
+}
+
+FIX (failed_writes, 10, "if writing fails for a while, no record gets lost")
+{
+  check_errors (create_db (), O_RDONLY);
+}
+
+FIX (failed_swapped_writes, 10, "the same with the other byte order")
+{
+  dbm_close (create_db ());
+  swap_order ();
+  check_errors (open_db (O_RDWR), O_RDONLY);
 }
 
 /*** Opening and closing ***/

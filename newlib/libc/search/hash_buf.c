@@ -68,6 +68,7 @@ static char sccsid[] = "@(#)hash_buf.c	8.5 (Berkeley) 7/15/94";
 #include "extern.h"
 
 static BUFHEAD *newbuf(HTAB *, __uint32_t, BUFHEAD *);
+static BUFHEAD *next_buf(BUFHEAD *);
 
 /* Unlink B from its place in the lru */
 #define BUF_REMOVE(B) { \
@@ -143,9 +144,12 @@ __get_buf(
 
 	if (!bp) {
 		bp = newbuf(hashp, addr, prev_bp);
-		if (!bp ||
-		    __get_page(hashp, bp->page, addr, !prev_bp, is_disk, 0))
+		if (!bp)
 			return (NULL);
+		if (__get_page(hashp, bp->page, addr, !prev_bp, is_disk, 0)) {
+			__reclaim_buf(hashp, bp);
+			return (NULL);
+		}
 		if (!prev_bp)
 			segp[segment_ndx] =
 			    (BUFHEAD *)((ptrdiff_t)bp | (intptr_t)is_disk_mask);
@@ -154,6 +158,31 @@ __get_buf(
 		MRU_INSERT(bp);
 	}
 	return (bp);
+}
+
+/*
+ * Return the buffer of the overflow page that follows this one, or NULL if
+ * there is none or if it isn't cached.
+ */
+static BUFHEAD *
+next_buf(
+	BUFHEAD *bp
+)
+{
+	BUFHEAD *next;
+	__uint16_t *shortp;
+
+	next = bp->ovfl;
+	shortp = (__uint16_t *)bp->page;
+	if (!next || IS_BUCKET(next->flags) || shortp[0] < 2 ||
+	    next->addr != shortp[shortp[0] - 1])
+		return (NULL);
+
+	/* That can also be the offset of a key or of data. */
+	if (shortp[shortp[0]] != OVFLPAGE &&
+	    (shortp[0] == 2 || shortp[2] >= REAL_KEY))
+		return (NULL);
+	return (next);
 }
 
 /*
@@ -174,9 +203,7 @@ newbuf(
 	BUFHEAD *next_xbp;
 	SEGMENT segp;
 	int segment_ndx;
-	__uint16_t oaddr, *shortp;
 
-	oaddr = 0;
 	bp = LRU;
 	/*
 	 * If LRU buffer is pinned, the buffer pool is too small. We need to
@@ -200,22 +227,20 @@ newbuf(
 			hashp->nbufs--;
 	} else {
 		/* Kick someone out */
-		BUF_REMOVE(bp);
 		/*
 		 * If this is an overflow page with addr 0, it's already been
 		 * flushed back in an overflow chain and initialized.
 		 */
 		if ((bp->addr != 0) || (bp->flags & BUF_BUCKET)) {
 			/*
-			 * Set oaddr before __put_page so that you get it
-			 * before bytes are swapped.
+			 * First write it and the overflow pages after it, so
+			 * that nothing has changed if that fails.
 			 */
-			shortp = (__uint16_t *)bp->page;
-			if (shortp[0])
-				oaddr = shortp[shortp[0] - 1];
-			if ((bp->flags & BUF_MOD) && __put_page(hashp, bp->page,
-			    bp->addr, (int)IS_BUCKET(bp->flags), 0))
-				return (NULL);
+			for (xbp = bp; xbp; xbp = next_buf(xbp))
+				if ((xbp->flags & BUF_MOD) && __put_page(hashp,
+				    xbp->page, xbp->addr,
+				    (int)IS_BUCKET(xbp->flags), 0))
+					return (NULL);
 			/*
 			 * Update the pointer to this page (i.e. invalidate it).
 			 *
@@ -243,29 +268,12 @@ newbuf(
 			 * their bucket, free overflow pages associated with
 			 * this bucket.
 			 */
-			for (xbp = bp; xbp->ovfl;) {
-				next_xbp = xbp->ovfl;
-				xbp->ovfl = 0;
-				xbp = next_xbp;
-
-				/* Check that ovfl pointer is up date. */
-				if (IS_BUCKET(xbp->flags) ||
-				    (oaddr != xbp->addr))
-					break;
-
-				shortp = (__uint16_t *)xbp->page;
-				if (shortp[0])
-					/* set before __put_page */
-					oaddr = shortp[shortp[0] - 1];
-				if ((xbp->flags & BUF_MOD) && __put_page(hashp,
-				    xbp->page, xbp->addr, 0, 0))
-					return (NULL);
-				xbp->addr = 0;
-				xbp->flags = 0;
-				BUF_REMOVE(xbp);
-				LRU_INSERT(xbp);
+			for (xbp = next_buf(bp); xbp; xbp = next_xbp) {
+				next_xbp = next_buf(xbp);
+				__reclaim_buf(hashp, xbp);
 			}
 		}
+		BUF_REMOVE(bp);
 	}
 
 	/* Now assign this buffer */
