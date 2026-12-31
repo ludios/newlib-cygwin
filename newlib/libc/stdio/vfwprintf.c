@@ -605,8 +605,9 @@ _VFWPRINTF_R (struct _reent *data,
 	/* optimise fwprintf(stderr) (and other unbuffered Unix files) */
 	if ((fp->_flags & (__SNBF|__SWR|__SRW)) == (__SNBF|__SWR) &&
 	    fp->_file >= 0) {
+		ret = __sbwprintf (data, fp, fmt0, ap);
 		_newlib_flockfile_exit (fp);
-		return (__sbwprintf (data, fp, fmt0, ap));
+		return (ret);
 	}
 #endif
 #else /* STRING_ONLY */

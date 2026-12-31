@@ -193,6 +193,50 @@ FIX (after_error, 60, "after an error, a stream goes on working")
   CHECK (wrote (stream, "hello\n"));
 }
 
+enum { MORE_THAN_A_PIPE = 200000 };
+
+static void *
+fill_narrow (void *stream)
+{
+  CHECK (fprintf (stream, "%*d", MORE_THAN_A_PIPE, 1) == MORE_THAN_A_PIPE);
+  return NULL;
+}
+
+static void *
+fill_wide (void *stream)
+{
+  CHECK (fwprintf (stream, L"%*d", MORE_THAN_A_PIPE, 1) == MORE_THAN_A_PIPE);
+  return NULL;
+}
+
+/* Otherwise, other threads can write into the middle of the text. */
+FIX (locked, 60, "an unbuffered stream is locked until all is written")
+{
+  void *(*const functions[]) (void *) = { fill_narrow, fill_wide };
+  for (int i = 0; i < 2; i++)
+    {
+      int fds[2], count = 0;
+      char data[1000];
+      CHECK (pipe (fds) == 0);
+      FILE *stream = fdopen (fds[1], "w");
+      CHECK (stream && setvbuf (stream, NULL, _IONBF, 0) == 0);
+      pthread_t thread = start_thread (functions[i], stream);
+      while (writable (fds[1], 0))
+	{
+	  sleep_ms (1);
+	}
+      CHECK (ftrylockfile (stream) != 0);
+      while (count < MORE_THAN_A_PIPE)
+	{
+	  int length = read (fds[0], data, sizeof data);
+	  CHECK (length > 0);
+	  count += length;
+	}
+      CHECK (ends (thread, 10000));
+      CHECK (ftrylockfile (stream) == 0);
+    }
+}
+
 #ifdef __CYGWIN__
 /* Leave something on the stack. */
 static void __attribute__ ((noinline))

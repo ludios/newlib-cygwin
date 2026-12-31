@@ -614,8 +614,9 @@ _VFPRINTF_R (struct _reent *data,
 	/* optimise fprintf(stderr) (and other unbuffered Unix files) */
 	if ((fp->_flags & (__SNBF|__SWR|__SRW)) == (__SNBF|__SWR) &&
 	    fp->_file >= 0) {
+		ret = __sbprintf (data, fp, fmt0, ap);
 		_newlib_flockfile_exit (fp);
-		return (__sbprintf (data, fp, fmt0, ap));
+		return (ret);
 	}
 #endif
 #else /* STRING_ONLY */
