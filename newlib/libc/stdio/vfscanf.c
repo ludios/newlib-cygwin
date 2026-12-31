@@ -1011,11 +1011,7 @@ __SVFSCANF_R (struct _reent *rptr,
                       n = 0;
                     }
                   if (width != 0 && BufferEmpty)
-	            {
-                      if (n != 0)
-                        goto input_failure;
-                      break;
-                    }
+                    goto input_failure;
                 }
 #ifdef _WANT_IO_POSIX_EXTENSIONS
 	      shrink_m_ptr (wchar_t, wcp_p, wcp - wcp0, wcp_siz);
@@ -1036,11 +1032,7 @@ __SVFSCANF_R (struct _reent *rptr,
 		      width -= n;
 		      fp->_p += n;
 		      if (__srefill_r (rptr, fp))
-			{
-			  if (sum == 0)
-			    goto input_failure;
-			  break;
-			}
+			goto input_failure;
 		    }
 		  else
 		    {
@@ -1063,7 +1055,7 @@ __SVFSCANF_R (struct _reent *rptr,
 #endif
 		p = GET_ARG (N, ap, char *);
 	      r = _fread_r (rptr, p, 1, width, fp);
-	      if (r == 0)
+	      if (r != width)
 		goto input_failure;
 #ifdef _WANT_IO_POSIX_EXTENSIONS
 	      shrink_m_ptr (char, p_p, r, width);

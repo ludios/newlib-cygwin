@@ -891,8 +891,9 @@ __SVFWSCANF_R (struct _reent *rptr,
 	      else
 		p = GET_ARG(N, ap, wchar_t *);
 	      n = 0;
-	      while (width-- != 0 && (wi = _fgetwc_r (rptr, fp)) != WEOF)
+	      while (width != 0 && (wi = _fgetwc_r (rptr, fp)) != WEOF)
 		{
+		  width--;
 		  if (!(flags & SUPPRESS))
 		    {
 #ifdef _WANT_IO_POSIX_EXTENSIONS
@@ -903,7 +904,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		    }
 		  n++;
 		}
-	      if (n == 0)
+	      if (width != 0)
 		goto input_failure;
 	      nread += n;
 #ifdef _WANT_IO_POSIX_EXTENSIONS
@@ -947,7 +948,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 		    }
 		  n++;
 		}
-	      if (n == 0)
+	      if (width != 0)
 		goto input_failure;
 	      nread += n;
 #ifdef _WANT_IO_POSIX_EXTENSIONS

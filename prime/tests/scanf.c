@@ -130,3 +130,26 @@ TEST (after_width, 5, "the next conversion goes on where a width has ended")
   CHECK (sscanf ("abcdefghi", "%2s%*2[a-z]%2ls%*2[a-z]%c", s, w, &c) == 3);
   CHECK (strcmp (s, "ab") == 0 && wcscmp (w, L"ef") == 0 && c == 'i');
 }
+
+FIX (too_few, 5, "%5c fails if there are only 3 characters")
+{
+  char s[10];
+  wchar_t w[10];
+  int i;
+  CHECK (sscanf ("abc", "%5c", s) == EOF);
+  CHECK (sscanf ("abc", "%5lc", w) == EOF);
+  CHECK (sscanf ("1abc", "%d%5c", &i, s) == 1);
+  CHECK (sscanf ("1abc", "%d%*5c%n", &i, &i) == 1 && i == 1);
+}
+
+TEST (exactly_enough, 5, "%5c reads 5 characters, white space, too")
+{
+  char s[10] = "";
+  wchar_t w[10] = L"";
+  int n;
+  CHECK (sscanf ("ab\n  ", "%5c%n", s, &n) == 1 && n == 5);
+  CHECK (strcmp (s, "ab\n  ") == 0);
+  CHECK (sscanf ("ab\n  c", "%5lc%*c%n", w, &n) == 1 && n == 6);
+  CHECK (wcscmp (w, L"ab\n  ") == 0);
+  CHECK (sscanf ("ab\n  ", "%*5c%n", &n) == 0 && n == 5);
+}

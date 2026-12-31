@@ -233,6 +233,29 @@ TEST (after_width, 5, "the next conversion goes on where a width has ended")
   CHECK (swscanf (L"ab", L"%2s%3ls", s, w) == 1 && strcmp (s, "ab") == 0);
 }
 
+FIX (too_few, 5, "%5c fails if there are only 3 characters")
+{
+  char s[10];
+  wchar_t w[10];
+  int i;
+  CHECK (swscanf (L"abc", L"%5c", s) == EOF);
+  CHECK (swscanf (L"abc", L"%5lc", w) == EOF);
+  CHECK (swscanf (L"1abc", L"%d%5c", &i, s) == 1);
+  CHECK (swscanf (L"1abc", L"%d%*5c%n", &i, &i) == 1 && i == 1);
+}
+
+TEST (exactly_enough, 5, "%5c reads 5 characters, white space, too")
+{
+  char s[10] = "";
+  wchar_t w[10] = L"";
+  int n;
+  CHECK (swscanf (L"ab\n  ", L"%5c%n", s, &n) == 1 && n == 5);
+  CHECK (strcmp (s, "ab\n  ") == 0);
+  CHECK (swscanf (L"ab\n  c", L"%5lc%*c%n", w, &n) == 1 && n == 6);
+  CHECK (wcscmp (w, L"ab\n  ") == 0);
+  CHECK (swscanf (L"ab\n  ", L"%*5c%n", &n) == 0 && n == 5);
+}
+
 /* U+1F600, which is two wchar_t's on Cygwin */
 #define SMILEY L"\U0001F600"
 
