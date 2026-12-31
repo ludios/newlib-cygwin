@@ -250,6 +250,7 @@ MATH_FILES= \
 	math/sqrtl.c \
 	math/tanhl.c \
 	math/tanl.S \
+	math/tgamma.c \
 	math/tgammal.c \
 	math/truncl.c
 
