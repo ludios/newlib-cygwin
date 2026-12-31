@@ -76,8 +76,9 @@ neighbor (int number)
 }
 
 /* The numbers in the header of the file, which are big-endian */
-enum { BUCKET_SIZE = 3, BUCKET_SHIFT, LAST_GROUP = 8, FILL_FACTOR = 13,
-       HEADER_PAGES = 15, GROUP_ENDS = 17 };
+enum { BUCKET_SIZE = 3, BUCKET_SHIFT, DIRECTORY_SIZE, LAST_GROUP = 8,
+       LAST_BUCKET = 10, HIGH_MASK, LOW_MASK, FILL_FACTOR, RECORDS,
+       HEADER_PAGES, GROUP_ENDS = 17 };
 
 /* Change the header of a closed database. */
 static void
@@ -116,6 +117,17 @@ has (DBM *db, datum key, int size)
   datum found = dbm_fetch (db, key);
   return found.dptr && found.dsize == size
 	 && memcmp (found.dptr, value (size).dptr, size) == 0;
+}
+
+static uint32_t
+get_header (int field)
+{
+  unsigned char b[4];
+  int fd = open ("test.db", O_RDONLY);
+  CHECK (fd >= 0);
+  CHECK (pread (fd, b, 4, field * 4) == 4);
+  CHECK (close (fd) == 0);
+  return (uint32_t) b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3];
 }
 
 /* Create an empty database with other pages than dbm_open() does. */
@@ -292,6 +304,22 @@ FIX (last_group, 10, "a file can be larger than 2^31 pages")
   store (db, text ("key"), 1000);
   db = reopen (db);
   CHECK (has (db, text ("key"), 1000));
+}
+
+FIX (many_buckets, 10, "there is room for the pointers to more than 65536 buckets")
+{
+  create_with_pages (256);
+  set_header (LAST_BUCKET, 65535);
+  set_header (HIGH_MASK, 131071);
+  set_header (LOW_MASK, 65535);
+  /* This makes the next one add a bucket. */
+  set_header (RECORDS, 1 << 24);
+  DBM *db = open_db (O_RDWR);
+  store (db, text ("key"), 1);
+  dbm_close (db);
+  CHECK (get_header (LAST_BUCKET) == 65536);
+  /* It counts blocks of 256 pointers. */
+  CHECK (get_header (DIRECTORY_SIZE) == 512);
 }
 
 /*** Finding records ***/

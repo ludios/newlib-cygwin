@@ -887,7 +887,7 @@ __expand_table(
 			dirsize = hashp->DSIZE * sizeof(SEGMENT *);
 			if (!hash_realloc(&hashp->dir, dirsize, dirsize << 1))
 				return (-1);
-			hashp->DSIZE = dirsize << 1;
+			hashp->DSIZE <<= 1;
 		}
 		if ((hashp->dir[new_segnum] =
 		    (SEGMENT)calloc(hashp->SGSIZE, sizeof(SEGMENT))) == NULL)
