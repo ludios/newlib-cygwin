@@ -448,3 +448,28 @@ FIX (catanl_exact, 10, "catanl() and catanhl() don't lose digits")
   CHECK (GIVES_LONG (catanl, 1, 1e-25, M_PI_4, 5e-26));
   CHECK (GIVES_LONG (catanl, 1e-25, 1, M_PI_4, 29.128887252705542));
 }
+
+TEST (ctanl, 10, "ctanl() and ctanhl() of ordinary numbers")
+{
+  CHECK (GIVES_LONG (ctanl, 1, 0.5, 0.80687741216308495, 1.0428307283443612));
+  CHECK (GIVES_LONG (ctanhl, 0.5, 1, 1.0428307283443612, 0.80687741216308495));
+  CHECK (GIVES_LONG (ctanhl, -0.0, 0.0, -0.0, 0.0));
+  CHECK (GIVES_LONG (ctanhl, INFINITY, 1, 1, 0));
+  CHECK (GIVES_LONG (ctanhl, NAN, 0, NAN, 0));
+}
+
+FIX (ctanl_overflow, 10, "ctanl() is +-i far away from the real axis")
+{
+  CHECK (GIVES_LONG (ctanl, 1, 6000, 0, 1));
+  CHECK (GIVES_LONG (ctanl, 1, -DBL_MAX, 0, -1));
+  CHECK (GIVES_LONG (ctanhl, -6000, 1, -1, 0));
+}
+
+FIX (ctanl_poles, 10, "ctanl() and ctanhl() are exact around their poles")
+{
+  CHECK (GIVES_LONG (ctanhl, 1e-5, 1.5707, 1066.2286445019622,
+		     10270.638730967812));
+  CHECK (GIVES_LONG (ctanl, 1.5707, 1e-5, 10270.638730967812,
+		     1066.2286445019622));
+  CHECK (GIVES_LONG (ctanhl, 0, INFINITY, 0, NAN));
+}

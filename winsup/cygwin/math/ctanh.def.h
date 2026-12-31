@@ -46,7 +46,7 @@ __FLT_TYPE __complex__ __cdecl
 __FLT_ABI(ctanh) (__FLT_TYPE __complex__ z)
 {
   __complex__ __FLT_TYPE ret;
-  __FLT_TYPE s, c, d;
+  __FLT_TYPE x, y, t, s, b, d;
 
   if (!isfinite (__real__ z) || !isfinite (__imag__ z))
   {
@@ -71,24 +71,30 @@ __FLT_ABI(ctanh) (__FLT_TYPE __complex__ z)
     if (__imag__ z == __FLT_CST(0.0))
       return z;
 
-    __real__ ret = __FLT_NAN;
+    __real__ ret = __real__ z == __FLT_CST(0.0) ? __real__ z : __FLT_NAN;
     __imag__ ret = __FLT_NAN;
     return ret;
   }
 
-  __FLT_ABI(sincos) (__FLT_CST(2.0) * __imag__ z, &s, &c);
+  x = __real__ z;
+  y = __imag__ z;
 
-  d = (__FLT_ABI(cosh) (__FLT_CST(2.0) * __real__ z) + c);
-
-  if (d == __FLT_CST(0.0))
+  if (__FLT_ABI(fabs) (x) > __FLT_CST(24.0))
   {
-    __complex__ __FLT_TYPE ez = __FLT_ABI(cexp) (z);
-    __complex__ __FLT_TYPE emz = __FLT_ABI(cexp) (-z);
-
-    return (ez - emz) / (ez + emz);
+    /* sinh(x)^2 is approximately exp(2*|x|)/4, and may overflow.  */
+    d = __FLT_ABI(exp) (-__FLT_ABI(fabs) (x));
+    __real__ ret = __FLT_ABI(copysign) (__FLT_CST(1.0), x);
+    __imag__ ret = __FLT_CST(4.0) * __FLT_ABI(sin) (y) * __FLT_ABI(cos) (y) * d * d;
+    return ret;
   }
 
-  __real__ ret = __FLT_ABI(sinh) (__FLT_CST(2.0) * __real__ z) / d;
-  __imag__ ret = s / d;
+  /* Kahan's formula, in which nothing cancels close to the poles.  */
+  t = __FLT_ABI(tan) (y);
+  s = __FLT_ABI(sinh) (x);
+  b = __FLT_CST(1.0) + t * t;
+  d = __FLT_CST(1.0) + b * s * s;
+
+  __real__ ret = b * __FLT_ABI(cosh) (x) * s / d;
+  __imag__ ret = t / d;
   return ret;
 }
