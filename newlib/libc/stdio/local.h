@@ -183,6 +183,7 @@ extern void   __sinit (struct _reent *);
 extern void   __smakebuf_r (struct _reent *, FILE *);
 extern int    __swhatbuf_r (struct _reent *, FILE *, size_t *, int *);
 extern int __submore (struct _reent *, FILE *);
+extern int    _fwalk_all (struct _reent *, int (*)(struct _reent *, FILE *));
 
 #ifdef __LARGE64_FILES
 extern _fpos64_t __sseek64 (struct _reent *, void *, _fpos64_t, int);

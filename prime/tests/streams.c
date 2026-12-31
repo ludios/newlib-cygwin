@@ -3,6 +3,18 @@
 
 #include "test.h"
 
+/* Return whether a file has these contents. */
+static bool
+file_is (const char *name, const char *contents)
+{
+  char data[200];
+  int fd = open (name, O_RDONLY);
+  CHECK (fd >= 0);
+  ssize_t n = read (fd, data, sizeof data);
+  close (fd);
+  return n == (ssize_t) strlen (contents) && memcmp (data, contents, n) == 0;
+}
+
 /* Streams of fopencookie() */
 
 /* What these functions work with.  Each of them counts its calls. */
@@ -135,6 +147,47 @@ TEST (cookie, 10, "fopencookie() calls the functions when it should")
   CHECK (fclose (f) == 0 && cookie.closes == 2);
 }
 
+FIX (flush_all, 10, "fflush(NULL) flushes streams without a file, too")
+{
+  struct cookie cookie = {};
+  char data[10];
+  FILE *f = open_cookie (&cookie, "w"), *f2 = fmemopen (data, 10, "w");
+  CHECK (fputs ("one", f) >= 0 && fputs ("two", f2) >= 0);
+  CHECK (fflush (NULL) == 0);
+  CHECK (cookie.writes == 1 && cookie.size == 3);
+  CHECK (strcmp (data, "two") == 0);
+  CHECK (fflush (NULL) == 0 && cookie.writes == 1 && cookie.closes == 0);
+}
+
+static void
+exit_with_data (void *arg)
+{
+  static struct cookie cookies[2];
+  FILE *f = fopen ("stream", "w"), *f2 = open_cookie (&cookies[0], "w");
+  cookies[0].copy = open ("descriptor", O_WRONLY | O_CREAT, 0600);
+  cookies[0].copy_stream = f;
+  CHECK (f && cookies[0].copy > 0);
+  CHECK (fputs ("one ", f) >= 0 && fputs ("two", f2) >= 0);
+  if (arg)
+    {
+      exit (0);
+    }
+}
+
+FIX (flush_at_exit, 10, "exit() writes what is left in a cookie stream")
+{
+  CHECK (succeeds (start_child (exit_with_data, "")));
+  CHECK (file_is ("descriptor", "two"));
+  /* The function wrote to another stream, so that has to be flushed later. */
+  CHECK (file_is ("stream", "one two"));
+}
+
+TEST (no_flush_at_uexit, 10, "_exit() writes nothing")
+{
+  CHECK (succeeds (start_child (exit_with_data, NULL)));
+  CHECK (file_is ("descriptor", "") && file_is ("stream", ""));
+}
+
 /* Locks */
 
 static void *
@@ -208,4 +261,98 @@ TEST (fork_doesnt_wait, 30, "fork() doesn't wait for a function of a stream")
       _exit (0);
     }
   CHECK (succeeds (pid));
+}
+
+#ifdef __CYGWIN__
+static void
+exit_while_waiting (void *arg UNUSED)
+{
+  start_waiting ();
+  CHECK (fflush (NULL) == 0);
+  exit (0);
+}
+
+/* With glibc, both of them wait. */
+TEST (exit_doesnt_wait, 30, "exit() and fflush(NULL) don't, either")
+{
+  CHECK (succeeds (start_child (exit_while_waiting, NULL)));
+}
+#endif
+
+/* Open streams whose data is on the stack of this thread. */
+static void *
+keep_streams (void *fds)
+{
+  struct cookie cookie = {};
+  char data[10];
+  FILE *f = open_cookie (&cookie, "w"), *f2 = fmemopen (data, 10, "w");
+  CHECK (f2 && fputs ("one", f) >= 0 && fputs ("two", f2) >= 0);
+  CHECK (write (((int *) fds)[1], "x", 1) == 1);
+  pause ();
+  return NULL;
+}
+
+/* On Cygwin, the child doesn't have the stack of that thread. */
+TEST (exit_after_fork, 30, "A child can exit if another thread had streams")
+{
+  int fds[2];
+  CHECK (pipe (fds) == 0);
+  start_thread (keep_streams, fds);
+  CHECK (readable (fds[0], 20000));
+  pid_t pid = fork ();
+  if (pid == 0)
+    {
+      CHECK (fflush (NULL) == 0);
+      exit (0);
+    }
+  CHECK (succeeds (pid));
+}
+
+static volatile bool stop;
+
+/* Open and close streams all the time. */
+static void *
+use_streams (void *arg UNUSED)
+{
+  while (!stop)
+    {
+      struct cookie cookie = {};
+      char *data;
+      size_t size;
+      FILE *f = open_cookie (&cookie, "w"), *f2 = open_memstream (&data, &size);
+      CHECK (f2 && fputs ("one\n", f) >= 0 && fputs ("three\n", f2) >= 0);
+      CHECK (fclose (f) == 0 && cookie.closes == 1 && cookie.size == 4);
+      CHECK (fclose (f2) == 0 && size == 6);
+      free (data);
+    }
+  return NULL;
+}
+
+TEST (threads, 60, "Threads can use streams, fork() and flush all at once")
+{
+  pthread_t threads[4];
+  for (int i = 0; i < 4; i++)
+    {
+      threads[i] = start_thread (use_streams, NULL);
+    }
+  for (double end = now () + 500; now () < end; )
+    {
+      pid_t pid = fork ();
+      CHECK (pid >= 0);
+      if (pid == 0)
+	{
+	  open_and_close (NULL);
+	  exit (0);
+	}
+      CHECK (succeeds (pid));
+      for (int i = 0; i < 100; i++)
+	{
+	  CHECK (fflush (NULL) == 0);
+	}
+    }
+  stop = true;
+  for (int i = 0; i < 4; i++)
+    {
+      CHECK (ends (threads[i], 20000));
+    }
 }

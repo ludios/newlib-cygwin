@@ -25,6 +25,13 @@ static char sccsid[] = "%W% (Berkeley) %G%";
 #include <stdio.h>
 #include <stdlib.h>
 #include <errno.h>
+#include "local.h"
+
+/* True for a stream that writes with a function of the program, if there is
+   something in its buffer.  */
+#define HAS_OUTPUT(fp) \
+  (((fp)->_flags & __SWR) && (fp)->_file == -1 \
+   && !((fp)->_flags2 & __SMEM) && (fp)->_p > (fp)->_bf._base)
 
 int
 _fwalk_sglue (struct _reent *ptr, int (*func) (struct _reent *, FILE *),
@@ -49,4 +56,48 @@ _fwalk_sglue (struct _reent *ptr, int (*func) (struct _reent *, FILE *),
   } while (g != NULL);
 
   return ret;
+}
+
+/*
+ * Flush the streams that write with a function of the program, i.e. those of
+ * fopencookie, funopen and fmemopen, then call func for all that have a
+ * descriptor.  The former come first, because their functions may write to
+ * the latter.
+ */
+int
+_fwalk_all (struct _reent *ptr, int (*func) (struct _reent *, FILE *))
+{
+  struct _glue *g;
+  FILE *fp;
+  int n, ret = 0;
+
+  for (g = &__sglue; g != NULL; g = g->_next)
+    for (fp = g->_iobs, n = g->_niobs; --n >= 0; fp++)
+      if (HAS_OUTPUT (fp))
+	{
+#ifdef _ftrylockfile
+	  /*
+	   * Leave it alone if another thread is using it, because that may
+	   * wait in a function of the program, or close the stream.  Nobody
+	   * else can do that while we have the sfp lock.  Also if another
+	   * thread opened it: the child of a fork doesn't have the stack of
+	   * that thread, where the data of the function may be.
+	   */
+	  int locked;
+
+	  _newlib_sfp_lock_start ();
+	  locked = HAS_OUTPUT (fp) && fp->_data == _REENT
+		   && _ftrylockfile (fp) == 0;
+	  _newlib_sfp_lock_end ();
+	  if (locked)
+	    {
+	      ret |= _fflush_r (ptr, fp);
+	      _funlockfile (fp);
+	    }
+#else
+	  ret |= _fflush_r (ptr, fp);
+#endif
+	}
+
+  return ret | _fwalk_sglue (ptr, func, &__sglue);
 }

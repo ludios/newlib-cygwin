@@ -152,7 +152,7 @@ sfmoreglue (struct _reent *d, int n)
 static void
 stdio_exit_handler (void)
 {
-  (void) _fwalk_sglue (_GLOBAL_REENT, CLEANUP_FILE, &__sglue);
+  (void) _fwalk_all (_GLOBAL_REENT, CLEANUP_FILE);
 }
 
 static void
@@ -197,6 +197,9 @@ found:
   fp->_file = -1;		/* no file */
   fp->_flags = 1;		/* reserve this slot; caller sets real flags */
   fp->_flags2 = 0;
+#ifndef _REENT_SMALL
+  fp->_data = d;		/* the thread that opens it */
+#endif
 #ifndef __SINGLE_THREAD__
   __lock_init_recursive (fp->_lock);
 #endif

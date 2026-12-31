@@ -198,7 +198,7 @@ _freopen_r (struct _reent *ptr,
     FREELB (ptr, fp);
   fp->_lb._size = 0;
   fp->_flags &= ~__SORD;
-  fp->_flags2 &= ~__SWID;
+  fp->_flags2 &= ~(__SWID | __SMEM);
   memset (&fp->_mbstate, 0, sizeof (_mbstate_t));
 
   if (f < 0)

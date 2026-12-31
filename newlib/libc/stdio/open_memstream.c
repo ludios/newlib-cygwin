@@ -357,6 +357,7 @@ internal_open_memstream_r (struct _reent *ptr,
 
   _newlib_flockfile_start (fp);
   fp->_file = -1;
+  fp->_flags2 |= __SMEM;
   fp->_flags = __SWR;
   fp->_cookie = c;
   fp->_read = NULL;

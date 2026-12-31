@@ -68,7 +68,7 @@ _fcloseall_r (struct _reent *ptr)
 int
 fcloseall (void)
 {
-  return _fwalk_sglue (_GLOBAL_REENT, _fclose_r, &__sglue);
+  return _fwalk_all (_GLOBAL_REENT, _fclose_r);
 }
 
 #endif
