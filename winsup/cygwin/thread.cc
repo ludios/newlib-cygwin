@@ -3287,7 +3287,12 @@ pthread_timedjoin_np (pthread_t thread, void **return_val,
 {
   LARGE_INTEGER timeout;
 
-  int err = pthread_convert_abstime (CLOCK_REALTIME, abstime, &timeout);
+  /* If the thread has ended already, abstime doesn't matter, as in glibc. */
+  int err = pthread_tryjoin_np (thread, return_val);
+  if (err != EBUSY)
+    return err;
+
+  err = pthread_convert_abstime (CLOCK_REALTIME, abstime, &timeout);
   if (err)
     return err;
   return pthread::join (&thread, (void **) return_val, &timeout);

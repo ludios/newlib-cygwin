@@ -65,3 +65,28 @@ FIX (errno_unchanged, 10, "functions with a relative path leave errno alone")
   CHECK (getcwd (path, sizeof path) == path && errno == EDOM);
   CHECK (unlink (name) == 0 && errno == EDOM);
 }
+
+static void *
+return_soon (void *arg)
+{
+  usleep (50000);
+  return arg;
+}
+
+FIX (timedjoin, 10, "pthread_timedjoin_np() joins an ended thread at any time")
+{
+  struct timespec past = { 1, 0 };
+  int number;
+  void *result;
+  pthread_t thread = start_thread (return_soon, &number);
+  CHECK (pthread_timedjoin_np (thread, &result, &past) == ETIMEDOUT);
+  int error;
+  for (int i = 0; i < 100; i++)
+    {
+      error = pthread_timedjoin_np (thread, &result, &past);
+      if (error != ETIMEDOUT)
+	break;
+      usleep (10000);
+    }
+  CHECK (error == 0 && result == &number);
+}
