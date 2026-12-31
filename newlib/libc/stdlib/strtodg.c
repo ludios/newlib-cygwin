@@ -890,7 +890,8 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 		if (i == 0) {
 			/* exactly half-way between */
 			if (dsign) {
-				if (denorm && all_on(rvb, rvbits)) {
+				if (denorm && rvbits == nbits - 1
+				 && all_on(rvb, rvbits)) {
 					/*boundary case -- increment exponent*/
 					rvb->_wds = 1;
 					rvb->_x[0] = 1;
@@ -1004,7 +1005,8 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 			rvb = diff(p, rvb, ab);
 			k = rvb0->_wds - 1;
 			if (denorm)
-				/* do nothing */;
+				rvbits = ULbits*rvb->_wds
+					- hi0bits(rvb->_x[rvb->_wds-1]);
 			else if (rvb->_wds <= k
 				|| hi0bits( rvb->_x[k]) >
 				   hi0bits(rvb0->_x[k])) {

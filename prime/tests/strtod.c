@@ -234,6 +234,16 @@ FIX (direction_at_limits, 5,
     }
 }
 
+FIX (subnormal_power_of_2, 5, "strtold() can return a subnormal power of 2")
+{
+  CHECK (fesetround (FE_UPWARD) == 0);
+  CHECK (strtold ("1.681051571556046752949078932066e-4932", NULL)
+	 == 0x1p-16383L);
+  CHECK (fesetround (FE_DOWNWARD) == 0);
+  CHECK (strtold ("1.681051571556046752949078932066e-4932", NULL)
+	 == 0x3.fffffffffffffffp-16385L);
+}
+
 /*** float ***/
 
 FIX (float_range, 5,
