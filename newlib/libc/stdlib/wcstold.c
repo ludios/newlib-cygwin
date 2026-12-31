@@ -52,16 +52,30 @@ wcstold_l (const wchar_t *__restrict nptr, wchar_t **__restrict endptr,
   long double val;
   char *buf, *end;
   const wchar_t *start, *wcp;
-  size_t len;
+  wchar_t radix;
+  size_t len, nwc;
+  const char *decimal_point = __get_numeric_locale(loc)->decimal_point;
 
   start = nptr;
   while (iswspace_l (*start, loc))
     start++;
 
+  /* Only visible ASCII characters and the radix char can be part of
+     the number.  Stop at the first other one, because the charset of
+     the locale might not have it.  */
+  mbs = initial;
+  if (loc->mbtowc (_REENT, &radix, decimal_point, strlen (decimal_point),
+		   &mbs) <= 0)
+    radix = L'.';
+  wcp = start;
+  while ((*wcp > L' ' && *wcp <= L'~') || *wcp == radix)
+    wcp++;
+  nwc = wcp - start;
+
   /* Convert the supplied numeric wide char string to multibyte.  */
   wcp = start;
   mbs = initial;
-  if ((len = _wcsnrtombs_l (_REENT, NULL, &wcp, (size_t) -1, 0, &mbs, loc))
+  if ((len = _wcsnrtombs_l (_REENT, NULL, &wcp, nwc, 0, &mbs, loc))
       == (size_t) -1
       || (buf = malloc (len + 1)) == NULL)
     {
@@ -71,7 +85,8 @@ wcstold_l (const wchar_t *__restrict nptr, wchar_t **__restrict endptr,
     }
 
   mbs = initial;
-  _wcsnrtombs_l (_REENT, buf, &wcp, (size_t) -1, len + 1, &mbs, loc);
+  _wcsnrtombs_l (_REENT, buf, &wcp, nwc, len, &mbs, loc);
+  buf[len] = '\0';
 
   val = strtold_l (buf, &end, loc);
 
@@ -82,7 +97,6 @@ wcstold_l (const wchar_t *__restrict nptr, wchar_t **__restrict endptr,
 
   if (endptr != NULL)
     {
-      const char *decimal_point = __get_numeric_locale(loc)->decimal_point;
       /* The only valid multibyte char in a float converted by
 	 strtold/wcstold is the radix char.  What we do here is,
 	 figure out if the radix char was in the valid leading

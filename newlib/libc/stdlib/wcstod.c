@@ -151,25 +151,34 @@ _wcstod_l (struct _reent *ptr, const wchar_t *nptr, wchar_t **endptr,
         double val;
         char *buf, *end;
         const wchar_t *start, *wcp;
-        size_t len;
+        wchar_t radix;
+        size_t len, nwc;
+        const char *decimal_point = __get_numeric_locale(loc)->decimal_point;
 
         start = nptr;
         while (iswspace_l(*start, loc))
                 start++;
 
         /*
+         * Only visible ASCII characters and the radix char can be part of
+         * the number.  Stop at the first other one, because the charset of
+         * the locale might not have it.
+         */
+        mbs = initial;
+        if (loc->mbtowc(ptr, &radix, decimal_point, strlen(decimal_point),
+			&mbs) <= 0)
+                radix = L'.';
+        wcp = start;
+        while ((*wcp > L' ' && *wcp <= L'~') || *wcp == radix)
+                wcp++;
+        nwc = wcp - start;
+
+        /*
          * Convert the supplied numeric wide char. string to multibyte.
-         *
-         * We could attempt to find the end of the numeric portion of the
-         * wide char. string to avoid converting unneeded characters but
-         * choose not to bother; optimising the uncommon case where
-         * the input string contains a lot of text after the number
-         * duplicates a lot of strtod()'s functionality and slows down the
-         * most common cases.
          */
         wcp = start;
         mbs = initial;
-        if ((len = _wcsnrtombs_l(ptr, NULL, &wcp, (size_t) -1, 0, &mbs, loc))
+        if ((len = _wcsnrtombs_l(ptr, NULL, &wcp, nwc, 0, &mbs, loc))
 	    == (size_t) -1
 	    || (buf = _malloc_r(ptr, len + 1)) == NULL) {
                 if (endptr != NULL)
@@ -177,7 +186,8 @@ _wcstod_l (struct _reent *ptr, const wchar_t *nptr, wchar_t **endptr,
                 return (0.0);
         }
         mbs = initial;
-        _wcsnrtombs_l(ptr, buf, &wcp, (size_t) -1, len + 1, &mbs, loc);
+        _wcsnrtombs_l(ptr, buf, &wcp, nwc, len, &mbs, loc);
+        buf[len] = '\0';
 
         /* Let strtod() do most of the work for us. */
         val = _strtod_l(ptr, buf, &end, loc);
@@ -189,7 +199,6 @@ _wcstod_l (struct _reent *ptr, const wchar_t *nptr, wchar_t **endptr,
          * corresponding position in the wide char string.
          */
         if (endptr != NULL) {
-		const char *decimal_point = __get_numeric_locale(loc)->decimal_point;
 		/* The only valid multibyte char in a float converted by
 		   strtod/wcstod is the radix char.  What we do here is,
 		   figure out if the radix char was in the valid leading

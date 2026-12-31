@@ -446,3 +446,40 @@ FIX (wide_no_number, 5,
       CHECK (wcstold (texts[i], &end) == 0 && end == texts[i]);
     }
 }
+
+/* Check that the wide functions all find the number 1.5, with n characters. */
+static void
+check_wide (const wchar_t *text, int n)
+{
+  wchar_t *end;
+  errno = 0;
+  CHECK (wcstod (text, &end) == 1.5 && end == text + n);
+  CHECK (wcstof (text, &end) == 1.5 && end == text + n);
+  CHECK (wcstold (text, &end) == 1.5 && end == text + n);
+  CHECK (errno == 0);
+}
+
+FIX (wide_text_behind, 5,
+     "characters behind a wide number needn't exist in the locale's charset")
+{
+  static const char *const locales[] = { "C", "en_US.ISO-8859-1", "C.UTF-8" };
+  for (int i = 0; i < 3; i++)
+    {
+      if (setlocale (LC_ALL, locales[i]))
+	{
+	  check_wide (L"1.5\x20ac", 3);
+	  check_wide (L"1.5 \x20ac", 3);
+	  check_wide (L" +.15e1\xd55c\xae00", 7);
+	  check_wide (L"0x1.8p0 or so \x20ac", 7);
+	}
+    }
+}
+
+TEST (wide_long_decimal_point, 5,
+      "wide functions accept a decimal point that isn't ASCII")
+{
+  use_long_decimal_point ();
+  check_wide (L"1\x66b" L"5", 3);
+  check_wide (L" 1\x66b" L"500000000000000000000000 \x66b", 27);
+  check_wide (L"1\x66b" L"5\x66b" L"5", 3);
+}
