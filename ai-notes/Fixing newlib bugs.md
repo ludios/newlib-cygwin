@@ -11,7 +11,7 @@ An earlier search in 41 suspicious newlib files found 184 bugs, 180 of which aff
 - At the end, with everything together: `./build-dll`, `./test-dll`, `./test-dll -o` for the new programs, then `review-commits 1b838fa2e1b8..LAST` (once), and fix what is worth it.
 - Then update `README.md` (it says that all changes are in `winsup/cygwin/`; so does AGENTS.md), "What the tests cover.md" (the number of tests), and turn this file into a list of the newlib bugs that are left, and why.
 
-- Put the finished groups together in `copies/all` first (`git cherry-pick 1b838fa2e1b8..GROUP` there, after `git fetch ../GROUP GROUP`), and run `./build-dll` and `./test-dll` there. Only then apply everything here. Done: ./test-dll passed there with everything, and 169 commits are applied here (53520324e..07b4d9d9a). Next: review-commits, then the documentation.
+- Put the finished groups together in `copies/all` first (`git cherry-pick 1b838fa2e1b8..GROUP` there, after `git fetch ../GROUP GROUP`), and run `./build-dll` and `./test-dll` there. Only then apply everything here. Done: ./test-dll passed there with everything, and 169 commits are applied here (53520324e..07b4d9d9a). review-commits runs since 12:40 UTC in four ranges (53520324e587..e195738c2945, 646eb7440564..21231c7ffda2, e195738c2945..646eb7440564, 21231c7ffda2..07b4d9d9acdb; results in ~/.ai-code-reviews). Next: act on them once, then the documentation.
 
 ## Groups
 
