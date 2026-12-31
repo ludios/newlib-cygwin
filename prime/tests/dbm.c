@@ -360,6 +360,24 @@ FIX (full, 10, "if there are no more pages, only the last dbm_store() fails")
   CHECK (has (db, neighbor (3), 10000));
 }
 
+FIX (store_fetched, 10, "dbm_store() can store what dbm_fetch() returned")
+{
+  int sizes[] = { 100, 200, 300, 0 };
+  DBM *db = create_db ();
+  store_neighbors (db, sizes);
+  datum found = dbm_fetch (db, neighbor (0));
+  found.dsize = 50;
+  CHECK (dbm_store (db, neighbor (0), found, DBM_REPLACE) == 0);
+  found = dbm_fetch (db, neighbor (0));
+  CHECK (found.dsize == 50);
+  CHECK (memcmp (found.dptr, value (100).dptr, 50) == 0);
+  /* The same with a key */
+  store (db, dbm_firstkey (db), 400);
+  CHECK (count_keys (db) == 3);
+  CHECK (has (db, neighbor (0), 400) + has (db, neighbor (1), 400)
+	 + has (db, neighbor (2), 400) == 1);
+}
+
 /*** Finding records ***/
 
 FIX (key_before_hole, 10, "dbm_fetch() doesn't read beyond the end of a key")
@@ -452,6 +470,21 @@ FIX (iterate_and_delete, 10, "a loop over all keys can delete them")
     }
   CHECK (count == 200);
   CHECK (!dbm_firstkey (db).dptr);
+}
+
+FIX (iterate_and_replace, 10, "a loop over all keys can replace the values")
+{
+  int count = 0;
+  DBM *db = create_db ();
+  store_numbers (db, 200);
+  for (datum key = dbm_firstkey (db); key.dptr; key = dbm_nextkey (db))
+    {
+      datum found = dbm_fetch (db, key);
+      CHECK (found.dsize == 1 && *(char *) found.dptr != 'x');
+      CHECK (dbm_store (db, key, text ("x"), DBM_REPLACE) == 0);
+      count++;
+    }
+  CHECK (count == 200);
 }
 
 #endif

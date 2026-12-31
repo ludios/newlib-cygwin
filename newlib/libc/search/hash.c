@@ -653,7 +653,8 @@ hash_access(
 	BUFHEAD *bufp, *save_bufp;
 	__uint16_t *bp;
 	int n, ndx, off, size;
-	char *kp;
+	char *kp, *copy;
+	DBT new_key, new_val;
 	__uint16_t pageno;
 
 #ifdef HASH_STATISTICS
@@ -755,11 +756,34 @@ found:
 		}
 		break;
 	case HASH_PUT:
-		if ((__delpair(hashp, rbufp, ndx)) ||
-		    (__addel(hashp, rbufp, key, val))) {
+		bp = (__uint16_t *)rbufp->page;
+		if (bp[ndx + 1] >= REAL_KEY &&
+		    val->size == bp[ndx] - bp[ndx + 1]) {
+			memmove(rbufp->page + bp[ndx + 1], val->data,
+			    val->size);
+			rbufp->flags |= BUF_MOD;
+			break;
+		}
+		/*
+		 * The program can have got the key and the data from a
+		 * previous call, so they can point into the pages that
+		 * __delpair changes.
+		 */
+		if (!(copy = (char *)malloc(key->size + val->size))) {
 			save_bufp->flags &= ~BUF_PIN;
 			return (ERROR);
 		}
+		new_key.data = memcpy(copy, key->data, key->size);
+		new_key.size = key->size;
+		new_val.data = memcpy(copy + key->size, val->data, val->size);
+		new_val.size = val->size;
+		if ((__delpair(hashp, rbufp, ndx)) ||
+		    (__addel(hashp, rbufp, &new_key, &new_val))) {
+			free(copy);
+			save_bufp->flags &= ~BUF_PIN;
+			return (ERROR);
+		}
+		free(copy);
 		break;
 	case HASH_DELETE:
 		if (__delpair(hashp, rbufp, ndx))
