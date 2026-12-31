@@ -564,7 +564,7 @@ __SVFWSCANF_R (struct _reent *rptr,
 	  if (wi != c)
 	    {
 	      _ungetwc_r (rptr, wi, fp);
-	      goto input_failure;
+	      goto match_failure;
 	    }
 	  nread++;
 	  continue;
