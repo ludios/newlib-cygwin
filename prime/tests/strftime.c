@@ -297,3 +297,27 @@ FIX (digits_century, 10, "%OC writes digits of the locale, as in Burmese dates")
   CHECK (strncmp (date, "၂၀၂၆ ", strlen ("၂၀၂၆ ")) == 0);
   CHECK (writes (&before, "%OC", "-6"));
 }
+
+#ifdef __CYGWIN__
+FIX (era_leak, 10, "%EY doesn't leak memory for a year before all eras")
+{
+  struct tm tm = TM (-600, 1, 5, 7, 8, 9);
+  use_locale ("th_TH.UTF-8");
+  CHECK (writes (&tm, "%EY", "-600"));
+  size_t used = mallinfo ().uordblks;
+  for (int i = 0; i < 100; i++)
+    {
+      CHECK (writes (&tm, "%EY", "-600"));
+    }
+  CHECK (mallinfo ().uordblks - used < 1000);
+}
+#endif
+
+TEST (eras, 10, "%EC, %Ey and %EY write the era")
+{
+  struct tm tm = TM (2019, 5, 1, 7, 8, 9);
+  use_locale ("ja_JP.UTF-8");
+  CHECK (writes (&tm, "%EY", "令和元年"));
+  tm = TM (2019, 4, 30, 7, 8, 9);
+  CHECK (writes (&tm, "%EC|%Ey|%EY", "平成|31|平成31年"));
+}

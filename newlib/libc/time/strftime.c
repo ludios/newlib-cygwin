@@ -554,6 +554,7 @@ get_era_info (const struct tm *tim_p, const char *era)
       if (era)
 	++era;
     }
+  free (ei);
   return NULL;
 }
 
