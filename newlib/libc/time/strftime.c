@@ -468,7 +468,6 @@ get_era_info (const struct tm *tim_p, const char *era)
 	    ++etm.tm_year;
 	  etm.tm_mon = ERA_STRTOL (c + 1, &c, 10) - 1;
 	  etm.tm_mday = ERA_STRTOL (c + 1, &c, 10);
-	  etm.tm_mday = 31;
 	  etm.tm_hour = 23;
 	  etm.tm_min = etm.tm_sec = 59;
 	  era = c + 1;
