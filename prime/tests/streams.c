@@ -363,6 +363,40 @@ TEST (exit_doesnt_wait, 30, "exit() and fflush(NULL) don't, either")
 }
 #endif
 
+/* Opening the FIFO waits until a signal interrupts it. */
+static void *
+reopen_fifo (void *f)
+{
+  CHECK (!freopen ("fifo", "r", f) && errno == EINTR);
+  return NULL;
+}
+
+static void *
+fork_child (void *arg UNUSED)
+{
+  pid_t pid = fork ();
+  if (pid == 0)
+    {
+      _exit (0);
+    }
+  CHECK (succeeds (pid));
+  return NULL;
+}
+
+FIX (reopen_fails, 30, "fork() during a freopen() that fails doesn't hang")
+{
+  FILE *f = fopen ("file", "w");
+  CHECK (f && mkfifo ("fifo", 0600) == 0);
+  handle_signal (SIGUSR1, count_signal, 0);
+  pthread_t reopener = start_thread (reopen_fifo, f);
+  sleep_ms (100);
+  pthread_t forker = start_thread (fork_child, NULL);
+  sleep_ms (100);
+  CHECK (pthread_kill (reopener, SIGUSR1) == 0);
+  CHECK (ends (reopener, 10000) && ends (forker, 10000));
+  CHECK (fopen ("file", "r"));
+}
+
 /* Open streams whose data is on the stack of this thread. */
 static void *
 keep_streams (void *fds)
