@@ -16,9 +16,13 @@
  * Gamma function. Returns gamma(x)
  *
  * Method: See __ieee754_lgamma_r
+ *
+ * Special cases:
+ *	tgamma(x) = NaN for negative integers and -Inf, with an invalid exception
  */
 
 #include "fdlibm.h"
+#include "math_config.h"
 
 #ifdef __STDC__
 	double __ieee754_tgamma(double x)
@@ -28,7 +32,10 @@
 #endif
 {
 	int signgam_local;
-	double y = __ieee754_exp(__ieee754_lgamma_r(x, &signgam_local));
+	double y;
+	if (x < 0.0 && floor(x) == x)
+		return __math_invalid(x);
+	y = __ieee754_exp(__ieee754_lgamma_r(x, &signgam_local));
 	if (signgam_local < 0)
 		y = -y;
 	return y;

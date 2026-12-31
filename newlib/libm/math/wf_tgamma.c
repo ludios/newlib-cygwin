@@ -31,10 +31,12 @@
 #else
 	if(_LIB_VERSION == _IEEE_) return y;
 
-	if(x < 0.0 && floor(x)==x)
+	if(!finite(y) || y == 0.0f) {
+	  if(x < 0.0 && floor(x)==x)
 	    errno = EDOM;
 	  else if (finite(x))
 	    errno = ERANGE;
+	}
 	return y;
 #endif
 }
