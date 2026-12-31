@@ -321,3 +321,18 @@ TEST (too_long, 60, "swprintf() fails if the text doesn't fit")
   CHECK (swprintf (wide_text, 5, L"%s", "hello") == -1 && errno == EOVERFLOW);
 #endif
 }
+
+/*** Numbers ***/
+
+#ifdef __CYGWIN__
+/* On Linux, a character can't be split into two wide ones. */
+FIX (hidden_state, 60, "wprintf() doesn't use the hidden state of mbsrtowcs()")
+{
+  const char *string = "\xf0\x9f\x98\x80!";
+  wchar_t c;
+  CHECK (setlocale (LC_ALL, "C.UTF-8"));
+  CHECK (mbsrtowcs (&c, &string, 1, NULL) == 1 && c == 0xd83d);
+  CHECK (wide ("123.25 1.5e+10", "%.2f %Lg", 123.25, 1.5e10L));
+  CHECK (mbsrtowcs (&c, &string, 1, NULL) == 1 && c == 0xde00);
+}
+#endif
