@@ -18,7 +18,7 @@ argz_extract (char *argz,
   const size_t count = argz_count(argz, argz_len);
 
   if (argz_len > 1)
-    for (i = argz_len - 2; i > 0; i--)
+    for (i = argz_len - 1; i-- > 0; )
       {
 	if (argz[i] == '\0')
 	  {
