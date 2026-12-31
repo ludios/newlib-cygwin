@@ -501,4 +501,15 @@ FIX (write_only, 10, "dbm_open() accepts O_WRONLY")
   CHECK (has (db, text ("other"), 2));
 }
 
+FIX (create_errno, 10, "creating a database doesn't set errno to 0")
+{
+  /* Cygwin sets it to 0 for a relative path. */
+  char path[PATH_MAX + 5];
+  CHECK (getcwd (path, PATH_MAX));
+  strcat (path, "/test");
+  errno = EINTR;
+  CHECK (dbm_open (path, O_RDWR | O_CREAT, 0600));
+  CHECK (errno != 0);
+}
+
 #endif

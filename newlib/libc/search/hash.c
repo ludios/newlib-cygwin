@@ -135,17 +135,7 @@ __hash_open (const char *file,
 	 */
 	hashp->flags = flags;
 
-	new_table = 0;
-	if (!file || (flags & O_TRUNC) ||
-#ifdef __USE_INTERNAL_STAT64
-	    (_stat64_r(_REENT, file, &statbuf) && (errno == ENOENT))) {
-#else
-	    (_stat_r(_REENT, file, &statbuf) && (errno == ENOENT))) {
-#endif
-		if (errno == ENOENT)
-			errno = 0; /* Just in case someone looks at errno */
-		new_table = 1;
-	}
+	new_table = !file || (flags & O_TRUNC);
 	if (file) {
 		if ((hashp->fp = open(file, flags, mode)) == -1)
 			RETURN_ERROR(errno, error0);
