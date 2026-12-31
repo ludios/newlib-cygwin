@@ -79,6 +79,7 @@ Supporting OS subroutines required: <<close>>, <<fstat>>, <<isatty>>,
 */
 
 #include <_ansi.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "local.h"
@@ -106,7 +107,7 @@ setvbuf (register FILE * fp,
    * when setting _IONBF.
    */
   if (mode != _IONBF)
-    if ((mode != _IOFBF && mode != _IOLBF) || (int)(_POINTER_INT) size < 0)
+    if ((mode != _IOFBF && mode != _IOLBF) || size > INT_MAX)
       return (EOF);
 
 

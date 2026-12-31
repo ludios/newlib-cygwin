@@ -626,6 +626,17 @@ TEST (write_text, 10, "Text files have \"\\r\\n\" at the end of a line")
 }
 #endif
 
+FIX (huge_buffer, 10, "fwrite() works after setvbuf() with a size of 4 GiB")
+{
+  static char buffer[BUFSIZ];
+  FILE *f = fopen ("file", "w");
+  CHECK (f);
+  /* It may refuse that, or not. */
+  setvbuf (f, buffer, _IOFBF, (size_t) 1 << 32);
+  CHECK (fwrite ("abc", 1, 3, f) == 3 && fclose (f) == 0);
+  CHECK (file_is ("file", "abc"));
+}
+
 static size_t written;
 
 static ssize_t
