@@ -163,6 +163,18 @@ FIX (many_digits_below_power_of_2, 10,
   CHECK (survive_below_powers_of_2 (40));
 }
 
+FIX (toward_zero_below_power_of_2, 5,
+     "strtold() doesn't hang when it rounds 0.999... toward zero")
+{
+  static const char *const text = "0.99999999999999999999999999999999999";
+  CHECK (fesetround (FE_TOWARDZERO) == 0);
+  CHECK (strtold (text, NULL) == 0xf.fffffffffffffffp-4L);
+  CHECK (fesetround (FE_DOWNWARD) == 0);
+  CHECK (strtold (text, NULL) == 0xf.fffffffffffffffp-4L);
+  CHECK (fesetround (FE_UPWARD) == 0);
+  CHECK (strtold (text, NULL) == 1);
+}
+
 /*** float ***/
 
 FIX (float_range, 5,

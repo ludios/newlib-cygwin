@@ -857,14 +857,7 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 					goto adj1;
 					}
 				irv |= STRTOG_Inexlo;
-				if (rve1 == emin)
-					goto adj1;
-				for(i = 0, j = nbits; j >= ULbits;
-						i++, j -= ULbits) {
-					if (rvb->_x[i] & ALL_ON)
-						goto adj1;
-					}
-				if (j > 1 && lo0bits(rvb->_x + i) < j - 1)
+				if (rve1 == emin || bbbits > 1)
 					goto adj1;
 				rve = rve1 - 1;
 				rvb = set_ones(p, rvb, rvbits = nbits);
