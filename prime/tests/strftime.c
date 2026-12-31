@@ -155,6 +155,18 @@ FIX (zero_size, 10, "strftime() with a size of 0 writes nothing, and returns 0")
   CHECK (wcscmp (wide, L"xxx") == 0);
 }
 
+FIX (huge_size, 10, "strftime() accepts any size")
+{
+  struct tm tm = TM (2026, 1, 5, 7, 8, 9);
+  const volatile size_t size = SIZE_MAX;
+  char result[100];
+  wchar_t wide[100];
+  CHECK (strftime (result, size, "%a %H %F", &tm) == 17);
+  CHECK (strcmp (result, "Mon 07 2026-01-05") == 0);
+  CHECK (wcsftime (wide, size / sizeof *wide, L"%a %H %F", &tm) == 17);
+  CHECK (wcscmp (wide, L"Mon 07 2026-01-05") == 0);
+}
+
 FIX (seconds, 10, "%s writes what mktime() returns")
 {
   static const time_t times[] = {

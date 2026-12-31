@@ -699,6 +699,9 @@ __strftime (CHAR *s, size_t maxsize, const CHAR *format,
 
   if (maxsize == 0)
     return 0;
+  /* snprintf and swprintf fail if the size is larger than this.  */
+  if (maxsize > INT_MAX / sizeof (CHAR))
+    maxsize = INT_MAX / sizeof (CHAR);
 
   for (;;)
     {
