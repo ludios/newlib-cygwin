@@ -1825,14 +1825,20 @@ get_arg (struct _reent *data,
   while (*fmt && n >= numargs)
     {
 # ifdef _MB_CAPABLE
-      while ((nbytes = __MBTOWC (data, &wc, fmt, MB_CUR_MAX, &wc_state)) > 0)
+      while ((nbytes = __MBTOWC (data, &wc, fmt, MB_CUR_MAX, &wc_state)) != 0)
 	{
-	  fmt += nbytes;
-	  if (wc == '%')
+	  if (nbytes < 0)
+	    {
+	      /* Wave invalid chars through. */
+	      memset (&wc_state, '\0', sizeof (wc_state));
+	      nbytes = 1;
+	    }
+	  else if (wc == '%')
 	    break;
+	  fmt += nbytes;
 	}
 
-      if (nbytes <= 0)
+      if (nbytes == 0)
 	break;
 # else
       while (*fmt != '\0' && *fmt != '%')
@@ -1840,9 +1846,9 @@ get_arg (struct _reent *data,
 
       if (*fmt == '\0')
 	break;
+# endif /* ! _MB_CAPABLE */
 
       fmt++;
-# endif /* ! _MB_CAPABLE */
       state = START;
       flags = 0;
       pos = -1;

@@ -100,3 +100,11 @@ FIX (numbered_hhn, 60, "arguments with numbers can have the modifier hh")
 	       LONG_1));
   CHECK (count[0] == 4 && count[1] == 77);
 }
+
+/* E.g. from a message catalog in another charset */
+FIX (numbered_after_invalid, 60, "bytes that aren't a character don't matter")
+{
+  CHECK (setlocale (LC_ALL, "C.UTF-8"));
+  CHECK (narrow ("K\xf6ln: hello, K\xf6ln: world", "K\xf6ln: %1$s, K\xf6ln: %2$s",
+		 "hello", "world"));
+}
