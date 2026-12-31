@@ -487,4 +487,18 @@ FIX (iterate_and_replace, 10, "a loop over all keys can replace the values")
   CHECK (count == 200);
 }
 
+/*** Opening and closing ***/
+
+FIX (write_only, 10, "dbm_open() accepts O_WRONLY")
+{
+  DBM *db = open_db (O_WRONLY | O_CREAT);
+  store (db, text ("key"), 1);
+  dbm_close (db);
+  db = open_db (O_WRONLY);
+  store (db, text ("other"), 2);
+  db = reopen (db);
+  CHECK (has (db, text ("key"), 1));
+  CHECK (has (db, text ("other"), 2));
+}
+
 #endif

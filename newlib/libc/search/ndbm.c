@@ -45,6 +45,7 @@ __FBSDID("$FreeBSD$ : src/lib/libc/db/hash/ndbm.c Nov 20 19:49:47 2017 UTC by pf
 
 #include <sys/param.h>
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
@@ -79,6 +80,10 @@ dbm_open(const char *file, int flags, mode_t mode)
 	}
 	(void)strcpy(path, file);
 	(void)strcat(path, DBM_SUFFIX);
+	if ((flags & O_ACCMODE) == O_WRONLY) {
+		flags &= ~O_WRONLY;
+		flags |= O_RDWR;
+	}
 	return ((DBM *)__hash_open(path, flags, mode, 0, &info));
 }
 
