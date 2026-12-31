@@ -11,6 +11,7 @@
    2005-05-09
 */
 
+#include <errno.h>
 #include <math.h>
 
 long double
@@ -65,6 +66,12 @@ nextafterl (long double x, long double y)
   if (u.parts.expn & 0x7fff)
     u.parts.mantissa |=  normal_bit;
 
+  if (!isnormal (u.ld))
+    {
+      /* Raise the overflow or underflow flag.  */
+      volatile long double t __attribute__ ((unused)) = x * x;
+      errno = ERANGE;
+    }
   return u.ld;
 # endif /* __SIZEOF_LONG_DOUBLE__ == __SIZEOF_DOUBLE__ */
 }

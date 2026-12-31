@@ -11,6 +11,7 @@
    2005-05-10
 */
 
+#include <errno.h>
 #include <math.h>
 
 double
@@ -43,5 +44,11 @@ nexttoward (double x, long double y)
     u.ll++;
   else
     u.ll--;
+  if (!isnormal (u.d))
+    {
+      /* Raise the overflow or underflow flag.  */
+      volatile double t __attribute__ ((unused)) = x * x;
+      errno = ERANGE;
+    }
   return u.d;
 }

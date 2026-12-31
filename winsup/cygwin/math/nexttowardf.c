@@ -11,6 +11,7 @@
    2005-05-10
 */
 
+#include <errno.h>
 #include <math.h>
 
 float
@@ -39,5 +40,11 @@ nexttowardf (float x, long double y)
     u.i++;
   else
     u.i--;
+  if (!isnormal (u.f))
+    {
+      /* Raise the overflow or underflow flag.  */
+      volatile float t __attribute__ ((unused)) = x * x;
+      errno = ERANGE;
+    }
   return u.f;
 }
