@@ -1005,11 +1005,11 @@ __SVFSCANF_R (struct _reent *rptr,
 			width -= 1;
                       if (!(flags & SUPPRESS))
 			{
+			  wcp++;
 #ifdef _WANT_IO_POSIX_EXTENSIONS
 			  wcp_siz = realloc_m_ptr (wchar_t, wcp, wcp0, wcp_p,
 						   wcp_siz);
 #endif
-			  wcp++;
 			}
                       n = 0;
                     }
