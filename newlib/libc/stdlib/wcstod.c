@@ -226,10 +226,8 @@ _wcstof_r (struct _reent *ptr,
 	const wchar_t *nptr,
 	wchar_t **endptr)
 {
-  double retval = _wcstod_l (ptr, nptr, endptr, __get_current_locale ());
-  if (isnan (retval))
-    return nanf ("");
-  return (float)retval;
+  return _strtod_to_float (ptr, _wcstod_l (ptr, nptr, endptr,
+					   __get_current_locale ()));
 }
 
 #ifndef _REENT_ONLY
@@ -251,31 +249,15 @@ float
 wcstof_l (const wchar_t *__restrict nptr, wchar_t **__restrict endptr,
 	  locale_t loc)
 {
-  double val = _wcstod_l (_REENT, nptr, endptr, loc);
-  if (isnan (val))
-    return nanf ("");
-  float retval = (float) val;
-#ifndef NO_ERRNO
-  if (isinf (retval) && !isinf (val))
-    _REENT_ERRNO(_REENT) = ERANGE;
-#endif
-  return retval;
+  return _strtod_to_float (_REENT, _wcstod_l (_REENT, nptr, endptr, loc));
 }
 
 float
 wcstof (const wchar_t *__restrict nptr,
 	wchar_t **__restrict endptr)
 {
-  double val = _wcstod_l (_REENT, nptr, endptr, __get_current_locale ());
-  if (isnan (val))
-    return nanf ("");
-  float retval = (float) val;
-#ifndef NO_ERRNO
-  if (isinf (retval) && !isinf (val))
-    _REENT_ERRNO(_REENT) = ERANGE;
-#endif
-
-  return retval;
+  return _strtod_to_float (_REENT, _wcstod_l (_REENT, nptr, endptr,
+					      __get_current_locale ()));
 }
 
 #endif

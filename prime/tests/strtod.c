@@ -2,7 +2,9 @@
 
 #include "test.h"
 #include <float.h>
+#include <locale.h>
 #include <math.h>
+#include <wchar.h>
 
 /*** Hexadecimal numbers ***/
 
@@ -76,4 +78,57 @@ TEST (hex_syntax, 5, "hexadecimal numbers end where they should")
       CHECK (strtold (tests[i].text, &end) == tests[i].value);
       CHECK (strcmp (end, tests[i].rest) == 0);
     }
+}
+
+/*** float ***/
+
+FIX (float_range, 5,
+     "all functions for float set errno if a number is too big or small")
+{
+  static const struct
+  {
+    const char *text;
+    const wchar_t *wide;
+    float value;
+    int error;
+  } tests[] = { { "1e-50", L"1e-50", 0, ERANGE },
+		{ "-1e-40", L"-1e-40", -1e-40f, ERANGE },
+		{ "1.401298464324817e-45", L"1.401298464324817e-45",
+		  0x1p-149f, ERANGE },
+		{ "1e-400", L"1e-400", 0, ERANGE },
+		{ "1e39", L"1e39", INFINITY, ERANGE },
+		{ "1e400", L"1e400", INFINITY, ERANGE },
+		{ "0", L"0", 0, 0 }, { "1.5", L"1.5", 1.5, 0 },
+		{ "2e-38", L"2e-38", 2e-38f, 0 }, { "3e38", L"3e38", 3e38f, 0 },
+		{ "-inf", L"-inf", -INFINITY, 0 } };
+  locale_t locale = newlocale (LC_ALL_MASK, "C", (locale_t) 0);
+  CHECK (locale);
+  for (size_t i = 0; i < sizeof tests / sizeof *tests; i++)
+    {
+      errno = 0;
+      CHECK (strtof (tests[i].text, NULL) == tests[i].value);
+      CHECK (errno == tests[i].error);
+      errno = 0;
+      CHECK (strtof_l (tests[i].text, NULL, locale) == tests[i].value);
+      CHECK (errno == tests[i].error);
+      errno = 0;
+      CHECK (wcstof (tests[i].wide, NULL) == tests[i].value);
+      CHECK (errno == tests[i].error);
+      errno = 0;
+      CHECK (wcstof_l (tests[i].wide, NULL, locale) == tests[i].value);
+      CHECK (errno == tests[i].error);
+    }
+}
+
+FIX (float_nan_sign, 5, "the functions for float keep the sign of \"-nan\"")
+{
+  locale_t locale = newlocale (LC_ALL_MASK, "C", (locale_t) 0);
+  CHECK (locale);
+  float values[] = { strtof ("-nan", NULL), strtof_l ("-nan", NULL, locale),
+		     wcstof (L"-nan", NULL), wcstof_l (L"-nan", NULL, locale) };
+  for (int i = 0; i < 4; i++)
+    {
+      CHECK (isnan (values[i]) && signbit (values[i]));
+    }
+  CHECK (isnan (wcstof (L"nan", NULL)) && !signbit (wcstof (L"nan", NULL)));
 }

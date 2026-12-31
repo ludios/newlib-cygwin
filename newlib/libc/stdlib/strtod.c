@@ -1273,6 +1273,30 @@ _strtod_r (struct _reent *ptr,
   return _strtod_l (ptr, s00, se, __get_current_locale ());
 }
 
+static inline int
+isdenormf(float f)
+{
+    union { float f; __uint32_t i; } u;
+    u.f = f;
+    return (u.i & 0x7f800000) == 0;
+}
+
+/* Round a result of _strtod_l to a float.  This returns the same NaN for all
+   NaNs, except for the sign.  */
+float
+_strtod_to_float (struct _reent *ptr, double val)
+{
+  if (isnan (val))
+    return signbit (val) ? -nanf ("") : nanf ("");
+  float retval = (float) val;
+#ifndef NO_ERRNO
+  /* isdenormf is also true for 0.  */
+  if ((isinf (retval) && !isinf (val)) || (isdenormf (retval) && val != 0))
+    _REENT_ERRNO(ptr) = ERANGE;
+#endif
+  return retval;
+}
+
 #ifndef _REENT_ONLY
 
 double
@@ -1290,52 +1314,15 @@ strtod (const char *__restrict s00, char **__restrict se)
 float
 strtof_l (const char *__restrict s00, char **__restrict se, locale_t loc)
 {
-  double val = _strtod_l (_REENT, s00, se, loc);
-  if (isnan (val))
-    return signbit (val) ? -nanf ("") : nanf ("");
-  float retval = (float) val;
-#ifndef NO_ERRNO
-  if (isinf (retval) && !isinf (val))
-    _REENT_ERRNO(_REENT) = ERANGE;
-#endif
-  return retval;
-}
-
-/*
- * These two functions are not quite correct as they return true for
- * zero, however they are 'good enough' for the test in strtof below
- * as we only need to know whether the double test is false when
- * the float test is true.
- */
-static inline int
-isdenorm(double d)
-{
-    U u;
-    dval(u) = d;
-    return (dword0(u) & Exp_mask) == 0;
-}
-
-static inline int
-isdenormf(float f)
-{
-    union { float f; __uint32_t i; } u;
-    u.f = f;
-    return (u.i & 0x7f800000) == 0;
+  return _strtod_to_float (_REENT, _strtod_l (_REENT, s00, se, loc));
 }
 
 float
 strtof (const char *__restrict s00,
 	char **__restrict se)
 {
-  double val = _strtod_l (_REENT, s00, se, __get_current_locale ());
-  if (isnan (val))
-    return signbit (val) ? -nanf ("") : nanf ("");
-  float retval = (float) val;
-#ifndef NO_ERRNO
-  if ((isinf (retval) && !isinf (val)) || (isdenormf(retval) && !isdenorm(val)))
-    _REENT_ERRNO(_REENT) = ERANGE;
-#endif
-  return retval;
+  return _strtod_to_float (_REENT, _strtod_l (_REENT, s00, se,
+					      __get_current_locale ()));
 }
 
 #endif
