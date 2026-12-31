@@ -42,25 +42,15 @@ _l64a_r (struct _reent *rptr,
 {
   char *ptr;
   char *result;
-  int i, index;
   unsigned long tmp = (unsigned long)value & 0xffffffff;
 
   _REENT_CHECK_MISC(rptr);
   result = _REENT_L64A_BUF(rptr);
   ptr = result;
 
-  for (i = 0; i < 6; ++i)
-    {
-      if (tmp == 0)
-	{
-	  *ptr = '\0';
-	  break;
-	}
-
-      index = tmp & (64 - 1);
-      *ptr++ = R64_ARRAY[index];
-      tmp >>= 6;
-    }
+  for (; tmp != 0; tmp >>= 6)
+    *ptr++ = R64_ARRAY[tmp & (64 - 1)];
+  *ptr = '\0';
 
   return result;
 }
