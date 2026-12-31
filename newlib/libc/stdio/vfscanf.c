@@ -432,6 +432,8 @@ __SVFSCANF_R (struct _reent *rptr,
 #ifdef _WANT_IO_POSIX_EXTENSIONS
   /* POSIX requires that fscanf frees all allocated strings from 'm'
      conversions in case it returns EOF.  m_ptr is used to keep track.
+     In case it returns something else, only the string of a conversion that
+     has failed is freed, as in glibc.
      It will be allocated on the stack the first time an 'm' conversion
      takes place, and it will be free'd on return from the function.
      This implementation tries to save space by only allocating 8
@@ -443,6 +445,7 @@ __SVFSCANF_R (struct _reent *rptr,
     void ***m_arr;		/* Array of pointer args to 'm' conversion */
     uint16_t m_siz;		/* Number of slots in m_arr */
     uint16_t m_cnt;		/* Number of valid entries in m_arr */
+    uint16_t m_busy;		/* 1 until the last one is converted, or 0 */
   } *m_ptr = NULL;
   #define init_m_ptr()							\
     do									\
@@ -453,6 +456,7 @@ __SVFSCANF_R (struct _reent *rptr,
 	    m_ptr->m_arr = NULL;					\
 	    m_ptr->m_siz = 0;						\
 	    m_ptr->m_cnt = 0;						\
+	    m_ptr->m_busy = 0;						\
 	  }								\
       }									\
     while (0)
@@ -476,6 +480,7 @@ __SVFSCANF_R (struct _reent *rptr,
 	    m_ptr->m_siz += 8;						\
 	  }								\
 	m_ptr->m_arr[m_ptr->m_cnt++] = (void **) (arg);				\
+	m_ptr->m_busy = 1;						\
       }									\
     while (0)
   #define alloc_m_ptr(_type, _p, _p0, _p_p, _w)				\
@@ -519,6 +524,8 @@ __SVFSCANF_R (struct _reent *rptr,
   #define shrink_m_ptr(_type, _p_p, _w, _cw)				\
     ({									\
 	size_t _nw = (_w);						\
+	if (_p_p)							\
+	  m_ptr->m_busy = 0;						\
 	if (_p_p && _nw < _cw)						\
 	  {								\
 	    _type *_np_p = (_type *)					\
@@ -532,14 +539,11 @@ __SVFSCANF_R (struct _reent *rptr,
       {									\
 	if (m_ptr)							\
 	  {								\
-	    if (nassigned == EOF)					\
+	    int i = nassigned == EOF ? 0 : m_ptr->m_cnt - m_ptr->m_busy; \
+	    for (; i < m_ptr->m_cnt; ++i)				\
 	      {								\
-		int i;							\
-		for (i = 0; i < m_ptr->m_cnt; ++i)			\
-		  {							\
-		    free (*m_ptr->m_arr[i]);				\
-		    *m_ptr->m_arr[i] = NULL;				\
-		  }							\
+		free (*m_ptr->m_arr[i]);				\
+		*m_ptr->m_arr[i] = NULL;				\
 	      }								\
 	    if (m_ptr->m_arr)						\
 	      free (m_ptr->m_arr);					\

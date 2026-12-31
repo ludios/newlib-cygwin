@@ -299,3 +299,37 @@ FIX (m_room, 5, "%mc doesn't write beyond the end of its block")
 	}
     }
 }
+
+FIX (m_failed, 5, "%m stores NULL if the conversion fails")
+{
+  char *s = invalid, *t = invalid;
+  wchar_t *w = invalid;
+  int i;
+  CHECK (swscanf (L"123", L"%m[abc]", &s) == 0 && s == NULL);
+  CHECK (swscanf (L"123", L"%ml[abc]", &w) == 0 && w == NULL);
+  s = invalid, w = invalid;
+  CHECK (swscanf (L"5", L"%d%mc", &i, &s) == 1 && s == NULL);
+  CHECK (swscanf (L"5", L"%d%mlc", &i, &w) == 1 && w == NULL);
+  CHECK (swscanf (L"ab 12", L"%ms %m[ab]", &s, &t) == 1 && t == NULL);
+  CHECK (strcmp (s, "ab") == 0);
+  free (s);
+}
+
+TEST (m_mixed, 5, "%m keeps what it has read if another conversion fails")
+{
+  char *s[10];
+  wchar_t *w;
+  int i;
+  CHECK (swscanf (L"a bc x", L"%ms %mls %d", &s[0], &w, &i) == 2);
+  CHECK (strcmp (s[0], "a") == 0 && wcscmp (w, L"bc") == 0);
+  free (s[0]);
+  free (w);
+  CHECK (swscanf (L"0123456789 ", L"%mc%mc%mc%mc%mc%mc%mc%mc%mc%mc%d", &s[0],
+		  &s[1], &s[2], &s[3], &s[4], &s[5], &s[6], &s[7], &s[8],
+		  &s[9], &i) == 10);
+  for (i = 0; i < 10; i++)
+    {
+      CHECK (*s[i] == '0' + i);
+      free (s[i]);
+    }
+}

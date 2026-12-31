@@ -47,3 +47,29 @@ FIX (wide_set_no_match, 5, "%l[ fails if no character matches")
   CHECK (sscanf ("ab123", "%l[abc]%d", w, &i) == 2);
   CHECK (wcscmp (w, L"ab") == 0 && i == 123);
 }
+
+/*** %m ***/
+
+FIX (m_failed, 5, "%m stores NULL if the conversion fails")
+{
+  char *s = invalid, *t = invalid;
+  wchar_t *w = invalid;
+  CHECK (sscanf ("123", "%m[abc]", &s) == 0 && s == NULL);
+  CHECK (sscanf ("123", "%ml[abc]", &w) == 0 && w == NULL);
+  CHECK (sscanf ("ab 12", "%ms %m[ab]", &s, &t) == 1 && t == NULL);
+  CHECK (strcmp (s, "ab") == 0);
+  free (s);
+}
+
+TEST (m_mixed, 5, "%m keeps what it has read if another conversion fails")
+{
+  char *s, *t;
+  wchar_t *w;
+  int i;
+  CHECK (sscanf ("a bc 12 x", "%ms %mls %m[12] %d", &s, &w, &t, &i) == 3);
+  CHECK (strcmp (s, "a") == 0 && wcscmp (w, L"bc") == 0);
+  CHECK (strcmp (t, "12") == 0);
+  free (s);
+  free (t);
+  free (w);
+}
