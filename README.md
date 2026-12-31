@@ -99,7 +99,7 @@ This needs Docker, and nothing else. It takes a few minutes the first time, and 
 
 The script finds your Cygwin by itself, whether it is in `C:\cygwin64`, `C:\cygwin`, or elsewhere. If it doesn't, give it the directory: `install.cmd D:\cygwin64`. It shows which programs still use Cygwin, if any, and can end them. It keeps the DLL that it replaces, and puts it back by itself if Cygwin programs don't start with the new one.
 
-To check that the fixes work, run `test/test-pty.exe` from `dist/` in a Cygwin terminal. It takes about 26 seconds; without the fixes, all 28 of its checks fail. On Windows versions before 10 1803, the two checks of the speed of output fail, too, and before 10 1809, the one of keys typed while a Windows program starts.
+To check that everything works, run `test/run-all` from `dist/` in a Cygwin terminal. It takes about 6 minutes. The most important part is `test/pty`, which takes about a minute. On Windows versions before 10 1809, some of the tests with Windows programs fail, and before 10 1803, the two of the speed of output, too.
 
 To check which DLL you have, run `uname -r`. For this one, it prints something like `3.7.0-dev-704-g83e10cb734f4.x86_64`: the last part is the commit that it was built from.
 

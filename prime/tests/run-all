@@ -1,0 +1,21 @@
+#!/bin/bash
+# Usage: run-all [-o]
+#
+# Runs all test programs in this directory, which ./build-dll has compiled, in
+# this Cygwin. It takes about 6 minutes. If a test fails, run it again with e.g.
+# "./pty -n 10 NAME". test.h describes the options.
+#
+#   -o  this Cygwin has an official DLL, so what this fork fixes should fail
+
+cd "$(dirname "$0")" || exit
+failed=
+for program in *.exe; do
+	[[ $program == random.exe ]] && continue
+	"./$program" "$@" || failed+=" ${program%.exe}"
+done
+echo
+if [[ $failed ]]; then
+	echo "FAILED:$failed"
+	exit 1
+fi
+echo "All passed."
