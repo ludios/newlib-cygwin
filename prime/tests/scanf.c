@@ -1,6 +1,7 @@
 /* scanf.c: sscanf() and fscanf().  See wscanf.c for wide characters. */
 
 #include "test.h"
+#include <stdarg.h>
 #include <wchar.h>
 
 /*** What the format has besides conversions ***/
@@ -72,4 +73,60 @@ TEST (m_mixed, 5, "%m keeps what it has read if another conversion fails")
   free (s);
   free (t);
   free (w);
+}
+
+/*** Widths ***/
+
+/* Read from a pipe that contains "123" and stays open.  Return whether fscanf()
+   is content with that. */
+static bool __attribute__ ((format (scanf, 1, 2)))
+is_enough (const char *format, ...)
+{
+  int fds[2], result;
+  va_list arguments;
+  CHECK (pipe (fds) == 0);
+  FILE *file = fdopen (fds[0], "r");
+  set_nonblocking (fds[0], true);
+  CHECK (file && write (fds[1], "123", 3) == 3);
+  va_start (arguments, format);
+  result = vfscanf (file, format, arguments);
+  va_end (arguments);
+  bool enough = result != EOF && !ferror (file);
+  CHECK (fclose (file) == 0 && close (fds[1]) == 0);
+  return enough;
+}
+
+TEST (width_reached, 5, "%3s doesn't wait for a fourth character")
+{
+  char s[10];
+  CHECK (is_enough ("%3s", s) && strcmp (s, "123") == 0);
+  CHECK (is_enough ("%3[1-3]", s) && strcmp (s, "123") == 0);
+  CHECK (is_enough ("%3c", s) && strcmp (s, "123") == 0);
+}
+
+/* For %3d, scanf() does wait for one, in glibc, too. */
+FIX (float_width_reached, 5, "%3f doesn't wait for a fourth character")
+{
+  float f;
+  CHECK (is_enough ("%3f", &f) && f == 123);
+}
+
+FIX (wide_width_reached, 5, "%3ls doesn't wait for a fourth character")
+{
+  wchar_t w[10] = L"";
+  CHECK (is_enough ("%3ls", w) && wcscmp (w, L"123") == 0);
+  CHECK (is_enough ("%3l[1-3]", w) && wcscmp (w, L"123") == 0);
+  CHECK (is_enough ("%3lc", w) && wcscmp (w, L"123") == 0);
+}
+
+TEST (after_width, 5, "the next conversion goes on where a width has ended")
+{
+  char s[10], c;
+  wchar_t w[10];
+  int i;
+  float f;
+  CHECK (sscanf ("1234567-3x", "%2d%2x%3f%2d%c", &i, &i, &f, &i, &c) == 5);
+  CHECK (f == 567 && i == -3 && c == 'x');
+  CHECK (sscanf ("abcdefghi", "%2s%*2[a-z]%2ls%*2[a-z]%c", s, w, &c) == 3);
+  CHECK (strcmp (s, "ab") == 0 && wcscmp (w, L"ef") == 0 && c == 'i');
 }

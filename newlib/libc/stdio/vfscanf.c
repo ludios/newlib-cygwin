@@ -1010,7 +1010,7 @@ __SVFSCANF_R (struct _reent *rptr,
 			}
                       n = 0;
                     }
-                  if (BufferEmpty)
+                  if (width != 0 && BufferEmpty)
 	            {
                       if (n != 0)
                         goto input_failure;
@@ -1134,7 +1134,7 @@ __SVFSCANF_R (struct _reent *rptr,
 			}
                       n = 0;
                     }
-                  if (BufferEmpty)
+                  if (width != 0 && BufferEmpty)
                     {
                       if (n != 0)
                         goto input_failure;
@@ -1235,7 +1235,7 @@ __SVFSCANF_R (struct _reent *rptr,
               else
 		wcp = GET_ARG (N, ap, wchar_t *);
               n = 0;
-              while (!isspace (*fp->_p) && width != 0)
+              while (width != 0 && !isspace (*fp->_p))
                 {
                   if (n == MB_CUR_MAX)
                     goto input_failure;
@@ -1273,7 +1273,7 @@ __SVFSCANF_R (struct _reent *rptr,
 			}
                       n = 0;
                     }
-                  if (BufferEmpty)
+                  if (width != 0 && BufferEmpty)
                     {
                       if (n != 0)
                         goto input_failure;
@@ -1829,10 +1829,8 @@ __SVFSCANF_R (struct _reent *rptr,
 	    fskip:
 	      width--;
 	      ++nread;
-	      if (--fp->_r > 0)
-		fp->_p++;
-	      else
-	      if (__srefill_r (rptr, fp))
+	      fp->_r--, fp->_p++;
+	      if (width != 0 && BufferEmpty)
 		break;		/* EOF */
 	    }
 	  if (zeroes)
