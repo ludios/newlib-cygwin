@@ -78,27 +78,31 @@ FIX (strptime_seconds, 5, "strptime() reads %s, whatever errno is")
   CHECK (tm.tm_hour == 22 && tm.tm_min == 13 && tm.tm_sec == 20);
 }
 
+/* Wait until the other end of a pipe gets closed. */
 static void *
-return_soon (void *arg)
+wait_for_close (void *arg)
 {
-  usleep (50000);
-  return arg;
+  char c;
+  return read (*(int *) arg, &c, 1) == 0 ? arg : NULL;
 }
 
 FIX (timedjoin, 10, "pthread_timedjoin_np() joins an ended thread at any time")
 {
-  struct timespec past = { 1, 0 };
-  int number;
+  struct timespec past = { 1, 0 }, invalid = { 1, 1000000000 };
+  int ends[2];
   void *result;
-  pthread_t thread = start_thread (return_soon, &number);
+  CHECK (pipe (ends) == 0);
+  pthread_t thread = start_thread (wait_for_close, &ends[0]);
   CHECK (pthread_timedjoin_np (thread, &result, &past) == ETIMEDOUT);
+  CHECK (close (ends[1]) == 0);
   int error;
   for (int i = 0; i < 100; i++)
     {
+      CHECK (pthread_timedjoin_np (thread, &result, &invalid) == EINVAL);
       error = pthread_timedjoin_np (thread, &result, &past);
       if (error != ETIMEDOUT)
 	break;
       usleep (10000);
     }
-  CHECK (error == 0 && result == &number);
+  CHECK (error == 0 && result == &ends[0]);
 }

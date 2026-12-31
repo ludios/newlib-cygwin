@@ -3287,12 +3287,13 @@ pthread_timedjoin_np (pthread_t thread, void **return_val,
 {
   LARGE_INTEGER timeout;
 
-  /* If the thread has ended already, abstime doesn't matter, as in glibc. */
-  int err = pthread_tryjoin_np (thread, return_val);
-  if (err != EBUSY)
-    return err;
-
-  err = pthread_convert_abstime (CLOCK_REALTIME, abstime, &timeout);
+  int err = pthread_convert_abstime (CLOCK_REALTIME, abstime, &timeout);
+  if (err == ETIMEDOUT)
+    {
+      /* A thread that has ended already gets joined, as in glibc. */
+      err = pthread_tryjoin_np (thread, return_val);
+      return err == EBUSY ? ETIMEDOUT : err;
+    }
   if (err)
     return err;
   return pthread::join (&thread, (void **) return_val, &timeout);
