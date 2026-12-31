@@ -938,8 +938,8 @@ __expand_table(
 #ifdef HASH_STATISTICS
 	hash_expansions++;
 #endif
-	new_bucket = ++hashp->MAX_BUCKET;
-	old_bucket = (hashp->MAX_BUCKET & hashp->LOW_MASK);
+	new_bucket = hashp->MAX_BUCKET + 1;
+	old_bucket = (new_bucket & hashp->LOW_MASK);
 
 	new_segnum = new_bucket >> hashp->SSHIFT;
 
@@ -959,6 +959,13 @@ __expand_table(
 		hashp->exsegs++;
 		hashp->nsegs++;
 	}
+
+	/* Get both pages into the cache while an error is still harmless. */
+	if (!__get_buf(hashp, old_bucket, NULL, 0) ||
+	    !__get_buf(hashp, new_bucket, NULL, 0))
+		return (-1);
+
+	hashp->MAX_BUCKET = new_bucket;
 	/*
 	 * If the split point is increasing (MAX_BUCKET's log base 2
 	 * * increases), we need to copy the current contents of the spare

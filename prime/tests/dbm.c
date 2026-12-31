@@ -578,6 +578,27 @@ FIX (failed_swapped_writes, 10, "the same with the other byte order")
   check_errors (open_db (O_RDWR), O_RDONLY);
 }
 
+FIX (failed_growth, 10, "if the table can't grow, no record gets lost")
+{
+  int count = 100;
+  DBM *db = create_db ();
+  store_numbers (db, count);
+  db = reopen (db);
+  /* This reads all pages, but not the one that is missing yet. */
+  CHECK (count_keys (db) == count);
+  set_descriptor (db, O_WRONLY);
+  while (dbm_store (db, number (count), value (1), DBM_REPLACE) == 0)
+    {
+      count++;
+      CHECK (count < 200);
+    }
+  set_descriptor (db, O_RDWR);
+  for (int i = 0; i < count; i++)
+    {
+      CHECK (has (db, number (i), 1));
+    }
+}
+
 /*** Opening and closing ***/
 
 FIX (write_only, 10, "dbm_open() accepts O_WRONLY")
