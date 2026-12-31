@@ -43,8 +43,10 @@ __ssputs_r (struct _reent *ptr,
 			str = (unsigned char *)_realloc_r (ptr, fp->_bf._base,
 					newsize);
 			if (!str) {
-				/* Free unneeded buffer.  */
+				/* Free unneeded buffer, and clear the flag
+				 * to avoid double free in _svfprintf_r. */
 				_free_r (ptr, fp->_bf._base);
+				fp->_flags &= ~__SMBF;
 				goto err;
 			}
 		}

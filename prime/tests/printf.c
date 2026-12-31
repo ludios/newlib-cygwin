@@ -2,6 +2,7 @@
 
 #include "test.h"
 #include <locale.h>
+#include <malloc.h>
 #include <stdarg.h>
 #include <sys/mman.h>
 #include <wchar.h>
@@ -154,6 +155,20 @@ FIX (numbered_too_large, 60, "printf() fails for 0 and above NL_ARGMAX")
       CHECK (swprintf (wide_text, 500, format, "a", 2) == -1);
       CHECK (errno == EINVAL);
     }
+}
+#endif
+
+#ifdef __CYGWIN__
+/* glibc doesn't leak, but mallinfo() is deprecated there. */
+FIX (asprintf_error, 60, "asprintf() doesn't leak memory if it fails")
+{
+  size_t before = mallinfo ().uordblks;
+  char *string;
+  for (int i = 0; i < 1000; i++)
+    {
+      CHECK (asprintf (&string, "%s%ls", "a", L"\u20ac") == -1);
+    }
+  CHECK (mallinfo ().uordblks < before + 10000);
 }
 #endif
 

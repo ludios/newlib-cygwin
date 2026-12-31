@@ -1591,6 +1591,11 @@ invalid:
 #endif
 error:
 	ret = EOF;
+#ifdef STRING_ONLY
+	/* asprintf etc. don't return the buffer now.  */
+	if (fp->_flags & __SMBF)
+		_free_r (data, fp->_bf._base);
+#endif
 finish:
 	if (malloc_buf != NULL)
 		_free_r (data, malloc_buf);
