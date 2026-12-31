@@ -86,7 +86,7 @@ cpow(double complex a, double complex z)
 	x = creal(z);
 	y = cimag(z);
 	absa = cabs(a);
-	if (absa == 0.0) {
+	if (absa == 0.0 && x > 0.0) {
 		return (0.0 + 0.0 * I);
 	}
 	arga = carg(a);
@@ -96,6 +96,7 @@ cpow(double complex a, double complex z)
 		r = r * exp(-y * arga);
 		theta = theta + y * log(absa);
 	}
-	w = CMPLX(r * cos(theta), r * sin(theta));
+	/* r may be infinite, and infinity times zero is NaN.  */
+	w = CMPLX(r * cos(theta), theta == 0.0 ? theta : r * sin(theta));
 	return w;
 }

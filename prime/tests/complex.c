@@ -372,8 +372,17 @@ FIX (clog_infinite, 10, "clog() and cpow() don't replace infinity by a NaN")
 {
   CHECK (BOTH_GIVE (clog, -INFINITY, NAN, INFINITY, NAN));
   CHECK (BOTH_GIVE (clog10, NAN, INFINITY, INFINITY, NAN));
-  CHECK (creal (cpow (unknown (10), 10000)) == INFINITY);
-  CHECK (crealf (cpowf (unknown (10), 10000)) == INFINITY);
+  double complex power = cpow (unknown (10), 10000);
+  float complex power_float = cpowf (unknown (10), 10000);
+  CHECK (creal (power) == INFINITY && cimag (power) == 0);
+  CHECK (crealf (power_float) == INFINITY && cimagf (power_float) == 0);
+}
+
+FIX (cpow_zero, 10, "cpow() of zero and a negative number is infinite")
+{
+  CHECK (creal (cpow (unknown (0), -1)) == INFINITY);
+  CHECK (crealf (cpowf (unknown (0), -1)) == INFINITY);
+  CHECK (cpow (unknown (0), 2) == 0 && cpowf (unknown (0), 2) == 0);
 }
 
 /*** The functions for long double, which have code of their own ***/

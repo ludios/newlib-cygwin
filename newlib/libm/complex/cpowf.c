@@ -44,7 +44,7 @@ cpowf(float complex a, float complex z)
 	x = crealf(z);
 	y = cimagf(z);
 	absa = cabsf(a);
-	if (absa == 0.0f) {
+	if (absa == 0.0f && x > 0.0f) {
 		return (0.0f + 0.0f * I);
 	}
 	arga = cargf(a);
@@ -54,6 +54,7 @@ cpowf(float complex a, float complex z)
 		r = r * expf(-y * arga);
 		theta = theta + y * logf(absa);
 	}
-	w = CMPLXF(r * cosf(theta), r * sinf(theta));
+	/* r may be infinite, and infinity times zero is NaN.  */
+	w = CMPLXF(r * cosf(theta), theta == 0.0f ? theta : r * sinf(theta));
 	return w;
 }
