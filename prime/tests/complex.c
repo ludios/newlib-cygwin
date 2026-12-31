@@ -126,3 +126,76 @@ FIX (catan_pole, 10, "catan() is exact very close to i and -i")
   CHECK (GIVES_FLOAT (catanf, 0x1p-12, 1, 0.78545919855339514,
 		      4.5054566773649348));
 }
+
+/*** Arcus sine and cosine ***/
+
+TEST (casin, 10, "casin(), cacos(), casinh() and cacosh() of ordinary numbers")
+{
+  CHECK (BOTH_GIVE (casin, 1.5, 2, 0.60651151819975475, 1.6224941488715938));
+  CHECK (BOTH_GIVE (cacos, 1.5, 2, 0.96428480859514187, -1.6224941488715938));
+  CHECK (BOTH_GIVE (casinh, 1.5, 2, 1.6004100552346136, 0.88776514618390509));
+  CHECK (BOTH_GIVE (cacosh, 1.5, 2, 1.6224941488715938, 0.96428480859514187));
+  CHECK (BOTH_GIVE (cacosh, 1, 0, 0, 0));
+}
+
+FIX (casin_large, 10, "casin() etc. are exact in both half planes")
+{
+  CHECK (BOTH_GIVE (casin, 0, 0x1p30, 0, 21.487562597358305));
+  CHECK (BOTH_GIVE (casin, 100, 100, 0.78538566339745482, 5.6448909570623843));
+  CHECK (BOTH_GIVE (casinh, 0x1p30, 0, 21.487562597358305, 0));
+  CHECK (BOTH_GIVE (cacos, -0x1p30, 0, M_PI, -21.487562597358305));
+}
+
+FIX (casin_small, 10, "casin() is exact if the imaginary part is small")
+{
+  CHECK (BOTH_GIVE (casin, 0, 0x1p-60, 0, 0x1p-60));
+  CHECK (BOTH_GIVE (casin, 0.5, -0x1p-60, M_PI / 6, -1.0015430658247729e-18));
+  CHECK (BOTH_GIVE (casinh, 0x1p-60, 0, 0x1p-60, 0));
+  CHECK (BOTH_GIVE (cacosh, 1 + 0x1p-20, 0, 0.0013810678222475812, 0));
+}
+
+FIX (casin_cut, 10, "the sign of zero tells casin() the side of a branch cut")
+{
+  CHECK (BOTH_GIVE (casin, 2, 0, M_PI_2, 1.3169578969248167));
+  CHECK (BOTH_GIVE (casin, 2, -0.0, M_PI_2, -1.3169578969248167));
+  CHECK (BOTH_GIVE (casin, -2, 0, -M_PI_2, 1.3169578969248167));
+  CHECK (BOTH_GIVE (casin, -2, -0.0, -M_PI_2, -1.3169578969248167));
+  CHECK (BOTH_GIVE (cacos, 2, 0, 0, -1.3169578969248167));
+  CHECK (BOTH_GIVE (cacos, 2, -0.0, 0, 1.3169578969248167));
+  CHECK (BOTH_GIVE (cacosh, -2, 0, 1.3169578969248167, M_PI));
+  CHECK (BOTH_GIVE (cacosh, -2, -0.0, 1.3169578969248167, -M_PI));
+}
+
+FIX (casin_huge, 10, "casin() etc. of huge and infinite numbers aren't NaN")
+{
+  CHECK (GIVES (casin, 0x1p600, -1, M_PI_2, -416.58145551652713));
+  CHECK (GIVES_FLOAT (casinf, 0x1p80, -1, M_PI_2, -56.14492162535557));
+  CHECK (BOTH_GIVE (casin, INFINITY, 1, M_PI_2, INFINITY));
+  CHECK (BOTH_GIVE (casin, 1, -INFINITY, 0, -INFINITY));
+  CHECK (BOTH_GIVE (cacos, -INFINITY, INFINITY, 3 * M_PI_4, -INFINITY));
+  CHECK (BOTH_GIVE (cacosh, INFINITY, NAN, INFINITY, NAN));
+}
+
+FIX (casin_near_one, 10, "casin() and cacos() are exact close to 1")
+{
+  CHECK (GIVES (casin, 1 - 0x1p-27, 0, 1.5706742564823208, 0));
+  CHECK (GIVES (cacos, 1 - 0x1p-27, 0, 0.00012207031257579123, -0.0));
+  CHECK (GIVES_FLOAT (cacosf, 1 - 0x1p-12, 0, 0.02209753650316094, -0.0));
+  CHECK (GIVES_FLOAT (cacosf, 1 - 0x1p-24, -0x1.8p-24, 0.00040872783927626379,
+		      0.00021874450514003672));
+}
+
+FIX (casin_zeros, 10, "casin() and casinh() keep zeros and their signs")
+{
+  for (int i = 0; i < 2; i++)
+    {
+      double zero = i == 0 ? 0 : -0.0;
+      CHECK (BOTH_GIVE (casin, zero, zero, zero, zero));
+      CHECK (BOTH_GIVE (casin, zero, -zero, zero, -zero));
+      CHECK (BOTH_GIVE (casinh, zero, zero, zero, zero));
+      CHECK (BOTH_GIVE (casinh, zero, -zero, zero, -zero));
+    }
+  CHECK (BOTH_GIVE (casin, 0, NAN, 0, NAN));
+  CHECK (BOTH_GIVE (casinh, NAN, -0.0, NAN, -0.0));
+  CHECK (BOTH_GIVE (cacosh, 0, NAN, NAN, M_PI_2));
+}
