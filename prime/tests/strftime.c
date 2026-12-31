@@ -164,6 +164,25 @@ FIX (seconds, 10, "%s writes what mktime() returns")
   CHECK (writes (&tm, "%s", "1717257600"));
 }
 
+FIX (year_zero, 10, "%Y and %G write a year of 0")
+{
+  struct tm tm = TM (0, 1, 5, 7, 8, 9);
+  CHECK (writes (&tm, "%Y", "0"));
+  CHECK (writes (&tm, "%G", "0"));
+  CHECK (writes (&tm, "%c", "Wed Jan  5 07:08:09 0"));
+  CHECK (writes (&tm, "%4Y %04Y", "0000 0000"));
+}
+
+TEST (short_years, 10, "%Y and %G only add zeros to a year with a width")
+{
+  struct tm tm = TM (7, 3, 1, 7, 8, 9);
+  CHECK (writes (&tm, "%Y %G", "7 7"));
+  CHECK (writes (&tm, "%4Y %06G", "0007 000007"));
+  tm = TM (-4, 3, 1, 7, 8, 9);
+  CHECK (writes (&tm, "%Y %G", "-4 -4"));
+  CHECK (writes (&tm, "%4Y %06G", "-004 -00004"));
+}
+
 FIX (offset, 10, "%z writes the sign of an offset of less than an hour")
 {
   static const char *const cases[][2] = {

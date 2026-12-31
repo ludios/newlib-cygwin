@@ -112,8 +112,7 @@ The week-based year. In the ISO 8601:2000 calendar, week 1 of the year
 includes January 4th, and begin on Mondays. Therefore, if January 1st,
 2nd, or 3rd falls on a Sunday, that day and earlier belong to the last
 week of the previous year; and if December 29th, 30th, or 31st falls
-on Monday, that day and later belong to week 1 of the next year.  For
-consistency with %Y, it always has at least four characters.
+on Monday, that day and later belong to week 1 of the next year.
 Example: "%G" for Saturday 2nd January 1999 gives "1998", and for
 Tuesday 30th December 1997 gives "1998". [tm_year, tm_wday, tm_yday]
 
@@ -230,9 +229,9 @@ The last two digits of the year (from `<<00>>' to `<<99>>'). [tm_year]
 (Implementation interpretation:  always positive, even for negative years.)
 
 o %Y
-The full year, equivalent to <<%C%y>>.  It will always have at least four
-characters, but may have more.  The year is accurate even when tm_year
-added to the offset of 1900 overflows an int. [tm_year]
+The full year, equivalent to <<%C%y>>, but without leading zeros.  The
+year is accurate even when tm_year added to the offset of 1900 overflows
+an int. [tm_year]
 
 o %z
 The offset from UTC.  The format consists of a sign (negative is west of
@@ -963,8 +962,7 @@ recurse:
 	case CQ('G'):
 	  {
 	    /* See the comments for 'C' and 'Y'; this is a variable length
-	       field.  Although there is no requirement for a minimum number
-	       of digits, we use 4 for consistency with 'Y'.  */
+	       field.  */
 	    int sign = tim_p->tm_year < -YEAR_BASE;
 	    int adjust = iso_year_adjust (tim_p);
 	    int century = tim_p->tm_year >= 0
@@ -1003,7 +1001,8 @@ recurse:
 	    if (pad)
 	      *fmt++ = CQ('0');
 	    STRCPY (fmt, CQ(".*u"));
-	    len = snprintf (&s[count], maxsize - count, fmtbuf, width, p_year);
+	    len = snprintf (&s[count], maxsize - count, fmtbuf,
+			    width ? (int) width : 1, p_year);
             if (len < 0  ||  (count+=len) >= maxsize)
               return 0;
 	  }
@@ -1303,8 +1302,8 @@ recurse:
 	      if (pad)
 		*fmt++ = CQ('0');
 	      STRCPY (fmt, CQ(".*u"));
-	      len = snprintf (&s[count], maxsize - count, fmtbuf, width,
-			      year);
+	      len = snprintf (&s[count], maxsize - count, fmtbuf,
+			      width ? (int) width : 1, year);
 	      CHECK_LENGTH ();
 	    }
 	  break;
