@@ -72,6 +72,7 @@ static char sccsid[] = "@(#)hash_bigkey.c	8.3 (Berkeley) 5/31/94";
 
 static int collect_key(HTAB *, BUFHEAD *, int, DBT *);
 static int collect_data(HTAB *, BUFHEAD *, int);
+static BUFHEAD *next_big_page(HTAB *, BUFHEAD *);
 
 /*
  * Big_insert
@@ -306,7 +307,7 @@ __find_bigpair(
 			return (-2);
 		kkey += bytes;
 		ksize -= bytes;
-		bufp = __get_buf(hashp, bp[ndx + 2], bufp, 0);
+		bufp = next_big_page(hashp, bufp);
 		if (!bufp)
 			return (-3);
 		p = bufp->page;
@@ -321,6 +322,31 @@ __find_bigpair(
 		return (-2);
 	} else
 		return (ndx);
+}
+
+/*
+ * Return the buffer of the next page of a big pair, or NULL if there is an
+ * error.  If the disk was full, that page can be missing in the file, which
+ * looks like an empty page.
+ */
+static BUFHEAD *
+next_big_page(
+	HTAB *hashp,
+	BUFHEAD *bufp
+)
+{
+	__uint16_t *bp;
+
+	bp = (__uint16_t *)bufp->page;
+	bufp = __get_buf(hashp, bp[bp[0] - 1], bufp, 0);
+	if (!bufp)
+		return (NULL);
+	bp = (__uint16_t *)bufp->page;
+	if (bp[0] < 2 || bp[2] == OVFLPAGE || bp[2] >= REAL_KEY) {
+		errno = EFTYPE;
+		return (NULL);
+	}
+	return (bufp);
 }
 
 /*
@@ -339,7 +365,7 @@ __find_last_page(
 )
 {
 	BUFHEAD *bufp;
-	__uint16_t *bp, pageno;
+	__uint16_t *bp;
 	int n;
 
 	bufp = *bpp;
@@ -356,8 +382,7 @@ __find_last_page(
 		    ((n == 2) || (bp[n] == OVFLPAGE) || (FREESPACE(bp))))
 			break;
 
-		pageno = bp[n - 1];
-		*bpp = bufp = __get_buf(hashp, pageno, bufp, 0);
+		*bpp = bufp = next_big_page(hashp, bufp);
 		if (!bufp)
 			return (0);
 		bp = (__uint16_t *)bufp->page;
@@ -387,7 +412,7 @@ __big_return(
 
 	bp = (__uint16_t *)bufp->page;
 	while (bp[ndx + 1] == PARTIAL_KEY) {
-		bufp = __get_buf(hashp, bp[bp[0] - 1], bufp, 0);
+		bufp = next_big_page(hashp, bufp);
 		if (!bufp)
 			return (-1);
 		bp = (__uint16_t *)bufp->page;
@@ -395,7 +420,7 @@ __big_return(
 	}
 
 	if (bp[ndx + 1] == FULL_KEY) {
-		bufp = __get_buf(hashp, bp[bp[0] - 1], bufp, 0);
+		bufp = next_big_page(hashp, bufp);
 		if (!bufp)
 			return (-1);
 		bp = (__uint16_t *)bufp->page;
@@ -416,7 +441,7 @@ __big_return(
 			len = bp[1] - off;
 			save_p = bufp;
 			save_addr = bufp->addr;
-			bufp = __get_buf(hashp, bp[bp[0] - 1], bufp, 0);
+			bufp = next_big_page(hashp, bufp);
 			if (!bufp)
 				return (-1);
 			bp = (__uint16_t *)bufp->page;
@@ -470,7 +495,7 @@ collect_data(
 		if ((hashp->tmp_buf = (char *)malloc(totlen)) == NULL)
 			return (-1);
 	} else {
-		xbp = __get_buf(hashp, bp[bp[0] - 1], bufp, 0);
+		xbp = next_big_page(hashp, bufp);
 		if (!xbp || ((totlen =
 		    collect_data(hashp, xbp, len + mylen)) < 1))
 			return (-1);
@@ -532,7 +557,7 @@ collect_key(
 		if (__big_return(hashp, bufp, 1, val))
 			return (-1);
 	} else {
-		xbp = __get_buf(hashp, bp[bp[0] - 1], bufp, 0);
+		xbp = next_big_page(hashp, bufp);
 		if (!xbp || ((totlen =
 		    collect_key(hashp, xbp, totlen, val)) < 1))
 			return (-1);

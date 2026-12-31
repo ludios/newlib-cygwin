@@ -781,6 +781,22 @@ FIX (skip_unreadable, 10, "dbm_error() tells that a big record is unreadable")
   CHECK (dbm_error (db));
 }
 
+FIX (missing_page, 10, "dbm_fetch() fails if a page of a big record is missing")
+{
+  static char zeros[4096];
+  DBM *db = create_db ();
+  store (db, text ("big"), 10000);
+  dbm_close (db);
+  int fd = open ("test.db", O_WRONLY);
+  /* This record is on the fifth page and the next two. */
+  CHECK (pwrite (fd, zeros, 4096, 5 * 4096) == 4096);
+  db = open_db (O_RDWR);
+  CHECK (!dbm_fetch (db, text ("big")).dptr);
+  CHECK (dbm_error (db));
+  CHECK (!dbm_firstkey (db).dptr);
+  CHECK (dbm_delete (db, text ("big")) == -1);
+}
+
 FIX (failed_delete, 10, "if dbm_delete() fails, the record is still there")
 {
   datum big = { calloc (1, 5000), 5000 }, other = key_in (1, 0);
