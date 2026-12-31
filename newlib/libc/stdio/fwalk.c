@@ -58,46 +58,62 @@ _fwalk_sglue (struct _reent *ptr, int (*func) (struct _reent *, FILE *),
   return ret;
 }
 
+#ifdef _ftrylockfile
+/* Lock a stream that has output, unless another thread is using it: that
+   thread may wait in a function of the program.  Also not if the stream
+   belongs to a thread that the child of a fork doesn't have, because the data
+   of the function may be on the stack of that thread.  */
+static int
+lock_output (FILE *fp)
+{
+  /* While we have the sfp lock, nobody can finish closing the stream.  But
+     don't wait for that lock, or exit could hang: fclose has it while it
+     waits until it can write to a file.  */
+  int sfp_locked = __sfp_lock_try_acquire () == 0;
+  int locked = fp->_data != NULL && _ftrylockfile (fp) == 0;
+
+  if (locked && !HAS_OUTPUT (fp))
+    {
+      _funlockfile (fp);
+      locked = 0;
+    }
+  if (sfp_locked)
+    __sfp_lock_release ();
+  return locked;
+}
+#else
+#define lock_output(fp) 1
+#undef _funlockfile
+#define _funlockfile(fp)
+#endif
+
 /*
  * Flush the streams that write with a function of the program, i.e. those of
  * fopencookie, funopen and fmemopen, then call func for all that have a
  * descriptor.  The former come first, because their functions may write to
- * the latter.
+ * the latter.  They may also write to each other, so go on until nothing is
+ * left, but not forever.
  */
 int
 _fwalk_all (struct _reent *ptr, int (*func) (struct _reent *, FILE *))
 {
   struct _glue *g;
   FILE *fp;
-  int n, ret = 0;
+  int n, flushed, passes = 0, ret = 0;
 
-  for (g = &__sglue; g != NULL; g = g->_next)
-    for (fp = g->_iobs, n = g->_niobs; --n >= 0; fp++)
-      if (HAS_OUTPUT (fp))
-	{
-#ifdef _ftrylockfile
-	  /*
-	   * Leave it alone if another thread is using it, because that may
-	   * wait in a function of the program, or close the stream.  Nobody
-	   * else can do that while we have the sfp lock.  Also if another
-	   * thread opened it: the child of a fork doesn't have the stack of
-	   * that thread, where the data of the function may be.
-	   */
-	  int locked;
-
-	  _newlib_sfp_lock_start ();
-	  locked = HAS_OUTPUT (fp) && fp->_data == _REENT
-		   && _ftrylockfile (fp) == 0;
-	  _newlib_sfp_lock_end ();
-	  if (locked)
+  do
+    {
+      flushed = 0;
+      for (g = &__sglue; g != NULL; g = g->_next)
+	for (fp = g->_iobs, n = g->_niobs; --n >= 0; fp++)
+	  if (HAS_OUTPUT (fp) && lock_output (fp))
 	    {
 	      ret |= _fflush_r (ptr, fp);
 	      _funlockfile (fp);
+	      flushed = 1;
 	    }
-#else
-	  ret |= _fflush_r (ptr, fp);
-#endif
-	}
+    }
+  while (flushed && ++passes < 100);
 
   return ret | _fwalk_sglue (ptr, func, &__sglue);
 }

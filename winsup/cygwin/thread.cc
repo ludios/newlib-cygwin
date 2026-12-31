@@ -39,6 +39,7 @@ details. */
 
 extern "C" void __fp_lock_all ();
 extern "C" void __fp_unlock_all ();
+extern "C" void __fp_unlock_all_child ();
 extern "C" bool valid_sched_parameters(const struct sched_param *);
 extern "C" int sched_get_thread_priority(HANDLE thread);
 extern "C" int sched_set_thread_priority(HANDLE thread, int priority);
@@ -2170,7 +2171,7 @@ pthread::atforkchild ()
 {
   MT_INTERFACE->fixup_after_fork ();
 
-  __fp_unlock_all ();
+  __fp_unlock_all_child ();
 
   callback *cb = MT_INTERFACE->pthread_child;
   while (cb)

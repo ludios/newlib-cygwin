@@ -272,6 +272,14 @@ __sfp_lock_acquire (void)
   __lock_acquire_recursive (__sfp_recursive_mutex);
 }
 
+#ifdef _ftrylockfile
+int
+__sfp_lock_try_acquire (void)
+{
+  return __lock_try_acquire_recursive (__sfp_recursive_mutex);
+}
+#endif
+
 void
 __sfp_lock_release (void)
 {
@@ -311,4 +319,22 @@ __fp_unlock_all (void)
   (void) _fwalk_sglue (NULL, __fp_unlock, &__sglue);
   __sfp_lock_release ();
 }
+
+#ifdef _ftrylockfile
+/* The same in the child of a fork.  It only has the thread that called fork,
+   so mark what other threads opened, for _fwalk_all.  */
+void
+__fp_unlock_all_child (void)
+{
+  struct _glue *g;
+  FILE *fp;
+  int n;
+
+  for (g = &__sglue; g != NULL; g = g->_next)
+    for (fp = g->_iobs, n = g->_niobs; --n >= 0; fp++)
+      if (fp->_data != _REENT)
+	fp->_data = NULL;
+  __fp_unlock_all ();
+}
+#endif
 #endif

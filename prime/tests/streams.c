@@ -164,6 +164,33 @@ FIX (flush_all, 10, "fflush(NULL) flushes streams without a file, too")
   CHECK (fflush (NULL) == 0 && cookie.writes == 1 && cookie.closes == 0);
 }
 
+static void *
+write_one (void *cookie)
+{
+  CHECK (fputs ("one", open_cookie (cookie, "w")) >= 0);
+  return NULL;
+}
+
+FIX (flush_other_thread, 10, "fflush(NULL) flushes streams of other threads")
+{
+  struct cookie cookie = {};
+  CHECK (ends (start_thread (write_one, &cookie), 5000));
+  CHECK (fflush (NULL) == 0 && cookie.size == 3);
+}
+
+FIX (flush_stacked, 10, "fflush(NULL) flushes streams that write to others")
+{
+  struct cookie cookies[3] = {};
+  FILE *f = open_cookie (&cookies[0], "w");
+  for (int i = 1; i < 3; i++)
+    {
+      cookies[i].copy_stream = f;
+      f = open_cookie (&cookies[i], "w");
+    }
+  CHECK (fputs ("one", f) >= 0 && fflush (NULL) == 0);
+  CHECK (cookies[0].size == 3 && cookies[0].writes == 1);
+}
+
 static void
 exit_with_data (void *arg)
 {
@@ -360,6 +387,34 @@ exit_while_waiting (void *arg UNUSED)
 TEST (exit_doesnt_wait, 30, "exit() and fflush(NULL) don't, either")
 {
   CHECK (succeeds (start_child (exit_while_waiting, NULL)));
+}
+
+/* Exit while another thread waits in fclose() until a pipe has space. */
+static void
+exit_while_closing (void *arg UNUSED)
+{
+  static struct cookie cookie;
+  static char data[1 << 20];
+  int fds[2];
+  CHECK (pipe (fds) == 0);
+  FILE *f = fdopen (fds[1], "w"), *f2 = open_cookie (&cookie, "w");
+  CHECK (f && setvbuf (f, NULL, _IOFBF, sizeof data) == 0);
+  CHECK (fwrite (data, 1, sizeof data - 1, f) == sizeof data - 1);
+  start_thread (close_stream, f);
+  while (ftrylockfile (f) == 0)
+    {
+      funlockfile (f);
+      sleep_ms (1);
+    }
+  cookie.copy = open ("descriptor", O_WRONLY | O_CREAT, 0600);
+  CHECK (fputs ("one", f2) >= 0);
+  exit (0);
+}
+
+FIX (exit_while_closing, 30, "exit() doesn't wait for fclose()")
+{
+  CHECK (succeeds (start_child (exit_while_closing, NULL)));
+  CHECK (file_is ("descriptor", "one"));
 }
 #endif
 

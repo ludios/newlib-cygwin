@@ -312,6 +312,7 @@ char *_llicvt (char *, long long, char);
 #define __sinit_lock_release()
 #else
 void __sfp_lock_acquire (void);
+int __sfp_lock_try_acquire (void);
 void __sfp_lock_release (void);
 #endif
 

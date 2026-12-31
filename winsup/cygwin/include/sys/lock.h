@@ -30,8 +30,8 @@ typedef void *_LOCK_T;
 #define __lock_close_recursive(__lock) __cygwin_lock_fini(&__lock)
 #define __lock_acquire(__lock) __cygwin_lock_lock(&__lock)
 #define __lock_acquire_recursive(__lock) __cygwin_lock_lock(&__lock)
-#define __lock_try_acquire(lock) __cygwin_lock_trylock(&__lock)
-#define __lock_try_acquire_recursive(lock) __cygwin_lock_trylock(&__lock)
+#define __lock_try_acquire(__lock) __cygwin_lock_trylock(&__lock)
+#define __lock_try_acquire_recursive(__lock) __cygwin_lock_trylock(&__lock)
 #define __lock_release(__lock) __cygwin_lock_unlock(&__lock)
 #define __lock_release_recursive(__lock) __cygwin_lock_unlock(&__lock)
 
