@@ -35,6 +35,7 @@ POSSIBILITY OF SUCH DAMAGE.
 #include <wctype.h>
 #include <locale.h>
 #include "local.h"
+#include "mprec.h"
 #include "../locale/setlocale.h"
 
 long double
@@ -60,15 +61,15 @@ wcstold_l (const wchar_t *__restrict nptr, wchar_t **__restrict endptr,
   while (iswspace_l (*start, loc))
     start++;
 
-  /* Only visible ASCII characters and the radix char can be part of
-     the number.  Stop at the first other one, because the charset of
-     the locale might not have it.  */
+  /* Only take the characters that can be part of a number, because
+     the charset of the locale might not have the others, and because
+     a long text can follow.  */
   mbs = initial;
   if (loc->mbtowc (_REENT, &radix, decimal_point, strlen (decimal_point),
 		   &mbs) <= 0)
     radix = L'.';
   wcp = start;
-  while ((*wcp > L' ' && *wcp <= L'~') || *wcp == radix)
+  while (__in_number (*wcp) || *wcp == radix)
     wcp++;
   nwc = wcp - start;
 

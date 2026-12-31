@@ -475,6 +475,26 @@ FIX (wide_text_behind, 5,
     }
 }
 
+FIX (wide_list, 5, "wcstod() doesn't look at all numbers of a list each time")
+{
+  enum { COUNT = 100000 };
+  static wchar_t text[4 * COUNT + 1];
+  for (int i = 0; i < COUNT; i++)
+    {
+      wmemcpy (text + 4 * i, L"1.5,", 4);
+    }
+  wchar_t *end = text;
+  for (int i = 0; i < COUNT; i++)
+    {
+      CHECK (wcstod (end, &end) == 1.5 && *end++ == ',');
+    }
+  end = text;
+  for (int i = 0; i < COUNT; i++)
+    {
+      CHECK (wcstold (end, &end) == 1.5 && *end++ == ',');
+    }
+}
+
 TEST (wide_long_decimal_point, 5,
       "wide functions accept a decimal point that isn't ASCII")
 {
