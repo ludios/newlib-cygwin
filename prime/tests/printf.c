@@ -202,6 +202,37 @@ FIX (invalid_string, 60, "swprintf() fails with EILSEQ if a string is invalid")
   CHECK (!wide ("", "%s", "K\xf6ln") && errno == EILSEQ);
 }
 
+FIX (incomplete_string, 60, "a string can't end in the middle of a character")
+{
+  static const char *const strings[] = {
+    "\xc3", "\xe2\x82", "\xf0\x9f\x98", "hello \xf0\x9f\x98" };
+  CHECK (setlocale (LC_ALL, "C.UTF-8"));
+  FILE *stream = open_stream (_IOFBF);
+  for (size_t i = 0; i < sizeof strings / sizeof *strings; i++)
+    {
+      errno = 0;
+      CHECK (swprintf (wide_text, 500, L"%s", strings[i]) == -1);
+      CHECK (errno == EILSEQ);
+      errno = 0;
+      CHECK (fwprintf (stream, L"%.20s", strings[i]) == -1);
+      CHECK (errno == EILSEQ);
+    }
+  /* The precision can end it before that. */
+  CHECK (wide ("hello ", "%.6s", strings[3]));
+}
+
+#ifdef __CYGWIN__
+/* glibc prints WEOF as a character. */
+FIX (invalid_char, 60, "%c sets errno for invalid bytes, and knows 0xff")
+{
+  CHECK (setlocale (LC_ALL, "C.UTF-8"));
+  CHECK (swprintf (wide_text, 500, L"%c", 0xf6) == -1 && errno == EILSEQ);
+  CHECK (setlocale (LC_ALL, "en_US.ISO-8859-1"));
+  CHECK (swprintf (wide_text, 500, L"%c%c", '\xf6', '\xff') == 2);
+  CHECK (wcscmp (wide_text, L"\u00f6\u00ff") == 0);
+}
+#endif
+
 TEST (too_long, 60, "swprintf() fails if the text doesn't fit")
 {
   CHECK (swprintf (wide_text, 6, L"%s", "hello") == 5);

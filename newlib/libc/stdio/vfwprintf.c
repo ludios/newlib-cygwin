@@ -901,8 +901,9 @@ reswitch:	switch (ch) {
 		case L'c':
 			cp = buf;
 			if (ch == L'c' && !(flags & LONGINT)) {
-				wint_t wc = btowc ((int) GET_ARG (N, ap, int));
+				wint_t wc = btowc ((unsigned char) GET_ARG (N, ap, int));
 				if (wc == WEOF) {
+				    _REENT_ERRNO (data) = EILSEQ;
 				    fp->_flags |= __SERR;
 				    goto error;
 				}
@@ -1231,7 +1232,12 @@ string:
 					arg += nconv;
 					insize -= nconv;
 				}
-				if (nconv == (size_t) -1 || nconv == (size_t) -2) {
+				/* The end of the string mustn't be within a
+				   character, but the precision can separate
+				   the halves of a surrogate pair. */
+				if (nconv == (size_t) -1 || nconv == (size_t) -2
+				    || (prec < 0 && !mbsinit (&ps))) {
+					_REENT_ERRNO (data) = EILSEQ;
 					fp->_flags |= __SERR;
 					goto error;
 				}
