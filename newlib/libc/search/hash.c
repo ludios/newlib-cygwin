@@ -142,7 +142,7 @@ __hash_open (const char *file,
 		flags |= O_BINARY;
 #endif
 		if ((hashp->fp = open(file, flags, mode)) == -1)
-			RETURN_ERROR(errno, error0);
+			RETURN_ERROR(errno, error1);
 
 		/* if the .db file is empty, and we had permission to create
 		   a new .db file, then reinitialize the database */
@@ -159,7 +159,7 @@ __hash_open (const char *file,
 #endif
 	}
 	if (new_table) {
-		if (!(hashp = init_hash(hashp, file, (HASHINFO *)info)))
+		if (!init_hash(hashp, file, (HASHINFO *)info))
 			RETURN_ERROR(errno, error1);
 	} else {
 		/* Table already exists */
@@ -197,11 +197,7 @@ __hash_open (const char *file,
 			 hashp->SGSIZE;
 		hashp->nsegs = 0;
 		if (alloc_segs(hashp, nsegs))
-			/*
-			 * If alloc_segs fails, table will have been destroyed
-			 * and errno will have been set.
-			 */
-			return (NULL);
+			RETURN_ERROR(errno, error1);
 		/* Read in bitmaps */
 		bpages = (hashp->SPARES[hashp->OVFL_POINT] +
 		    (hashp->BSIZE << BYTE_SHIFT) - 1) >>
@@ -220,12 +216,8 @@ __hash_open (const char *file,
 	hashp->new_file = new_table;
 	hashp->save_file = file && (hashp->flags & O_RDWR);
 	hashp->cbucket = -1;
-	if (!(dbp = (DB *)malloc(sizeof(DB)))) {
-		save_errno = errno;
-		hdestroy(hashp);
-		errno = save_errno;
-		return (NULL);
-	}
+	if (!(dbp = (DB *)malloc(sizeof(DB))))
+		RETURN_ERROR(errno, error1);
 	dbp->internal = hashp;
 	dbp->close = hash_close;
 	dbp->del = hash_delete;
@@ -261,11 +253,7 @@ __hash_open (const char *file,
 	return (dbp);
 
 error1:
-	if (hashp != NULL)
-		(void)close(hashp->fp);
-
-error0:
-	free(hashp);
+	(void)hdestroy(hashp);
 	errno = save_errno;
 	return (NULL);
 }
@@ -370,15 +358,15 @@ init_hash(
 			hashp->LORDER = info->lorder;
 		}
 	}
-	/* init_htab should destroy the table and set errno if it fails */
+	/* init_htab should set errno if it fails */
 	if (init_htab(hashp, nelem))
 		return (NULL);
 	else
 		return (hashp);
 }
 /*
- * This calls alloc_segs which may run out of memory.  Alloc_segs will destroy
- * the table and set errno, so we just pass the error information along.
+ * This calls alloc_segs which may run out of memory.  Alloc_segs will set
+ * errno, so we just pass the error information along.
  *
  * Returns 0 on No Error
  */
@@ -1044,7 +1032,7 @@ __call_hash(
 }
 
 /*
- * Allocate segment table.  On error, destroy the table and set errno.
+ * Allocate segment table.  On error, set errno.
  *
  * Returns 0 on success
  */
@@ -1057,23 +1045,13 @@ alloc_segs(
 	int i;
 	SEGMENT store;
 
-	int save_errno;
-
 	if ((hashp->dir =
-	    (SEGMENT *)calloc(hashp->DSIZE, sizeof(SEGMENT *))) == NULL) {
-		save_errno = errno;
-		(void)hdestroy(hashp);
-		errno = save_errno;
+	    (SEGMENT *)calloc(hashp->DSIZE, sizeof(SEGMENT *))) == NULL)
 		return (-1);
-	}
 	/* Allocate segments */
 	if ((store =
-	    (SEGMENT)calloc(nsegs << hashp->SSHIFT, sizeof(SEGMENT))) == NULL) {
-		save_errno = errno;
-		(void)hdestroy(hashp);
-		errno = save_errno;
+	    (SEGMENT)calloc(nsegs << hashp->SSHIFT, sizeof(SEGMENT))) == NULL)
 		return (-1);
-	}
 	for (i = 0; i < nsegs; i++, hashp->nsegs++)
 		hashp->dir[i] = &store[i << hashp->SSHIFT];
 	return (0);
