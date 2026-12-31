@@ -4474,9 +4474,8 @@ fhandler_pty_slave::close_pseudoconsole (tty *ttyp, DWORD force_switch_to)
 	  hp->hWritePipe = ttyp->h_pcon_write_pipe;
 	  hp->hConDrvReference = ttyp->h_pcon_condrv_reference;
 	  hp->hConHostProcess = ttyp->h_pcon_conhost_process;
-	  /* HeapFree() will be called in ClosePseudoConsole() */
+	  /* ClosePseudoConsole() also closes the handles, and calls HeapFree(). */
 	  ClosePseudoConsole ((HPCON) hp);
-	  CloseHandle (ttyp->h_pcon_conhost_process);
 	  ttyp->pcon_activated = false;
 	  ttyp->switch_to_nat_pipe = false;
 	  ttyp->nat_pipe_owner_pid = 0;
