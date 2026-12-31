@@ -164,6 +164,21 @@ FIX (seconds, 10, "%s writes what mktime() returns")
   CHECK (writes (&tm, "%s", "1717257600"));
 }
 
+FIX (offset, 10, "%z writes the sign of an offset of less than an hour")
+{
+  static const char *const cases[][2] = {
+    { "XXX0:30", "-0030 XXX" }, { "XXX-0:30", "+0030 XXX" },
+    { "XXX3:30", "-0330 XXX" }, { "XXX-12:45", "+1245 XXX" },
+    { "XXX0:00:30", "-0000 XXX" }, { "UTC0", "+0000 UTC" }
+  };
+  time_t t = 1000000000;
+  for (size_t i = 0; i < sizeof cases / sizeof *cases; i++)
+    {
+      set_zone (cases[i][0]);
+      CHECK (writes (localtime (&t), "%z %Z", cases[i][1]));
+    }
+}
+
 /*** Locales with digits of their own ***/
 
 FIX (digits_space, 10, "strftime() writes nothing behind its buffer")

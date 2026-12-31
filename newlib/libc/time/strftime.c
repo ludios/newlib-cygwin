@@ -1338,8 +1338,9 @@ recurse:
 	      offset = -tz->__tzrule[tim_p->tm_isdst > 0].offset;
 #endif
 	      TZ_UNLOCK;
-	      len = snprintf (&s[count], maxsize - count, CQ("%+03ld%.2ld"),
-			      offset / SECSPERHOUR,
+	      len = snprintf (&s[count], maxsize - count, CQ("%c%.2ld%.2ld"),
+			      offset < 0 ? '-' : '+',
+			      labs (offset / SECSPERHOUR),
 			      labs (offset / SECSPERMIN) % 60L);
               CHECK_LENGTH ();
             }
