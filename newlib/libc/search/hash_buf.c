@@ -335,17 +335,19 @@ __buf_free(
 )
 {
 	BUFHEAD *bp;
+	int retval;
 
 	/* Need to make sure that buffer manager has been initialized */
 	if (!LRU)
 		return (0);
+	retval = 0;
 	for (bp = LRU; bp != &hashp->bufhead;) {
 		/* Check that the buffer is valid */
 		if (bp->addr || IS_BUCKET(bp->flags)) {
 			if (to_disk && (bp->flags & BUF_MOD) &&
 			    __put_page(hashp, bp->page,
 			    bp->addr, IS_BUCKET(bp->flags), 0))
-				return (-1);
+				retval = -1;
 		}
 		/* Check if we are freeing stuff */
 		if (do_free) {
@@ -357,7 +359,7 @@ __buf_free(
 		} else
 			bp = bp->prev;
 	}
-	return (0);
+	return (retval);
 }
 
 extern void

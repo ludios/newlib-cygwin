@@ -950,4 +950,20 @@ FIX (leaks, 10, "dbm_close() frees everything")
   CHECK (mallinfo ().uordblks - before < 50000);
 }
 
+FIX (failed_close, 10, "dbm_close() frees everything, even if writing fails")
+{
+  DBM *db = create_db ();
+  store (db, text ("key"), 10000);
+  dbm_close (db);
+  size_t before = mallinfo ().uordblks;
+  for (int i = 0; i < 20; i++)
+    {
+      db = open_db (O_RDWR);
+      store (db, text ("key"), 10000 - i);
+      set_descriptor (db, O_RDONLY);
+      dbm_close (db);
+    }
+  CHECK (mallinfo ().uordblks - before < 50000);
+}
+
 #endif
