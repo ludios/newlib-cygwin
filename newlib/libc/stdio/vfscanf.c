@@ -1963,6 +1963,11 @@ match_failure:
 all_done:
   /* Return number of matches, which can be 0 on match failure.  */
   _newlib_flockfile_end (fp);
+#ifdef STRING_ONLY
+  /* fp isn't closed, because it's only a variable of the caller.  */
+  if (HASUB (fp))
+    FREEUB (rptr, fp);
+#endif
 #ifdef _WANT_IO_POSIX_EXTENSIONS
   free_m_ptr ();
 #endif

@@ -2,6 +2,7 @@
 
 #include "test.h"
 #include <float.h>
+#include <malloc.h>
 #include <math.h>
 #include <stdarg.h>
 #include <wchar.h>
@@ -339,5 +340,14 @@ FIX (no_exponent, 5, "an e without digits isn't a part of the number")
   CHECK (d == 1.5 && strcmp (s, "pz") == 0);
   CHECK (sscanf ("0x1.8p-z", "%lf%s", &d, s) == 2);
   CHECK (d == 1.5 && strcmp (s, "p-z") == 0);
+}
+
+FIX (infinity_leak, 5, "sscanf() leaks no memory for an unfinished infinity")
+{
+  double d;
+  size_t before = mallinfo ().uordblks;
+  for (int i = 0; i < 10; i++)
+    CHECK (sscanf ("infinit", "%lf", &d) == 1 && d == INFINITY);
+  CHECK (mallinfo ().uordblks == before);
 }
 #endif
