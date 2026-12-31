@@ -4353,12 +4353,7 @@ cleanup_heap:
   HeapFree (GetProcessHeap (), 0, si.lpAttributeList);
 cleanup_pseudo_console:
   if (hpcon)
-    {
-      HPCON_INTERNAL *hp = (HPCON_INTERNAL *) hpcon;
-      HANDLE tmp = hp->hConHostProcess;
-      ClosePseudoConsole (hpcon);
-      CloseHandle (tmp);
-    }
+    ClosePseudoConsole (hpcon);	/* This also closes conhost's handle. */
 fallback:
   get_ttyp ()->switch_to_nat_pipe = switch_to_nat_pipe_orig;
   return false;
