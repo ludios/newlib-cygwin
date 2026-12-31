@@ -913,7 +913,7 @@ _strtodg_l (struct _reent *p, const char *s00, char **se, FPI *fpi, Long *exp,
 						sudden_underflow = 1;
 					break;
 					}
-				rve -= nbits;
+				rve = rve1 - 1;
 				rvb = set_ones(p, rvb, rvbits = nbits);
 				break;
 				}

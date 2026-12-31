@@ -1,6 +1,7 @@
 /* strtod.c: strtod(), strtof(), strtold() and their wide-character variants */
 
 #include "test.h"
+#include <fenv.h>
 #include <float.h>
 #include <locale.h>
 #include <math.h>
@@ -132,6 +133,34 @@ FIX (many_digits, 5, "numbers with many digits just below DBL_MIN are precise")
 	 == -0xc.a02bfbff6f3fp-1026);
   CHECK (strtod ("155075109110411626984365330203135581500e-346", NULL)
 	 == 0xb.26ae61d8d4e5p-1026);
+}
+
+/* Print the numbers just below many powers of 2 with so many digits, and return
+   whether strtold() returns them again. */
+static bool
+survive_below_powers_of_2 (int digits)
+{
+  for (int i = -16380; i <= 16384; i += 53)
+    {
+      char text[100];
+      long double value = ldexpl (0x1.fffffffffffffffep-1L, i);
+      snprintf (text, sizeof text, "%.*Le", digits - 1, value);
+      if (strtold (text, NULL) != value)
+	{
+	  fprintf (stderr, "        %s became %.*Le\n", text, digits - 1,
+		   strtold (text, NULL));
+	  return false;
+	}
+    }
+  return true;
+}
+
+FIX (many_digits_below_power_of_2, 10,
+     "numbers with 40 digits just below a power of 2 are right")
+{
+  CHECK (strtold ("9.75546421973747572253864656807144583e+142", NULL)
+	 == 0xf.fffffffffffffffp+471L);
+  CHECK (survive_below_powers_of_2 (40));
 }
 
 /*** float ***/
