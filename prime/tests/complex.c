@@ -265,3 +265,37 @@ FIX (ctan_zeros, 10, "ctan() and ctanh() keep the sign of zero")
   CHECK (BOTH_GIVE (ctanh, -0.0, M_PI_4, -0.0, 1));
   CHECK (BOTH_GIVE (ctanh, -0.0, 0, -0.0, 0));
 }
+
+/*** Square root ***/
+
+TEST (csqrt, 10, "csqrt() of finite numbers")
+{
+  CHECK (BOTH_GIVE (csqrt, 3, -4, 2, -1));
+  CHECK (BOTH_GIVE (csqrt, 5, 12, 3, 2));
+  CHECK (BOTH_GIVE (csqrt, -4, 3, M_SQRT1_2, 3 * M_SQRT1_2));
+  CHECK (BOTH_GIVE (csqrt, 0, 2, 1, 1));
+  CHECK (BOTH_GIVE (csqrt, 4, -0.0, 2, -0.0));
+  CHECK (BOTH_GIVE (csqrt, -0.0, 0, 0, 0));
+  /* The squares and the sum of the largest and smallest numbers don't fit. */
+  CHECK (GIVES (csqrt, DBL_MAX, DBL_MAX, 1.09868411346781 * 0x1p512,
+		0.45508986056222734 * 0x1p512));
+  CHECK (GIVES (csqrt, 0x3p-1074, 0x4p-1074, 0x2p-537, 0x1p-537));
+  CHECK (GIVES_FLOAT (csqrtf, FLT_MAX, FLT_MAX, 1.09868411346781 * 0x1p64,
+		      0.45508986056222734 * 0x1p64));
+  CHECK (GIVES_FLOAT (csqrtf, 0x3p-148, 0x4p-148, 0x2p-74, 0x1p-74));
+}
+
+FIX (csqrt_cut, 10, "csqrt() of negative numbers looks at the sign of zero")
+{
+  CHECK (BOTH_GIVE (csqrt, -4, 0, 0, 2));
+  CHECK (BOTH_GIVE (csqrt, -4, -0.0, 0, -2));
+}
+
+FIX (csqrt_infinite, 10, "csqrt() of infinite numbers")
+{
+  CHECK (BOTH_GIVE (csqrt, 1, INFINITY, INFINITY, INFINITY));
+  CHECK (BOTH_GIVE (csqrt, NAN, -INFINITY, INFINITY, -INFINITY));
+  CHECK (BOTH_GIVE (csqrt, INFINITY, -1, INFINITY, -0.0));
+  CHECK (BOTH_GIVE (csqrt, INFINITY, NAN, INFINITY, NAN));
+  CHECK (BOTH_GIVE (csqrt, -INFINITY, -1, 0, -INFINITY));
+}
