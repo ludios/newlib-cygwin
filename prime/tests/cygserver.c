@@ -852,6 +852,14 @@ FIX (segment_handle, 10, "shmget() only gives the access that a process has")
     }
 }
 
+FIX (false_admin, 10, "cygserver finds out itself who is an administrator")
+{
+  skip_administrator ();
+  start_server (NULL, NULL);
+  make_segment (make_key (), 0);
+  CHECK (!can_map (get_segment_handle (make_key (), true), FILE_MAP_READ));
+}
+
 /* What GetCurrentProcessId() reads */
 static void
 set_winpid (DWORD winpid)

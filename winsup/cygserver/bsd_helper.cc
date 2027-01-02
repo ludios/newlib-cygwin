@@ -362,6 +362,11 @@ adjust_identity_info (struct proc *p)
 {
   HANDLE tok;
 
+  /* Don't believe what the client says. */
+  p->gidcnt = 0;
+  p->gidlist = NULL;
+  p->is_admin = false;
+
   if (!OpenThreadToken (GetCurrentThread (), TOKEN_READ, TRUE, &tok))
     {
       debug ("Failed to open worker thread access token for pid %d, winpid %d",
