@@ -321,7 +321,7 @@ fhandler_socket_local::socketpair (int af, int type, int protocol, int flags,
       goto err;
     }
   /* on stream sockets, create listener */
-  if (type == SOCK_STREAM && ::listen (sock, 2) < 0)
+  if (type == SOCK_STREAM && ::listen (sock, SOMAXCONN) < 0)
     {
       set_winsock_errno ();
       goto err;
@@ -364,14 +364,29 @@ fhandler_socket_local::socketpair (int af, int type, int protocol, int flags,
     }
   if (type == SOCK_STREAM)
     {
-      /* on stream sockets, accept connection and close listener */
-      len = sizeof (sock_in);
-      insock = ::accept (sock, (struct sockaddr *) &sock_in, &len);
-      if (insock == INVALID_SOCKET)
+      /* On stream sockets, accept the connection and close the listener.  Any
+	 process can connect to its port, maybe before outsock did.  So go on
+	 until the other side is outsock. */
+      len = sizeof (sock_out);
+      if (::getsockname (outsock, (struct sockaddr *) &sock_out, &len) < 0)
 	{
 	  set_winsock_errno ();
 	  goto err;
 	}
+      do
+	{
+	  if (insock != INVALID_SOCKET)
+	    ::closesocket (insock);
+	  len = sizeof (sock_in);
+	  insock = ::accept (sock, (struct sockaddr *) &sock_in, &len);
+	  if (insock == INVALID_SOCKET)
+	    {
+	      set_winsock_errno ();
+	      goto err;
+	    }
+	}
+      while (sock_in.sin_port != sock_out.sin_port
+	     || sock_in.sin_addr.s_addr != sock_out.sin_addr.s_addr);
       ::closesocket (sock);
     }
   else

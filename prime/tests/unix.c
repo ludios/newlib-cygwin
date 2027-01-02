@@ -1,6 +1,7 @@
 /* unix.c: Unix domain sockets, except for connect(), see unix-connect.c */
 
 #include "unix.h"
+#include <netinet/in.h>
 #include <sys/ioctl.h>
 
 /* Send back what the clients send, for so many clients one after another. */
@@ -558,6 +559,60 @@ TEST (pair, 20, "socketpair() makes two connected sockets")
       CHECK (fcntl (fds[i], F_GETFD) == FD_CLOEXEC);
       CHECK (read (fds[i], &c, 1) == -1 && errno == EAGAIN);
       CHECK (poll_one (fds[i], POLLIN | POLLOUT, 0) == POLLOUT);
+    }
+}
+
+/* Connect many sockets to a port that socketpair() might use soon. */
+struct strangers
+{
+  int fds[40];
+  struct sockaddr_in name;
+  volatile bool ready;
+};
+
+static void *
+connect_strangers (void *arg)
+{
+  struct strangers *s = arg;
+  s->ready = true;
+  for (int i = 0; i < 40; i++)
+    {
+      connect (s->fds[i], (struct sockaddr *) &s->name, sizeof s->name);
+    }
+  return NULL;
+}
+
+/* On Cygwin, socketpair() connects two TCP sockets, and Windows uses the ports
+   one after another. */
+RARE (pair_strangers, 40, "socketpair() doesn't connect to somebody else")
+{
+  for (int i = 0; i < 20; i++)
+    {
+      struct strangers s = { .ready = false };
+      socklen_t size = sizeof s.name;
+      int fds[2];
+      for (int j = 0; j < 40; j++)
+	{
+	  s.fds[j] = socket (AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+	  s.name = (struct sockaddr_in) { .sin_family = AF_INET };
+	  s.name.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
+	  CHECK (bind (s.fds[j], (struct sockaddr *) &s.name, size) == 0);
+	}
+      CHECK (getsockname (s.fds[39], (struct sockaddr *) &s.name, &size) == 0);
+      s.name.sin_port = htons (ntohs (s.name.sin_port) + 1);
+      pthread_t thread = start_thread (connect_strangers, &s);
+      while (!s.ready)
+	{
+	}
+      CHECK (socketpair (AF_UNIX, SOCK_STREAM, 0, fds) == 0);
+      CHECK (are_connected (fds[0], fds[1]));
+      CHECK (pthread_join (thread, NULL) == 0);
+      close (fds[0]);
+      close (fds[1]);
+      for (int j = 0; j < 40; j++)
+	{
+	  close (s.fds[j]);
+	}
     }
 }
 
