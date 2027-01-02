@@ -97,4 +97,6 @@ The others:
 - mm/cygheap.cc:116: blocks of up to 32 bytes have bucket number 0, which looks like a null `ptr`, so they aren't freed after `exec()`. Only read.
 - mm/heap.cc:138: if the heap has grown beyond its first 512 MB, a forked child reserves more than `max` says, so its next `sbrk()` beyond `max` fails. `malloc()` then uses `mmap()`. Only read.
 - net.cc:225: `find_winsock_errno()` lacks a `return` before `geterrno_from_win_error()`. No call was found that shows it.
+- nlsfuncs.cc:301: after a UTF-8 sequence of 4 bytes that lacks its last byte, `strcoll()` and `strxfrm()` take the next character for a blank. Only read.
+- regex/engine.c: in charsets such as SJIS and GBK, the second byte of a character can be an ASCII character. `stepback()` then takes it for a character of its own, so `(.+)\>` can still crash. Only read.
 - After Windows has ended a program with 0xC0000409, bash sees the exit status 0 (`prime/bugs/fhandler-mixer/ff.c`). Nobody has looked for the cause.
