@@ -379,6 +379,36 @@ FIX (sigwaitinfo_ends, 10, "A signal stays blocked after sigwaitinfo() failed")
   CHECK (sigwaitinfo (&set, NULL) == SIGUSR1);
 }
 
+/* Wait until another signal has interrupted this handler. */
+static void
+wait_for_other (int signal UNUSED)
+{
+  for (double end = now () + 5000; signals == 0 && now () < end; )
+    {
+    }
+}
+
+static void
+send_both (void *arg UNUSED)
+{
+  sleep_ms (200);
+  CHECK (kill (getppid (), SIGUSR1) == 0);
+  sleep_ms (200);
+  CHECK (kill (getppid (), SIGUSR2) == 0);
+}
+
+TEST (nested_in_read, 20, "a signal interrupts a handler that interrupted read()")
+{
+  int fds[2];
+  char c;
+  CHECK (pipe (fds) == 0);
+  handle_signal (SIGUSR1, wait_for_other, 0);
+  handle_signal (SIGUSR2, count_signal, 0);
+  start_child (send_both, NULL);
+  CHECK (read (fds[0], &c, 1) == -1 && errno == EINTR && signals == 1);
+  CHECK (write (fds[1], "x", 1) == 1 && read (fds[0], &c, 1) == 1);
+}
+
 /* Send SIGUSR1 to the parent for 2 seconds. */
 static void
 send_to_parent (void *arg UNUSED)

@@ -689,7 +689,10 @@ myfault_altstack_handler (EXCEPTION_POINTERS *exc)
 {
   _cygtls& me = _my_tls;
 
-  if (me.andreas)
+  /* This is also called after the single step of interrupt_now(), which is no
+     fault.  A signal handler that it interrupted can run in such a block. */
+  if (me.andreas
+      && exc->ExceptionRecord->ExceptionCode != (DWORD) STATUS_SINGLE_STEP)
     {
       CONTEXT *c = exc->ContextRecord;
 
