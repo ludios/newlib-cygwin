@@ -93,4 +93,45 @@ FIX (no_descriptor, 10, "syslog() works if all descriptors are in use")
   check_message (fd, "<11>can't open: %s", EMFILE);
   unlink ("/dev/log");
 }
+
+/* Get the text of the last event that a source has logged, or "". */
+static const wchar_t *
+last_event (const wchar_t *source)
+{
+  static char events[0x7ffff];	/* ReadEventLogW() doesn't allow more. */
+  HANDLE log = OpenEventLogW (NULL, L"Application");
+  DWORD size, needed;
+  CHECK (log);
+  CHECK (ReadEventLogW (log, (EVENTLOG_SEQUENTIAL_READ
+			      | EVENTLOG_BACKWARDS_READ),
+			0, events, sizeof events, &size, &needed));
+  CHECK (CloseEventLog (log));
+  for (DWORD at = 0; at < size; )
+    {
+      const EVENTLOGRECORD *event = (void *) (events + at);
+      if (wcscmp ((const wchar_t *) (event + 1), source) == 0)
+	{
+	  return (const wchar_t *) (events + at + event->StringOffset);
+	}
+      at += event->Length;
+    }
+  return L"";
+}
+
+FIX (event_log, 10, "without syslogd, syslog() cuts off a long message")
+{
+  char name[20];
+  wchar_t source[20], start[60];
+  snprintf (name, sizeof name, "test%d", getpid ());
+  swprintf (source, 20, L"%s", name);
+  swprintf (start, 60, L"%s: %030d", name, 1);
+
+  CHECK (unlink ("/dev/log") == 0 || errno == ENOENT);
+  openlog (name, 0, LOG_USER);
+  syslog (LOG_INFO, "%030d", 1);
+  CHECK (wcscmp (last_event (source), start) == 0);
+  syslog (LOG_INFO, "%030d%050000d", 1, 2);
+  CHECK (wcsncmp (last_event (source), start, wcslen (start)) == 0);
+  CHECK (wcslen (last_event (source)) > 30000);
+}
 #endif

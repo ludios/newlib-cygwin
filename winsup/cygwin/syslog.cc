@@ -303,7 +303,10 @@ vsyslog (int priority, const char *message, va_list ap)
 	  wchar_t *msg_strings[1];
 	  tmp_pathbuf tp;
 	  msg_strings[0] = tp.w_get ();
-	  sys_mbstowcs (msg_strings[0], NT_MAX_PATH, total_msg);
+	  /* Larger events get lost, even if ReportEventW succeeds.  The limit
+	     is about 31750 characters for the message and the names of the
+	     source and the computer. */
+	  sys_mbstowcs (msg_strings[0], 31000, total_msg);
 	  if (!ReportEventW (hEventSrc, eventType, 0, 0, cygheap->user.sid (),
 			     1, 0, (const wchar_t **) msg_strings, NULL))
 	    debug_printf ("ReportEventW, %E");
