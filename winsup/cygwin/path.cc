@@ -2852,7 +2852,7 @@ symlink_info::check_nfs_symlink (HANDLE h)
       PWCHAR spath = (PWCHAR)
 		     (pffei->EaName + pffei->EaNameLength + 1);
       res = sys_wcstombs (contents, SYMLINK_MAX + 1,
-			  spath, pffei->EaValueLength);
+			  spath, pffei->EaValueLength / sizeof (WCHAR));
       path_flags (path_flags () | PATH_SYMLINK);
     }
   return res;
