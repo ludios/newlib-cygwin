@@ -1302,7 +1302,9 @@ proc_waiter (void *arg)
 	    si.si_code = CLD_DUMPED;
 	  else
 	    si.si_code = CLD_KILLED;
-	  si.si_status = vchild->exitcode;
+	  si.si_status = WIFEXITED (vchild->exitcode)
+			 ? WEXITSTATUS (vchild->exitcode)
+			 : WTERMSIG (vchild->exitcode);
 	  vchild->process_state = PID_EXITED;
 	  /* This should always be last.  Do not use vchild-> beyond this point */
 	  break;
@@ -1314,6 +1316,7 @@ proc_waiter (void *arg)
 	    continue;
 	  /* Child stopped.  Signal myself.  */
 	  si.si_code = CLD_STOPPED;
+	  si.si_status = buf;
 	  break;
 	case SIGCONT:
 	  continue;

@@ -1,6 +1,7 @@
-/* waitpid.c: waitpid()  */
+/* waitpid.c: waitpid(), and what SIGCHLD tells about a child  */
 
 #include "test.h"
+#include <sys/resource.h>
 
 /* Wait until somebody kills this process, but not forever: if a test fails, it
    doesn't end a child in another process group. */
@@ -80,4 +81,58 @@ FIX (two_threads, 10, "waitpid() ends if another thread has got the child")
       CHECK (pthread_join (threads[i], &results[i]) == 0);
     }
   CHECK (!results[0] != !results[1]);
+}
+
+#ifdef __CYGWIN__
+static void
+dump_core (void *arg UNUSED)
+{
+  /* Only a small core dump, which is a text file */
+  struct rlimit limit = { 1 << 20, 1 << 20 };
+  CHECK (setrlimit (RLIMIT_CORE, &limit) == 0);
+  abort ();
+}
+#endif
+
+/* Wait for a SIGCHLD about this child. */
+static siginfo_t
+wait_for_sigchld (pid_t pid)
+{
+  siginfo_t info;
+  sigset_t set;
+  sigemptyset (&set);
+  sigaddset (&set, SIGCHLD);
+  CHECK (sigwaitinfo (&set, &info) == SIGCHLD && info.si_pid == pid);
+  return info;
+}
+
+FIX (sigchld, 20, "SIGCHLD tells the exit status or signal of a child")
+{
+  int status = 3;
+  sigset_t set;
+  siginfo_t info;
+  sigemptyset (&set);
+  sigaddset (&set, SIGCHLD);
+  CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+
+  pid_t pid = start_child (exit_soon, &status);
+  info = wait_for_sigchld (pid);
+  CHECK (info.si_code == CLD_EXITED && info.si_status == 3);
+  CHECK (waitpid (pid, NULL, 0) == pid);
+
+  pid = start_child (wait_long, NULL);
+  CHECK (kill (pid, SIGSTOP) == 0);
+  info = wait_for_sigchld (pid);
+  CHECK (info.si_code == CLD_STOPPED && info.si_status == SIGSTOP);
+  CHECK (kill (pid, SIGKILL) == 0);
+  info = wait_for_sigchld (pid);
+  CHECK (info.si_code == CLD_KILLED && info.si_status == SIGKILL);
+  CHECK (waitpid (pid, NULL, 0) == pid);
+
+#ifdef __CYGWIN__
+  /* On Linux, this takes seconds if a program saves the core dump. */
+  pid = start_child (dump_core, NULL);
+  info = wait_for_sigchld (pid);
+  CHECK (info.si_code == CLD_DUMPED && info.si_status == SIGABRT);
+#endif
 }
