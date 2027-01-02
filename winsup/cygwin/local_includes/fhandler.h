@@ -608,6 +608,10 @@ struct handshake_info
   unsigned received;		/* Number of bytes in "server" */
   handshake_part client;
   handshake_part server;
+  USHORT server_port;
+  USHORT client_port;		/* 0 if it isn't known yet */
+  /* The user who has called listen (), or zeros, see prove_user () */
+  BYTE server_sid[SECURITY_MAX_SID_SIZE];
 };
 
 /* This is shared by all processes which use the socket.  But all other users
@@ -742,6 +746,13 @@ class fhandler_socket_wsock: public fhandler_socket
   HANDLE lingering_sock;	/* What linger () waits for after close () */
   HANDLE handshake_hdl;		/* NULL if there is no handshake_info */
   handshake_info *handshake;
+  HANDLE user_proof;		/* See prove_user () */
+  void drop_user_proof ()
+  {
+    if (user_proof)
+      NtClose (user_proof);
+    user_proof = NULL;
+  }
   /* Call this if no other thread uses this (copy of an) fhandler. */
   void reset_users ()
   {
@@ -760,7 +771,7 @@ class fhandler_socket_wsock: public fhandler_socket
   HANDLE new_handle_if_connected ();
   void close_new_handle (HANDLE);
   int wsock_getpeername (struct sockaddr_storage *, int *);
-  void start_connect (const handshake_part *);
+  void start_connect (const struct sockaddr *, const handshake_part *);
   int try_connect (const struct sockaddr *, int, const handshake_part * = NULL);
  public:
   bool hold_events ();
@@ -938,9 +949,11 @@ class fhandler_socket_local: public fhandler_socket_wsock
   uid_t sec_uid;
   gid_t sec_gid;
   pid_t sec_peer_pid;
-  uid_t sec_peer_uid;
   gid_t sec_peer_gid;
+  /* The user who has made the peer's user_proof */
+  BYTE sec_peer_sid[SECURITY_MAX_SID_SIZE];
 
+  bool prove_user (USHORT, USHORT);
   void af_local_set_secret (char *);
   void af_local_setblocking (bool &, bool &);
   void af_local_unsetblocking (bool, bool);
@@ -952,6 +965,7 @@ class fhandler_socket_local: public fhandler_socket_wsock
   bool af_local_send_cred ();
   int af_local_accept ();
   int af_local_connect ();
+  void af_local_copy_server ();
   int af_local_set_no_getpeereid ();
   void af_local_set_sockpair_cred ();
 

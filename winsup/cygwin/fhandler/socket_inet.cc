@@ -190,6 +190,7 @@ fhandler_socket_wsock::fhandler_socket_wsock () :
   lingering_sock (NULL),
   handshake_hdl (NULL),
   handshake (NULL),
+  user_proof (NULL),
   status (),
   prot_info_ptr (NULL)
 {
@@ -289,6 +290,7 @@ fhandler_socket_wsock::drop_events ()
       if (handshake_hdl)
 	NtClose (handshake_hdl);
       handshake_hdl = NULL;
+      drop_user_proof ();
     }
 }
 
@@ -474,7 +476,8 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
    poll might occur.  The caller holds wsock_mtx.  CLIENT is what to send to the
    server of an AF_LOCAL stream socket, or NULL. */
 void
-fhandler_socket_wsock::start_connect (const handshake_part *client)
+fhandler_socket_wsock::start_connect (const struct sockaddr *addr,
+				      const handshake_part *client)
 {
   if (get_socket_type () != SOCK_DGRAM)
     wsock_events->events = 0;	/* Forget what the last attempt has set. */
@@ -484,6 +487,9 @@ fhandler_socket_wsock::start_connect (const handshake_part *client)
     {
       handshake->state = client ? handshake_connecting : handshake_none;
       handshake->received = 0;
+      handshake->server_port = ((struct sockaddr_in *) addr)->sin_port;
+      handshake->client_port = 0;
+      drop_user_proof ();
       if (client)
 	handshake->client = *client;
     }
@@ -506,7 +512,7 @@ fhandler_socket_wsock::try_connect (const struct sockaddr *addr, int len,
   LOCK_EVENTS;
   state = connect_state ();
   if (state == unconnected || state == connect_failed)
-    start_connect (client);
+    start_connect (addr, client);
   UNLOCK_EVENTS;
 
   if (get_socket_type () == SOCK_STREAM)
@@ -526,7 +532,26 @@ fhandler_socket_wsock::try_connect (const struct sockaddr *addr, int len,
 	}
     }
 
-  int res = ::connect (get_socket (), addr, len);
+  int res = SOCKET_ERROR;
+  if (client)
+    {
+      /* Any process might go on with the handshake as soon as the socket is
+	 connected, but Winsock only tells this one which port it has got. */
+      DWORD err = WSAENOTSOCK;
+      struct sockaddr_in own = {};
+      int own_len = sizeof own;
+
+      LOCK_EVENTS;
+      res = ::connect (get_socket (), addr, len);
+      err = WSAGetLastError ();
+      ::getsockname (get_socket (), (struct sockaddr *) &own, &own_len);
+      if (own.sin_port)
+	handshake->client_port = own.sin_port;
+      UNLOCK_EVENTS;
+      WSASetLastError (err);
+    }
+  else
+    res = ::connect (get_socket (), addr, len);
   if (!res && handshake_pending ())
     {
       WSASetLastError (WSAEWOULDBLOCK);
@@ -739,6 +764,8 @@ fhandler_socket_wsock::set_close_on_exec (bool val)
   set_no_inheritance (wsock_evt, val);
   if (handshake_hdl)
     set_no_inheritance (handshake_hdl, val);
+  if (user_proof)
+    set_no_inheritance (user_proof, val);
   if (need_fixup_before ())
     {
       close_on_exec (val);
@@ -775,6 +802,8 @@ fhandler_socket_wsock::fixup_after_fork (HANDLE parent)
 {
   fork_fixup (parent, wsock_mtx, "wsock_mtx");
   fork_fixup (parent, wsock_evt, "wsock_evt");
+  if (user_proof)
+    fork_fixup (parent, user_proof, "user_proof");
   if (handshake_hdl)
     {
       fork_fixup (parent, handshake_hdl, "handshake_hdl");
@@ -833,6 +862,7 @@ fhandler_socket_wsock::dup (fhandler_base *child, int flags)
   fhs->prot_info_ptr = NULL;
   fhs->handshake_hdl = NULL;
   fhs->handshake = NULL;
+  fhs->user_proof = NULL;
   if (!DuplicateHandle (GetCurrentProcess (), wsock_mtx,
 			GetCurrentProcess (), &fhs->wsock_mtx,
 			0, TRUE, DUPLICATE_SAME_ACCESS))
@@ -849,11 +879,15 @@ fhandler_socket_wsock::dup (fhandler_base *child, int flags)
       return -1;
     }
   fhs->reset_users ();
-  if (handshake_hdl
-      && (!DuplicateHandle (GetCurrentProcess (), handshake_hdl,
-			    GetCurrentProcess (), &fhs->handshake_hdl,
-			    0, TRUE, DUPLICATE_SAME_ACCESS)
-	  || (!need_fixup_before () && !fhs->map_handshake ())))
+  if ((handshake_hdl
+       && (!DuplicateHandle (GetCurrentProcess (), handshake_hdl,
+			     GetCurrentProcess (), &fhs->handshake_hdl,
+			     0, TRUE, DUPLICATE_SAME_ACCESS)
+	   || (!need_fixup_before () && !fhs->map_handshake ())))
+      || (user_proof
+	  && !DuplicateHandle (GetCurrentProcess (), user_proof,
+			       GetCurrentProcess (), &fhs->user_proof,
+			       0, TRUE, DUPLICATE_SAME_ACCESS)))
     {
       __seterrno ();
       fhs->drop_events ();
@@ -1347,6 +1381,8 @@ fhandler_socket_wsock::close (int flag)
   set_no_inheritance (wsock_evt, true);
   if (handshake_hdl)
     set_no_inheritance (handshake_hdl, true);
+  if (user_proof)
+    set_no_inheritance (user_proof, true);
   /* Let threads that wait for the socket notice.  Other processes might share
      the event, so don't wake them up without need. */
   if (wsock_users > 1)

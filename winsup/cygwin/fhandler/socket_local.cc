@@ -39,6 +39,9 @@
 #include "fhandler.h"
 #include "dtable.h"
 #include "cygheap.h"
+#include "pinfo.h"
+#include "pwdgrp.h"
+#include "shared_info.h"
 #include "wininfo.h"
 #include "ntdll.h"
 
@@ -430,8 +433,97 @@ void
 fhandler_socket_local::af_local_set_sockpair_cred ()
 {
   sec_pid = sec_peer_pid = getpid ();
-  sec_uid = sec_peer_uid = geteuid ();
+  sec_uid = geteuid ();
   sec_gid = sec_peer_gid = getegid ();
+  RtlCopySid (sizeof sec_peer_sid, sec_peer_sid, cygheap->user.sid ());
+}
+
+/* Both sides of a stream socket tell each other who they are, but a program
+   could send anything.  So the other side only believes that if it also finds
+   an event with the numbers of both ports in its name, and then looks who owns
+   that.  The kernel lets nobody but an administrator make an object that
+   belongs to another user.  The ports are in network byte order.  For a
+   listening socket, PEER_PORT is 0.
+
+   Once a client's connection was reset, others can use its port, even if it
+   still has the socket.  So its event is only good for one connection: the
+   server sets it, and the client closes it at the end of the handshake. */
+static POBJECT_ATTRIBUTES
+user_proof_attr (POBJECT_ATTRIBUTES attr, PUNICODE_STRING uname, PWCHAR name,
+		 USHORT port, USHORT peer_port, PSECURITY_DESCRIPTOR sd)
+{
+  __small_swprintf (name, L"socket-user.%u.%u", ntohs (port),
+		    ntohs (peer_port));
+  RtlInitUnicodeString (uname, name);
+  InitializeObjectAttributes (attr, uname, sd ? OBJ_INHERIT : 0,
+			      get_shared_parent_dir (), sd);
+  return attr;
+}
+
+/* Make that event.  This fails if somebody else already has one with this
+   name, to pretend that the socket is his.  Then send 0 as the process ID, so
+   that the other side doesn't believe it. */
+bool
+fhandler_socket_local::prove_user (USHORT port, USHORT peer_port)
+{
+  WCHAR name[32];
+  UNICODE_STRING uname;
+  OBJECT_ATTRIBUTES attr;
+  PSECURITY_DESCRIPTOR sd = everyone_sd (READ_CONTROL | EVENT_MODIFY_STATE);
+  NTSTATUS status;
+
+  RtlSetOwnerSecurityDescriptor (sd, cygheap->user.sid (), FALSE);
+  status = NtCreateEvent (&user_proof, READ_CONTROL,
+			  user_proof_attr (&attr, &uname, name, port,
+					   peer_port, sd),
+			  NotificationEvent, FALSE);
+  if (!NT_SUCCESS (status))
+    {
+      debug_printf ("NtCreateEvent(%S), %y", &uname, status);
+      user_proof = NULL;
+      return false;
+    }
+  if (close_on_exec ())
+    set_no_inheritance (user_proof, true);
+  return true;
+}
+
+/* Get the owner of the event that the other side has made, which calls the
+   ports PORT and PEER_PORT.  SID gets zeros if there is none, or if it's
+   used. */
+static void
+find_user (USHORT port, USHORT peer_port, BYTE (&sid)[SECURITY_MAX_SID_SIZE])
+{
+  WCHAR name[32];
+  UNICODE_STRING uname;
+  OBJECT_ATTRIBUTES attr;
+  NTSTATUS status;
+  HANDLE h;
+  BYTE sd[SD_MIN_SIZE + SECURITY_MAX_SID_SIZE] __attribute__ ((aligned (8)));
+  PSID owner;
+  BOOLEAN dummy;
+  ULONG len, used = 0;
+
+  memset (sid, 0, sizeof sid);
+  status = NtOpenEvent (&h, peer_port ? READ_CONTROL | EVENT_MODIFY_STATE
+				      : READ_CONTROL,
+			user_proof_attr (&attr, &uname, name, port, peer_port,
+					 NULL));
+  if (!NT_SUCCESS (status))
+    {
+      debug_printf ("NtOpenEvent(%S), %y", &uname, status);
+      return;
+    }
+  if (peer_port)
+    status = NtSetEvent (h, &used);
+  if (NT_SUCCESS (status) && !used)
+    status = NtQuerySecurityObject (h, OWNER_SECURITY_INFORMATION, sd,
+				    sizeof sd, &len);
+  if (NT_SUCCESS (status) && !used
+      && NT_SUCCESS (RtlGetOwnerSecurityDescriptor (sd, &owner, &dummy))
+      && owner)
+    RtlCopySid (sizeof sid, sid, owner);
+  NtClose (h);
 }
 
 void
@@ -527,8 +619,17 @@ fhandler_socket_local::af_local_recv_cred ()
       debug_printf ("Received eid credentials: pid: %d, uid: %d, gid: %d",
 		    out.pid, out.uid, out.gid);
       sec_peer_pid = out.pid;
-      sec_peer_uid = out.uid;
       sec_peer_gid = out.gid;
+      /* The client waits for our credentials, so its event still exists.  Only
+	 look at 127.0.0.1, because others can use the same port with
+	 127.0.0.2. */
+      struct sockaddr_in own, peer;
+      int own_len = sizeof own, peer_len = sizeof peer;
+      if (!::getsockname (get_socket (), (struct sockaddr *) &own, &own_len)
+	  && !::getpeername (get_socket (), (struct sockaddr *) &peer,
+			     &peer_len)
+	  && peer.sin_addr.s_addr == htonl (INADDR_LOOPBACK))
+	find_user (peer.sin_port, own.sin_port, sec_peer_sid);
     }
   else
     debug_printf ("Receiving eid credentials failed");
@@ -575,8 +676,19 @@ fhandler_socket_local::af_local_connect ()
   u_long nonblocking = 1;
   ::ioctlsocket (get_socket (), FIONBIO, &nonblocking);
 
+  /* After it has got our part, the server might stop listening. */
+  if (handshake->state == handshake_connected)
+    find_user (handshake->server_port, 0, handshake->server_sid);
+  /* If the process that has sent our part ends before the server calls
+     accept (), this one has to prove who we are. */
+  if (!user_proof && handshake->client_port
+      && handshake->client.cred.uid == geteuid ())
+    prove_user (handshake->client_port, handshake->server_port);
+
   if (handshake->state == handshake_connected)
     {
+      if (!user_proof)
+	handshake->client.cred.pid = 0;
       /* If this process is killed meanwhile, nobody must send it again. */
       handshake->state = handshake_sent;
       buf = { sizeof handshake->client, (char *) &handshake->client };
@@ -614,10 +726,9 @@ fhandler_socket_local::af_local_connect ()
       debug_printf ("Received eid credentials: pid: %d, uid: %d, gid: %d",
 		    handshake->server.cred.pid, handshake->server.cred.uid,
 		    handshake->server.cred.gid);
-      sec_peer_pid = handshake->server.cred.pid;
-      sec_peer_uid = handshake->server.cred.uid;
-      sec_peer_gid = handshake->server.cred.gid;
+      af_local_copy_server ();
       handshake->state = handshake_done;
+      drop_user_proof ();
       return 0;
     }
 
@@ -625,8 +736,17 @@ refused:
   debug_printf ("Handshake with the server failed");
   ::shutdown (get_socket (), SD_BOTH);
   handshake->state = handshake_refused;
+  drop_user_proof ();
   WSASetLastError (WSAECONNREFUSED);
   return -1;
+}
+
+void
+fhandler_socket_local::af_local_copy_server ()
+{
+  sec_peer_pid = handshake->server.cred.pid;
+  sec_peer_gid = handshake->server.cred.gid;
+  memcpy (sec_peer_sid, handshake->server_sid, sizeof sec_peer_sid);
 }
 
 int
@@ -673,12 +793,17 @@ fhandler_socket_local::af_local_set_no_getpeereid ()
 void
 fhandler_socket_local::af_local_set_cred ()
 {
+  struct sockaddr_in sin;
+  int len = sizeof sin;
+
   sec_pid = getpid ();
   sec_uid = geteuid ();
   sec_gid = getegid ();
   sec_peer_pid = (pid_t) 0;
-  sec_peer_uid = (uid_t) -1;
-  sec_peer_gid = (gid_t) -1;
+  if (!user_proof
+      && (::getsockname (get_socket (), (struct sockaddr *) &sin, &len)
+	  || !prove_user (sin.sin_port, 0)))
+    sec_pid = 0;
 }
 
 void
@@ -692,8 +817,6 @@ fhandler_socket_local::af_local_copy (fhandler_socket_local *sock)
   sock->sec_uid = sec_uid;
   sock->sec_gid = sec_gid;
   sock->sec_peer_pid = sec_peer_pid;
-  sock->sec_peer_uid = sec_peer_uid;
-  sock->sec_peer_gid = sec_peer_gid;
   sock->no_getpeereid (no_getpeereid ());
 }
 
@@ -1536,27 +1659,41 @@ fhandler_socket_local::getpeereid (pid_t *pid, uid_t *euid, gid_t *egid)
       set_errno (ENOTSUP);
       return -1;
     }
+  /* Another descriptor or process might have got them from the server. */
   if (!sec_peer_pid && handshake && handshake->state == handshake_done)
-    {
-      /* Another descriptor or process has got them from the server. */
-      sec_peer_uid = handshake->server.cred.uid;
-      sec_peer_gid = handshake->server.cred.gid;
-      sec_peer_pid = handshake->server.cred.pid;
-    }
-  if (connect_state () != connected || !sec_peer_pid)
+    af_local_copy_server ();
+  /* sec_peer_sid is only valid if the peer could prove who it is. */
+  if (connect_state () != connected || !sec_peer_pid || !sec_peer_sid[0])
     {
       set_errno (ENOTCONN);
       return -1;
     }
 
+  cygpsid sid (sec_peer_sid);
+  uid_t peer_uid = sid.get_uid (NULL);
+  /* Windows doesn't tell us the peer's groups.  So only believe what it has
+     sent if it's our own user with our own group. */
+  gid_t peer_gid = sec_peer_gid;
+  if (peer_gid != getegid () || sid != cygheap->user.sid ())
+    {
+      struct passwd *pw = internal_getpwsid (sid);
+      peer_gid = pw ? pw->pw_gid : ILLEGAL_GID;
+    }
+  /* If the process has ended, its ID does no harm, but it mustn't be that of
+     another user's process. */
+  pid_t peer_pid = sec_peer_pid;
+  pinfo p (peer_pid);
+  if (p && p->uid != peer_uid)
+    peer_pid = 0;
+
   __try
     {
       if (pid)
-	*pid = sec_peer_pid;
+	*pid = peer_pid;
       if (euid)
-	*euid = sec_peer_uid;
+	*euid = peer_uid;
       if (egid)
-	*egid = sec_peer_gid;
+	*egid = peer_gid;
       return 0;
     }
   __except (EFAULT) {}

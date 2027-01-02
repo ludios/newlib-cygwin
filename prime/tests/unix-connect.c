@@ -391,6 +391,37 @@ FIX (child_ends, 20, "a child can call connect() and end before accept()")
   CHECK (are_connected (copy, accepted));
 }
 
+static void *
+poll_until_connected (void *fd)
+{
+  while (!writable (*(int *) fd, 0))
+    {
+    }
+  return NULL;
+}
+
+RARE (child_helped, 30, "a server knows its client if others help that connect")
+{
+  int server = new_server ("server", 0);
+  for (int i = 0; i < 40; i++)
+    {
+      int fd = new_socket (0);
+      pid_t pid = fork ();
+      CHECK (pid >= 0);
+      if (pid == 0)
+	{
+	  _exit (connect_to (fd, "server"));
+	}
+      pthread_t thread = start_thread (poll_until_connected, &fd);
+      int accepted = accept_one (server);
+      CHECK (peer_pid (accepted) == pid);
+      CHECK (pthread_join (thread, NULL) == 0 && succeeds (pid));
+      CHECK (are_connected (fd, accepted));
+      close (fd);
+      close (accepted);
+    }
+}
+
 /* Start a child that calls connect(), and kill it while it waits. */
 static void
 kill_client (int fd, int server)

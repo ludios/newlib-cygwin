@@ -6,6 +6,8 @@
 #ifdef __CYGWIN__
 
 #include <netinet/in.h>
+#include <pwd.h>
+#include <winternl.h>
 
 /* What each side sends to the other */
 struct part
@@ -165,7 +167,7 @@ TEST (client_part, 20, "the client's part can arrive in pieces, or with data")
       if (pid == 0)
 	{
 	  int accepted = accept_one (server);
-	  CHECK (peer_pid (accepted) == 1234 && reads (accepted, "hello"));
+	  CHECK (reads (accepted, "hello"));
 	  CHECK (writes (accepted, "ok"));
 	  _exit (0);
 	}
@@ -193,7 +195,7 @@ FIX (server_part, 20, "the server's part can arrive in pieces, or with data")
 	  int fd = new_socket (nonblocking ? SOCK_NONBLOCK : 0);
 	  begin_connect (fd, "server");
 	  CHECK (!nonblocking || end_connect (fd) == 0);
-	  CHECK (reads (fd, "hello") && peer_pid (fd) == 1234);
+	  CHECK (reads (fd, "hello"));
 	  CHECK (writes (fd, "ok"));
 	  _exit (0);
 	}
@@ -317,6 +319,86 @@ FIX (stranger, 20, "accept() rejects clients that don't know the secret")
     }
   CHECK (count_handles () < before + 10);
   CHECK (reaches ("server", server));
+}
+
+static bool
+has_no_credentials (int fd)
+{
+  struct ucred cred;
+  uid_t uid;
+  gid_t gid;
+  socklen_t size = sizeof cred;
+  return getsockopt (fd, SOL_SOCKET, SO_PEERCRED, &cred, &size) == -1
+	 && errno == ENOTCONN && getpeereid (fd, &uid, &gid) == -1
+	 && errno == ENOTCONN;
+}
+
+NTSTATUS NTAPI NtCreateEvent (HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, int,
+			      BOOLEAN);
+
+/* Make the event that proves who a client is, see user_proof_attr (). */
+static void
+make_proof (int port, int peer_port)
+{
+  WCHAR key[100], path[200];
+  UNICODE_STRING name;
+  OBJECT_ATTRIBUTES attributes;
+  HANDLE event;
+  CHECK (cygwin_internal (CW_GET_INSTKEY, key) == 0);
+  swprintf (path, 200, L"\\BaseNamedObjects\\cygwin1S5-%ls\\"
+		       L"socket-user.%u.%u", key, ntohs (port),
+	    ntohs (peer_port));
+  RtlInitUnicodeString (&name, path);
+  InitializeObjectAttributes (&attributes, &name, 0, NULL, NULL);
+  CHECK (NtCreateEvent (&event, EVENT_ALL_ACCESS, &attributes, 0, FALSE) == 0);
+}
+
+/* Accept a client that isn't a program with Cygwin's connect (). */
+static int
+accept_part (int server, int fd, const struct part *part)
+{
+  CHECK (write (fd, part, sizeof *part) == sizeof *part);
+  return accept_one (server);
+}
+
+FIX (claims, 20, "nobody can lie about who he is")
+{
+  struct part part;
+  struct ucred cred;
+  struct linger linger = { 1, 0 };
+  struct sockaddr_in own, peer;
+  socklen_t size = sizeof own;
+  int server = new_server ("server", 0);
+
+  int fd = new_tcp_client ("server", &part);
+  CHECK (has_no_credentials (accept_part (server, fd, &part)));
+
+  /* With a proof, it's the user that counts, not what he says. */
+  fd = new_tcp_client ("server", &part);
+  CHECK (getsockname (fd, (struct sockaddr *) &own, &size) == 0);
+  CHECK (getpeername (fd, (struct sockaddr *) &peer, &size) == 0);
+  make_proof (own.sin_port, peer.sin_port);
+  part.cred.uid = 18;
+  part.cred.gid = 544;
+  int accepted = accept_part (server, fd, &part);
+  size = sizeof cred;
+  CHECK (getsockopt (accepted, SOL_SOCKET, SO_PEERCRED, &cred, &size) == 0);
+  CHECK (cred.uid == geteuid () && cred.gid == getpwuid (cred.uid)->pw_gid);
+
+  /* Somebody else can get the port after a reset, but not use the proof. */
+  CHECK (setsockopt (fd, SOL_SOCKET, SO_LINGER, &linger, sizeof linger) == 0);
+  CHECK (close (fd) == 0 && readable (accepted, 10000));
+  fd = socket (AF_INET, SOCK_STREAM, 0);
+  CHECK (bind (fd, (struct sockaddr *) &own, sizeof own) == 0);
+  CHECK (connect (fd, (struct sockaddr *) &peer, sizeof peer) == 0);
+  CHECK (has_no_credentials (accept_part (server, fd, &part)));
+
+  fd = new_socket (SOCK_NONBLOCK);
+  server = new_tcp_server ("other", &part);
+  begin_connect (fd, "other");
+  accepted = accept_one (server);
+  CHECK (write (accepted, &part, sizeof part) == sizeof part);
+  CHECK (end_connect (fd) == 0 && has_no_credentials (fd));
 }
 
 static void *
