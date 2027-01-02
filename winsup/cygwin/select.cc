@@ -1357,18 +1357,10 @@ peek_console (select_record *me, bool)
 	{
 	case fhandler_console::input_processing:
 	case fhandler_console::input_ok:
-	  break;
 	case fhandler_console::input_winch:
-	  if (global_sigs[SIGWINCH].sa_handler != SIG_IGN
-	      && global_sigs[SIGWINCH].sa_handler != SIG_DFL)
-	    {
-	      set_sig_errno (EINTR);
-	      return -1;
-	    }
-	  break;
 	case fhandler_console::input_signalled:
-	  set_sig_errno (EINTR);
-	  return -1;
+	  /* If the signal calls a handler, select_stuff::wait() notices it. */
+	  break;
 	case fhandler_console::input_error:
 	  /* thread_errno is already set */
 	  return -1;

@@ -308,6 +308,31 @@ CONSOLE (FIX, read_goes_on, 30,
   CHECK (signals > 0);
 }
 
+CONSOLE (FIX, poll_goes_on, 30,
+	 "only signals with a handler interrupt poll()")
+{
+  sigset_t set;
+  struct pollfd keyboard = { 0, POLLIN, 0 };
+  handle_signal (SIGINT, SIG_IGN, 0);
+  start_thread (type_slowly, "\3\3\3ok\r");
+  CHECK (readable (0, 5000));
+  check_read ("ok\n");
+
+  sigemptyset (&set);
+  sigaddset (&set, SIGINT);
+  CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+  handle_signal (SIGINT, count_signal, 0);
+  start_thread (type_slowly, "\3\3\3ok\r");
+  CHECK (readable (0, 5000));
+  check_read ("ok\n");
+
+  CHECK (sigprocmask (SIG_UNBLOCK, &set, NULL) == 0);
+  CHECK (signals == 1);
+  start_thread (type_slowly, "\3");
+  CHECK (poll (&keyboard, 1, 5000) == -1 && errno == EINTR);
+  CHECK (signals == 2);
+}
+
 /* Copy what the user types to a pipe. */
 static void
 copy_keys (void *pipe)

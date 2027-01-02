@@ -1318,7 +1318,8 @@ fhandler_console::fix_tab_position (HANDLE h, DWORD owner)
 }
 
 /* If the size has changed, discard the first n input records, which the caller
-   has processed, and send SIGWINCH. */
+   has processed, and send SIGWINCH.  Return true if it has, because others might
+   have read more records meanwhile, when this released input_mutex. */
 bool
 fhandler_console::send_winch_maybe (size_t n)
 {
