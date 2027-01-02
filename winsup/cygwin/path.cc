@@ -1723,7 +1723,12 @@ conv_path_list (const char *src, char *dst, size_t size,
 	  continue;
 	}
       if (err)
-	break;
+	{
+	  /* If the last path has filled the buffer, the size was 0, and so this
+	     is the size that the current path needs. */
+	  err = err > 0 ? (--d, ENOSPC) : get_errno ();
+	  break;
+	}
       d = strchr (d, '\0');
       *d = dst_delim;
     }
@@ -4332,6 +4337,7 @@ cygwin_conv_path_list (cygwin_conv_path_t what, const void *from, void *to,
   int ret;
   char *winp = NULL;
   void *orig_to = NULL;
+  size_t orig_len = size / sizeof (WCHAR);
   tmp_pathbuf tp;
 
   switch (what & CCP_CONVTYPE_MASK)
@@ -4366,8 +4372,12 @@ cygwin_conv_path_list (cygwin_conv_path_t what, const void *from, void *to,
 	free (winp);
       /* Convert to WCHAR in case of CCP_POSIX_TO_WIN_W. */
       if (orig_to)
-	sys_mbstowcs ((wchar_t *) orig_to, size / sizeof (WCHAR),
-		      (const char *) to, (size_t) -1);
+	{
+	  /* This length includes the NUL. */
+	  if (!ret && sys_mbstowcs (NULL, 0, (const char *) to) > orig_len)
+	    ret = ENOSPC;
+	  sys_mbstowcs ((wchar_t *) orig_to, orig_len, (const char *) to);
+	}
       return_with_errno (ret);
       break;
     default:

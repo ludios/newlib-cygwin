@@ -419,6 +419,36 @@ FIX (old_link, 10, "an old symlink file doesn't need a NUL after its target")
     }
 }
 
+/* Convert a list of paths with buffers of all sizes that are too small, then
+   with one of the right size. */
+static void
+convert_list (cygwin_conv_path_t type, const char *list, ssize_t char_size)
+{
+  char buffer[1000], result[1000];
+  CHECK (cygwin_conv_path_list (type, list, result, sizeof result) == 0);
+  ssize_t size = char_size == 1 ? strlen (result) + 1
+				: (wcslen ((wchar_t *) result) + 1) * 2;
+  CHECK (size > 20 && size < 900);
+  for (ssize_t i = char_size; i <= size; i += char_size)
+    {
+      memset (buffer, 'x', sizeof buffer);
+      ssize_t result = cygwin_conv_path_list (type, list, buffer, i);
+      CHECK (i < size ? result == -1 && errno == ENOSPC : result == 0);
+      for (size_t j = i; j < sizeof buffer; j++)
+	{
+	  CHECK (buffer[j] == 'x');
+	}
+    }
+  CHECK (memcmp (buffer, result, size) == 0);
+}
+
+FIX (path_list_size, 10, "cygwin_conv_path_list() respects the buffer's size")
+{
+  convert_list (CCP_POSIX_TO_WIN_A, "/tmp:/etc:/usr/bin", 1);
+  convert_list (CCP_POSIX_TO_WIN_W, "/tmp:/etc:/usr/bin", 2);
+  convert_list (CCP_WIN_A_TO_POSIX, "C:\\Windows;C:\\b;D:\\", 1);
+}
+
 /* Start printenv as a Windows program does, and check what its PATH is. */
 static void
 check_path (const wchar_t *path, const char *expected)
