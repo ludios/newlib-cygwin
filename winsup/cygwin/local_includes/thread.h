@@ -733,6 +733,7 @@ public:
   unsigned long long hash;
   LUID luid;
   sem_t *sem;
+  int opens;		/* How often sem_open has returned it */
 
   semaphore (int, unsigned int);
   semaphore (const char *, unsigned long long, LUID, sem_t *, int, mode_t,

@@ -164,6 +164,19 @@ TEST (deleted_semaphore, 20, "closing a deleted semaphore doesn't change others"
   CHECK (fifo == 0 && sem_close (old) == 0 && unlink (SEM_FILE) == 0);
 }
 
+FIX (opened_twice, 20, "a semaphore opened twice is there until both close it")
+{
+  sem_unlink (NAME);
+  sem_t *first = open_semaphore (O_CREAT, 1);
+  sem_t *second = open_semaphore (0, 0);
+  CHECK (first == second);
+  CHECK (sem_close (first) == 0);
+  CHECK (sem_wait (second) == 0 && get_value (second) == 0);
+  CHECK (sem_post (second) == 0 && sem_post (second) == 0);
+  CHECK (sem_close (second) == 0);
+  CHECK (get_value (open_semaphore (0, 0)) == 2 && sem_unlink (NAME) == 0);
+}
+
 enum { PROCESSES = 4, ROUNDS = 300 };
 
 /* Wait until all processes have called this as often as this one. */

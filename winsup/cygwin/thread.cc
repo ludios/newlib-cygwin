@@ -2561,6 +2561,7 @@ semaphore::semaphore (int pshared, unsigned int value)
   path (NULL),
   hash (0ULL),
   sem (NULL),
+  opens (0),
   next (NULL), prev (NULL)
 {
   SECURITY_ATTRIBUTES sa = (pshared != PTHREAD_PROCESS_PRIVATE)
@@ -2582,6 +2583,7 @@ semaphore::semaphore (const char *spath, unsigned long long shash, LUID sluid,
   hash (shash),
   luid (sluid),
   sem (ssem),
+  opens (1),
   next (NULL), prev (NULL)
 {
   char name[MAX_PATH];
@@ -2787,6 +2789,13 @@ semaphore::close (sem_t *sem)
       return -1;
     }
 
+  /* Others in this process might still use it. */
+  semaphores.mx.lock ();
+  int opens = --(*sem)->opens;
+  semaphores.mx.unlock ();
+  if (opens > 0)
+    return 0;
+
   delete (*sem);
   delete sem;
   return 0;
@@ -2807,10 +2816,11 @@ semaphore::open (const char *path, unsigned long long hash, LUID luid,
      the semaphore hasn't been closed or unlinked in the meantime. */
   semaphores.mx.lock ();
   for (semaphore *sema = semaphores.head; sema; sema = sema->next)
-    if (sema->path && sema->hash == hash
+    if (sema->opens && sema->hash == hash
 	&& sema->luid.HighPart == luid.HighPart
 	&& sema->luid.LowPart == luid.LowPart)
       {
+	sema->opens++;
 	semaphores.mx.unlock ();
 	return sema->sem;
       }
