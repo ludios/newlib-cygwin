@@ -11,6 +11,19 @@
 #include <wchar.h>
 #endif
 
+FIX (loop_before_parent, 10, "a symlink that leads to itself has no parent")
+{
+  struct stat st;
+  CHECK (symlink ("loop", "loop") == 0);
+  CHECK (stat ("loop/..", &st) == -1 && errno == ELOOP);
+  CHECK (stat ("loop/../loop", &st) == -1 && errno == ELOOP);
+  CHECK (stat ("nothing/..", &st) == -1 && errno == ENOENT);
+  CHECK (stat ("nothing/foo/..", &st) == -1 && errno == ENOENT);
+  CHECK (mknod ("file", S_IFREG | 0644, 0) == 0);
+  CHECK (stat ("file/..", &st) == -1 && errno == ENOTDIR);
+  CHECK (stat ("file/foo/..", &st) == -1 && errno == ENOTDIR);
+}
+
 #ifdef __CYGWIN__
 /* Return the absolute path for functions of Windows. */
 static wchar_t *

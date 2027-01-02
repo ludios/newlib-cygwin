@@ -355,6 +355,8 @@ normalize_posix_path (const char *src, char *dst, char *&tail)
 			  if (!tp.check_usage (4, 3))
 			    return ELOOP;
 			  path_conv head (dst, PC_SYM_FOLLOW | PC_POSIX);
+			  if (head.error)
+			    return head.error;
 			  if (!head.exists ())
 			    return ENOENT;
 			  if (!head.isdir ())
