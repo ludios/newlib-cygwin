@@ -2596,9 +2596,9 @@ handle_count (HANDLE h)
    slave keeps output_mutex, and master_fwd_thread keeps running, until there is
    space for all of their output in the pipe, and nobody else would make space
    anymore.  Neither would anybody else continue output that was stopped, e.g.
-   by Ctrl-S. */
-void
-fhandler_pty_master::wait_discarding_output (HANDLE object)
+   by Ctrl-S.  Otherwise, if ONLY_LAST is true, don't wait, and return false. */
+bool
+fhandler_pty_master::wait_discarding_output (HANDLE object, bool only_last)
 {
   tmp_pathbuf tp;
   char *buf = tp.c_get ();
@@ -2608,14 +2608,14 @@ fhandler_pty_master::wait_discarding_output (HANDLE object)
   if (!mutex_timeout) /* In GDB, the owner of the mutex might be stopped. */
     {
       WaitForSingleObject (object, 0);
-      return;
+      return true;
     }
   for (;;)
     {
       HANDLE w4[2] = { object, timer.start (1) };
       DWORD res = WaitForMultipleObjects (w4[1] ? 2 : 1, w4, FALSE, 1);
       if (res != WAIT_OBJECT_0 + 1 && res != WAIT_TIMEOUT)
-	break;
+	return true;
 
       /* A process has one handle of each kind while the master is open, and a
 	 second one for echo_w while it closes the master.  Other processes can
@@ -2625,6 +2625,8 @@ fhandler_pty_master::wait_discarding_output (HANDLE object)
       ULONG echoes = handle_count (echo_w);
       ULONG masters = handle_count (get_output_handle ());
       all_closing = masters && echoes >= 2 * masters;
+      if (!all_closing && only_last)
+	return false;
       if (!was_closing || !all_closing)
 	continue;
       get_ttyp ()->output_stopped = 0;
@@ -2690,17 +2692,29 @@ fhandler_pty_master::close (int flag)
     }
 
   /* Check if the last master handle has been closed.  If so, set
-     input_available_event to wake up potentially waiting slaves. */
-  wait_discarding_output (output_mutex);
-  ULONG masters = handle_count (get_output_handle ());
-  /* Close the handles for echo_w first, lest others count too many. */
-  if (closing)
-    CloseHandle (closing);
-  ForceCloseHandle (echo_w);
-  ForceCloseHandle (echo_r);
-  echo_r = echo_w = NULL;
-  fhandler_pty_common::close ();
-  release_output_mutex ();
+     input_available_event to wake up potentially waiting slaves.  If others go
+     on using the master, don't wait for the slaves, because these might wait
+     for long, e.g. after Ctrl-S. */
+  bool owned;
+  ULONG masters;
+  for (;;)
+    {
+      owned = wait_discarding_output (output_mutex, true);
+      lock_ttys here; /* Only one process may see that it is the last one. */
+      masters = handle_count (get_output_handle ());
+      if (masters == 1 && !owned)
+	continue; /* The others have closed it meanwhile. */
+      /* Close the handles for echo_w first, lest others count too many. */
+      if (closing)
+	CloseHandle (closing);
+      ForceCloseHandle (echo_w);
+      ForceCloseHandle (echo_r);
+      echo_r = echo_w = NULL;
+      fhandler_pty_common::close ();
+      break;
+    }
+  if (owned)
+    release_output_mutex ();
   if (masters == 1)
     {
       termios_printf ("Closing last master of pty%d", get_minor ());

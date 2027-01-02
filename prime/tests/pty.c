@@ -956,6 +956,25 @@ FIX (use_during_write, 10,
 }
 
 static void
+close_master (void *unused UNUSED)
+{
+  CHECK (close (master) == 0);
+}
+
+/* A program such as tmux closes the masters in each process that it starts. */
+FIX (close_copy_during_write, 10,
+     "a copy of a master can be closed while a process waits in write()")
+{
+  open_stopped_pty ();
+  pid_t pid = start_child (write_x, NULL);
+  sleep_ms (200);
+  CHECK (succeeds (start_child (close_master, NULL)));
+  start_output ();
+  check_read (master, "x");
+  CHECK (succeeds (pid));
+}
+
+static void
 write_letters (void *letter)
 {
   static char text[300000];
