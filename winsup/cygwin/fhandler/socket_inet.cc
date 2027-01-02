@@ -1396,14 +1396,17 @@ fhandler_socket_wsock::shutdown (int how)
       if (how == SHUT_WR || how == SHUT_RDWR)
 	saw_shutdown_write (true);
       if (how == SHUT_RD || how == SHUT_RDWR)
+	saw_shutdown_read (true);
+      /* Other threads may wait in recv (), accept () or send (). */
+      if (hold_events ())
 	{
-	  saw_shutdown_read (true);
-	  if (hold_events ())
-	    {
-	      wsock_events->events |= FD_CLOSE;
-	      SetEvent (wsock_evt);
-	      drop_events ();
-	    }
+	  LOCK_EVENTS;
+	  wsock_events->events |= how == SHUT_RD ? FD_CLOSE
+				  : how == SHUT_WR ? FD_WRITE
+				  : FD_CLOSE | FD_WRITE;
+	  UNLOCK_EVENTS;
+	  SetEvent (wsock_evt);
+	  drop_events ();
 	}
     }
   return res;

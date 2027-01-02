@@ -4,6 +4,32 @@
 #include "socket.h"
 #include <sys/mman.h>
 
+static void *
+send_much (void *fd)
+{
+  while (send (*(int *) fd, "much", 4, MSG_NOSIGNAL) == 4)
+    {
+    }
+  CHECK (errno == EPIPE);
+  return NULL;
+}
+
+FIX (shutdown_send, 30, "send() ends if another thread calls shutdown()")
+{
+  for (int i = 0; i < 4; i++)
+    {
+      int pair[2];
+      connect_pair (pair, 16384);
+      fill (pair[0]);
+      pthread_t thread = start_thread (send_much, &pair[0]);
+      CHECK (!ends (thread, 75));
+      CHECK (shutdown (pair[0], i & 1 ? SHUT_WR : SHUT_RDWR) == 0);
+      CHECK (ends (thread, 1000));
+      close (pair[0]);
+      close (pair[1]);
+    }
+}
+
 /* ---- One thread closes a socket that another one waits for ---- */
 
 #ifdef __CYGWIN__
