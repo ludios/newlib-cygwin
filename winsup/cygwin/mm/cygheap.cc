@@ -348,11 +348,11 @@ _csbrk (int sbs)
 
 /* Copyright (C) 1997, 2000 DJ Delorie */
 
-static void *_cmalloc (unsigned size);
-static void *_crealloc (void *ptr, unsigned size);
+static void *_cmalloc (size_t size);
+static void *_crealloc (void *ptr, size_t size);
 
 static void *
-_cmalloc (unsigned size)
+_cmalloc (size_t size)
 {
   _cmalloc_entry *rvc;
   unsigned b = 0;
@@ -362,7 +362,7 @@ _cmalloc (unsigned size)
     {
       const unsigned clz = __builtin_clzl (size - 1);
       b = (59 - clz) << 1;
-      b -= !((size - 1) & (1 << (62 - clz)));
+      b -= !((size - 1) & (1UL << (62 - clz)));
     }
   if (b >= NBUCKETS)
     return NULL;
@@ -403,7 +403,7 @@ _cfree (void *ptr)
 }
 
 static void *
-_crealloc (void *ptr, unsigned size)
+_crealloc (void *ptr, size_t size)
 {
   void *newptr;
   if (ptr == NULL)
