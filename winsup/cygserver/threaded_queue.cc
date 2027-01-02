@@ -270,40 +270,19 @@ threaded_queue::worker_loop ()
 
 /* queue_submission_loop */
 
-queue_submission_loop::queue_submission_loop (threaded_queue *const queue,
-					      const bool ninterruptible)
+queue_submission_loop::queue_submission_loop (threaded_queue *const queue)
   : _running (false),
-    _interrupt_event (NULL),
     _queue (queue),
-    _interruptible (ninterruptible),
     _hThread (NULL),
     _tid (0),
     _next (NULL)
 {
-  if (_interruptible)
-    {
-      // verbose: debug_printf ("creating an interruptible processing thread");
-
-      _interrupt_event = CreateEvent (NULL,  // SECURITY_ATTRIBUTES
-				      FALSE, // Auto-reset
-				      FALSE, // Initially non-signalled
-				      NULL); // Anonymous
-
-      if (!_interrupt_event)
-	{
-	  system_printf ("failed to create interrupt event, error = %u",
-			 GetLastError ());
-	  abort ();
-	}
-    }
 }
 
 queue_submission_loop::~queue_submission_loop ()
 {
   if (_running)
     stop ();
-  if (_interrupt_event)
-    (void) CloseHandle (_interrupt_event);
   if (_hThread)
     (void) CloseHandle (_hThread);
 }
@@ -342,41 +321,16 @@ queue_submission_loop::stop ()
     {
       _running = false;
 
-      if (_interruptible)
-	{
-	  assert (_interrupt_event
-		  && _interrupt_event != INVALID_HANDLE_VALUE);
+      // FIXME: could wait to see if the request loop notices that
+      // the submission loop is no longer running and shuts down
+      // voluntarily.
 
-	  SetEvent (_interrupt_event);
+      debug_printf ("killing request loop thread %u", _tid);
 
-	  if (WaitForSingleObject (_hThread, 1000) == WAIT_TIMEOUT)
-	    {
-	      system_printf (("request loop thread %u failed to shutdown "
-			      "when asked politely: about to get heavy"),
-			     _tid);
-
-	      if (!TerminateThread (_hThread, 0))
-		{
-		  system_printf (("failed to kill request loop thread %u"
-				  ", error = %u"),
-				 _tid, GetLastError ());
-		  abort ();
-		}
-	    }
-	}
-      else
-	{
-	  // FIXME: could wait to see if the request loop notices that
-	  // the submission loop is no longer running and shuts down
-	  // voluntarily.
-
-	  debug_printf ("killing request loop thread %u", _tid);
-
-	  if (!TerminateThread (_hThread, 0))
-	    system_printf (("failed to kill request loop thread %u"
-			    ", error = %u"),
-			   _tid, GetLastError ());
-	}
+      if (!TerminateThread (_hThread, 0))
+	system_printf (("failed to kill request loop thread %u"
+			", error = %u"),
+		       _tid, GetLastError ());
     }
 
   return was_running;

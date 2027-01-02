@@ -75,7 +75,7 @@ class queue_submission_loop
   friend class threaded_queue;
 
 public:
-  queue_submission_loop (threaded_queue *, bool ninterruptible);
+  queue_submission_loop (threaded_queue *);
   virtual ~queue_submission_loop ();
 
   bool start ();
@@ -85,11 +85,9 @@ public:
 
 protected:
   bool _running;
-  HANDLE _interrupt_event;
   threaded_queue *const _queue;
 
 private:
-  bool _interruptible;
   HANDLE _hThread;
   DWORD _tid;
   queue_submission_loop *_next;

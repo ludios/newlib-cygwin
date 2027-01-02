@@ -116,7 +116,7 @@ class server_submission_loop : public queue_submission_loop
 public:
   server_submission_loop (threaded_queue *const queue,
 			  transport_layer_base *const transport)
-    : queue_submission_loop (queue, false),
+    : queue_submission_loop (queue),
       _transport (transport)
   {
     assert (_transport);
