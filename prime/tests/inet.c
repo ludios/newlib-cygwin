@@ -627,6 +627,34 @@ TEST (shutdown_write, 30, "after SHUT_WR, only the other direction works")
   CHECK (signals == 1);
 }
 
+static void *
+send_until_reset (void *fd)
+{
+  CHECK (send (*(int *) fd, "x", 1, MSG_NOSIGNAL) == -1);
+  CHECK (errno == EPIPE || errno == ECONNRESET || errno == ECONNABORTED);
+  return NULL;
+}
+
+FIX (shutdown_full, 15, "send() waits for space after the peer's SHUT_WR")
+{
+  int pair[2];
+  struct timeval timeout = { 0, 100000 }, none = { 0, 0 };
+  connect_pair (pair, 16384);
+  CHECK (shutdown (pair[1], SHUT_WR) == 0);
+  CHECK (readable (pair[0], SOON) && receive_byte (pair[0]) == 0);
+  fill (pair[0]);
+  set_option (pair[0], SO_SNDTIMEO, &timeout, sizeof timeout);
+  CHECK (FAILS (send_byte (pair[0]), EAGAIN));
+  set_option (pair[0], SO_SNDTIMEO, &none, sizeof none);
+
+  double used = cpu_ms ();
+  pthread_t thread = start_thread (send_until_reset, &pair[0]);
+  CHECK (!ends (thread, 300));
+  CHECK (cpu_ms () - used < 150);
+  reset (pair[1]);
+  CHECK (ends (thread, SOON));
+}
+
 TEST (shutdown_read, 30, "after SHUT_RD, recv() returns 0 at once")
 {
   int pair[2];

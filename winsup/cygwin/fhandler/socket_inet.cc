@@ -335,6 +335,9 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
       && evts.lNetworkEvents)
     {
       wsock_events->events |= evts.lNetworkEvents;
+      /* If the connection is gone, send () doesn't wait, but fails. */
+      if (evts.iErrorCode[FD_CLOSE_BIT])
+	wsock_events->events |= FD_WRITE;
       events_now = (wsock_events->events & event_mask);
       if (evts.lNetworkEvents & FD_CONNECT)
 	{
@@ -1811,10 +1814,11 @@ fhandler_socket_wsock::send_internal (struct _WSAMSG *wsamsg, int flags)
 	      UNLOCK_EVENTS;
 	    }
 	}
+      /* Don't wait for FD_CLOSE.  It stays set after the peer has called
+	 shutdown (SHUT_WR), but that one can still receive. */
       while (retry
 	     || (res && (WSAGetLastError () == WSAEWOULDBLOCK)
-		 && !(res = wait_for_events (FD_WRITE | FD_CLOSE,
-					     wait_flags))));
+		 && !(res = wait_for_events (FD_WRITE, wait_flags))));
 
       if (!res)
 	{
