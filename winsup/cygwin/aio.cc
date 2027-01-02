@@ -205,7 +205,7 @@ aiowaiter (void *unused)
             NTSTATUS status = (NTSTATUS) aio->aio_wincb.status;
             ssize_t nbytes = (ssize_t) aio->aio_wincb.info;
             aiorelslot (slot);
-            if (NT_SUCCESS (status))
+            if (NT_SUCCESS (status) || status == STATUS_END_OF_FILE)
               aiofinish (aio, nbytes, 0);
             else
               aiofinish (aio, -1, geterrno_from_nt_status (status));

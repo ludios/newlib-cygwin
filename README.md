@@ -136,7 +136,7 @@ Bug fixes for files:
 - New memory from `calloc()`, and from `mmap()` without a file, is always empty. In upstream, it can contain what was there before `munmap()`.
 - `posix_fallocate()` no longer damages the data of sparse files, `aio_write()` appends if it should (O_APPEND), and `pread()` and `pwrite()` use the right file after `exec()`.
 - `read()` and `write()` work with 4 GB or more. In upstream, `read()` of exactly 4 GB returns 0. As on Linux, one call transfers at most 0x7ffff000 bytes.
-- `aio_read()`, `aio_write()` and `lio_listio()` notify the program once, when everything is done, and then it can use its `struct aiocb` for something else. In upstream, they can notify it twice, or before the data is there. And after 8 operations that failed, no others end.
+- `aio_read()`, `aio_write()` and `lio_listio()` notify the program once, when everything is done, and then it can use its `struct aiocb` for something else. In upstream, they can notify it twice, or before the data is there. After 8 operations that failed, no others end, and `aio_read()` fails at the end of a file.
 - After `sem_open()`, a program that closes all its descriptors no longer overwrites the beginning of another file when it ends. And threads can open and close the same semaphore.
 - Symbolic links can lead to paths of up to 4095 characters. `realpath()` fails if the result is longer. In upstream, both can write beyond their memory.
 - If `PATH` contains something that Cygwin can't convert, Windows programs still get the other directories.

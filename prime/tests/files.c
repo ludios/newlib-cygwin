@@ -474,6 +474,25 @@ FIX (aio_failures, 20, "reads that fail don't keep others from working")
   CHECK (aio_error (&good) == 0 && aio_return (&good) == 1 && c == 'x');
 }
 
+FIX (aio_end, 20, "aio_read() at the end of a file returns 0")
+{
+  char c;
+  int fd = create ("file");
+  for (off_t length = 0; length < 2; length++)
+    {
+      for (off_t offset = length; offset < 10000; offset += 5000)
+	{
+	  struct aiocb aio = { .aio_fildes = fd, .aio_buf = &c,
+			       .aio_nbytes = 1, .aio_offset = offset };
+	  aio.aio_sigevent.sigev_notify = SIGEV_NONE;
+	  CHECK (aio_read (&aio) == 0);
+	  wait_for (&aio);
+	  CHECK (aio_error (&aio) == 0 && aio_return (&aio) == 0);
+	}
+      CHECK (write (fd, "x", 1) == 1);
+    }
+}
+
 /*** Lengths of 4 GB and more ***/
 
 /* Return the address of that much memory.  It's the same 16 MB again and again,
