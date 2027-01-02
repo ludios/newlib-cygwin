@@ -759,10 +759,15 @@ class fhandler_socket_wsock: public fhandler_socket
   HANDLE handshake_hdl;		/* NULL if there is no handshake_info */
   handshake_info *handshake;
   HANDLE user_proof;		/* See prove_user () */
-  void drop_user_proof ()
+  void drop_user_proof (bool mark_used)
   {
     if (user_proof)
-      NtClose (user_proof);
+      {
+	/* Others might have opened it, too, and keep it. */
+	if (mark_used)
+	  ReleaseSemaphore (user_proof, 1, NULL);
+	NtClose (user_proof);
+      }
     user_proof = NULL;
   }
   /* Call this if no other thread uses this (copy of an) fhandler. */

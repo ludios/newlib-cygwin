@@ -323,24 +323,29 @@ FIX (stranger, 20, "accept() rejects clients that don't know the secret")
   CHECK (reaches ("server", server));
 }
 
-NTSTATUS NTAPI NtCreateEvent (HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, int,
-			      BOOLEAN);
+NTSTATUS NTAPI NtCreateSemaphore (HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *,
+				  LONG, LONG);
+NTSTATUS NTAPI NtOpenSemaphore (HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *);
 
-/* Make the event that proves who a client is, see user_proof_attr (). */
-static void
-make_proof (int port, int peer_port)
+/* Make or open the semaphore that proves who a client is, see
+   user_proof_attr ().  Return NULL if that fails. */
+static HANDLE
+get_proof (int port, int peer_port, bool create, ACCESS_MASK access)
 {
   WCHAR key[100], path[200];
   UNICODE_STRING name;
   OBJECT_ATTRIBUTES attributes;
-  HANDLE event;
+  HANDLE proof;
+  NTSTATUS status;
   CHECK (cygwin_internal (CW_GET_INSTKEY, key) == 0);
   swprintf (path, 200, L"\\BaseNamedObjects\\cygwin1S5-%ls\\"
 		       L"socket-user.%u.%u", key, ntohs (port),
 	    ntohs (peer_port));
   RtlInitUnicodeString (&name, path);
   InitializeObjectAttributes (&attributes, &name, 0, NULL, NULL);
-  CHECK (NtCreateEvent (&event, EVENT_ALL_ACCESS, &attributes, 0, FALSE) == 0);
+  status = create ? NtCreateSemaphore (&proof, access, &attributes, 0, 1)
+		  : NtOpenSemaphore (&proof, access, &attributes);
+  return status == 0 ? proof : NULL;
 }
 
 /* Accept a client that isn't a program with Cygwin's connect (). */
@@ -369,7 +374,7 @@ FIX (claims, 20, "nobody can lie about who they are")
   fd = new_tcp_client ("server", &part);
   CHECK (getsockname (fd, (struct sockaddr *) &own, &size) == 0);
   CHECK (getpeername (fd, (struct sockaddr *) &peer, &size) == 0);
-  make_proof (own.sin_port, peer.sin_port);
+  CHECK (get_proof (own.sin_port, peer.sin_port, true, SEMAPHORE_ALL_ACCESS));
   part.cred.uid = 18;
   part.cred.gid = 544;
   int accepted = accept_part (server, fd, &part);
@@ -387,8 +392,23 @@ FIX (claims, 20, "nobody can lie about who they are")
   server = new_tcp_server ("other", &part);
   begin_connect (fd, "other");
   accepted = accept_one (server);
+  CHECK (close (server) == 0);
   CHECK (write (accepted, &part, sizeof part) == sizeof part);
   CHECK (end_connect (fd) == 0 && peer_pid (fd) == getpid ());
+
+  /* If a client gives up, nobody can use its proof, or make it unused again. */
+  fd = new_socket (SOCK_NONBLOCK);
+  server = new_tcp_server ("another", &part);
+  begin_connect (fd, "another");
+  accepted = accept_one (server);
+  CHECK (!readable (fd, 200));
+  CHECK (getsockname (accepted, (struct sockaddr *) &own, &size) == 0);
+  CHECK (getpeername (accepted, (struct sockaddr *) &peer, &size) == 0);
+  HANDLE proof = get_proof (peer.sin_port, own.sin_port, false,
+			    SEMAPHORE_MODIFY_STATE);
+  CHECK (proof && !get_proof (peer.sin_port, own.sin_port, false, SYNCHRONIZE));
+  CHECK (close (fd) == 0);
+  CHECK (!ReleaseSemaphore (proof, 1, NULL));
 }
 
 /* A datagram socket, one that is connected to it, and a UDP socket that is,

@@ -284,13 +284,15 @@ fhandler_socket_wsock::drop_events ()
 {
   if (InterlockedDecrement (&wsock_users) == 0)
     {
+      /* A child process or a dup () of this might go on with the handshake. */
+      drop_user_proof (handshake_hdl
+		       && get_obj_handle_count (handshake_hdl) == 1);
       NtClose (wsock_evt);
       NtClose (wsock_mtx);
       wsock_evt = wsock_mtx = NULL;
       if (handshake_hdl)
 	NtClose (handshake_hdl);
       handshake_hdl = NULL;
-      drop_user_proof ();
     }
 }
 
@@ -499,7 +501,7 @@ fhandler_socket_wsock::start_connect (const struct sockaddr *addr,
       handshake->received = 0;
       handshake->server_port = ((struct sockaddr_in *) addr)->sin_port;
       handshake->client_port = 0;
-      drop_user_proof ();
+      drop_user_proof (true);
       if (client)
 	handshake->client = *client;
     }

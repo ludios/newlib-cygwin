@@ -471,14 +471,15 @@ fhandler_socket_local::af_local_set_sockpair_cred ()
 
 /* Both sides of a stream socket tell each other who they are, but a program
    could send anything.  So the other side only believes that if it also finds
-   an event with the numbers of both ports in its name, and then looks who owns
-   that.  The kernel lets nobody but an administrator make an object that
+   a semaphore with the numbers of both ports in its name, and then looks who
+   owns that.  The kernel lets nobody but an administrator make an object that
    belongs to another user.  The ports are in network byte order.  For a
    listening socket, PEER_PORT is 0.
 
    Once a client's connection was reset, others can use its port, even if it
-   still has the socket.  So its event is only good for one connection: the
-   server sets it, and the client closes it at the end of the handshake. */
+   still has the socket.  So its semaphore is only good for one connection: who
+   looks at it releases it, which only works once, as others can't wait for it.
+   The client closes it at the end of the handshake. */
 static POBJECT_ATTRIBUTES
 user_proof_attr (POBJECT_ATTRIBUTES attr, PUNICODE_STRING uname, PWCHAR name,
 		 USHORT port, USHORT peer_port, PSECURITY_DESCRIPTOR sd)
@@ -491,7 +492,7 @@ user_proof_attr (POBJECT_ATTRIBUTES attr, PUNICODE_STRING uname, PWCHAR name,
   return attr;
 }
 
-/* Make that event.  This fails if somebody else already has one with this
+/* Make that semaphore.  This fails if somebody else already has one with this
    name, to pretend that the socket is his.  Then send 0 as the process ID, so
    that the other side doesn't believe it. */
 bool
@@ -500,17 +501,17 @@ fhandler_socket_local::prove_user (USHORT port, USHORT peer_port)
   WCHAR name[32];
   UNICODE_STRING uname;
   OBJECT_ATTRIBUTES attr;
-  PSECURITY_DESCRIPTOR sd = everyone_sd (READ_CONTROL | EVENT_MODIFY_STATE);
+  PSECURITY_DESCRIPTOR sd = everyone_sd (READ_CONTROL | SEMAPHORE_MODIFY_STATE);
   NTSTATUS status;
 
   RtlSetOwnerSecurityDescriptor (sd, cygheap->user.sid (), FALSE);
-  status = NtCreateEvent (&user_proof, READ_CONTROL,
-			  user_proof_attr (&attr, &uname, name, port,
-					   peer_port, sd),
-			  NotificationEvent, FALSE);
+  status = NtCreateSemaphore (&user_proof,
+			      READ_CONTROL | SEMAPHORE_MODIFY_STATE,
+			      user_proof_attr (&attr, &uname, name, port,
+					       peer_port, sd), 0, 1);
   if (!NT_SUCCESS (status))
     {
-      debug_printf ("NtCreateEvent(%S), %y", &uname, status);
+      debug_printf ("NtCreateSemaphore(%S), %y", &uname, status);
       user_proof = NULL;
       return false;
     }
@@ -519,7 +520,7 @@ fhandler_socket_local::prove_user (USHORT port, USHORT peer_port)
   return true;
 }
 
-/* Get the owner of the event that the other side has made, which calls the
+/* Get the owner of the semaphore that the other side has made, which calls the
    ports PORT and PEER_PORT.  SID gets zeros if there is none, or if it's
    used. */
 static void
@@ -533,24 +534,22 @@ find_user (USHORT port, USHORT peer_port, BYTE (&sid)[SECURITY_MAX_SID_SIZE])
   BYTE sd[SD_MIN_SIZE + SECURITY_MAX_SID_SIZE] __attribute__ ((aligned (8)));
   PSID owner;
   BOOLEAN dummy;
-  ULONG len, used = 0;
+  ULONG len;
 
   memset (sid, 0, sizeof sid);
-  status = NtOpenEvent (&h, peer_port ? READ_CONTROL | EVENT_MODIFY_STATE
-				      : READ_CONTROL,
-			user_proof_attr (&attr, &uname, name, port, peer_port,
-					 NULL));
+  status = NtOpenSemaphore (&h, peer_port
+				? READ_CONTROL | SEMAPHORE_MODIFY_STATE
+				: READ_CONTROL,
+			    user_proof_attr (&attr, &uname, name, port,
+					     peer_port, NULL));
   if (!NT_SUCCESS (status))
     {
-      debug_printf ("NtOpenEvent(%S), %y", &uname, status);
+      debug_printf ("NtOpenSemaphore(%S), %y", &uname, status);
       return;
     }
-  if (peer_port)
-    status = NtSetEvent (h, &used);
-  if (NT_SUCCESS (status) && !used)
-    status = NtQuerySecurityObject (h, OWNER_SECURITY_INFORMATION, sd,
-				    sizeof sd, &len);
-  if (NT_SUCCESS (status) && !used
+  if ((!peer_port || ReleaseSemaphore (h, 1, NULL))
+      && NT_SUCCESS (NtQuerySecurityObject (h, OWNER_SECURITY_INFORMATION, sd,
+					    sizeof sd, &len))
       && NT_SUCCESS (RtlGetOwnerSecurityDescriptor (sd, &owner, &dummy))
       && owner)
     RtlCopySid (sizeof sid, sid, owner);
@@ -724,8 +723,8 @@ fhandler_socket_local::af_local_recv_cred ()
       debug_printf ("Received eid credentials: pid: %d, uid: %d, gid: %d",
 		    out.pid, out.uid, out.gid);
       sec_peer_gid = out.gid;
-      /* The client waits for our credentials, so its event still exists.  Only
-	 look at 127.0.0.1, because others can use the same port with
+      /* The client waits for our credentials, so its semaphore still exists.
+	 Only look at 127.0.0.1, because others can use the same port with
 	 127.0.0.2. */
       struct sockaddr_in own, peer;
       int own_len = sizeof own, peer_len = sizeof peer;
@@ -838,7 +837,7 @@ fhandler_socket_local::af_local_connect ()
 		    handshake->server_sid);
       af_local_copy_server ();
       handshake->state = handshake_done;
-      drop_user_proof ();
+      drop_user_proof (true);
       return 0;
     }
 
@@ -846,7 +845,7 @@ refused:
   debug_printf ("Handshake with the server failed");
   ::shutdown (get_socket (), SD_BOTH);
   handshake->state = handshake_refused;
-  drop_user_proof ();
+  drop_user_proof (true);
   WSASetLastError (WSAECONNREFUSED);
   return -1;
 }
