@@ -49,6 +49,8 @@ __FBSDID("$FreeBSD$");
 
 #ifdef SNAMES
 #define	stepback sstepback
+#define	lastchar slastchar
+#define	boundary sboundary
 #define	matcher	smatcher
 #define	walk	swalk
 #define	dissect	sdissect
@@ -60,6 +62,8 @@ __FBSDID("$FreeBSD$");
 #endif
 #ifdef LNAMES
 #define	stepback lstepback
+#define	lastchar llastchar
+#define	boundary lboundary
 #define	matcher	lmatcher
 #define	walk	lwalk
 #define	dissect	ldissect
@@ -71,6 +75,8 @@ __FBSDID("$FreeBSD$");
 #endif
 #ifdef MNAMES
 #define	stepback mstepback
+#define	lastchar mlastchar
+#define	boundary mboundary
 #define	matcher	mmatcher
 #define	walk	mwalk
 #define	dissect	mdissect
@@ -599,16 +605,43 @@ dissect(struct match *m,
 	return(sp);
 }
 
-#define	ISBOW(m, sp)					\
-    (sp < m->endp && ISWORD(*sp) &&			\
-    ((sp == m->beginp && !(m->eflags&REG_NOTBOL)) ||	\
-    (sp > m->offp && !ISWORD(*(sp-1)))))
-#define	ISEOW(m, sp)					\
-    (((sp == m->endp && !(m->eflags&REG_NOTEOL)) ||	\
-    (sp < m->endp && *sp == '\n' &&			\
-    (m->g->cflags&REG_NEWLINE)) ||			\
-    (sp < m->endp && !ISWORD(*sp)) ) &&			\
-    (sp > m->beginp && ISWORD(*(sp-1))))		\
+/*
+ - lastchar - decode the character before sp
+ == static wint_t lastchar(struct match *m, const char *sp);
+ */
+static wint_t			/* OUT if there is none */
+lastchar(struct match *m, const char *sp)
+{
+	wint_t c;
+	const char *prev;
+
+	if (sp == m->offp || (sp == m->beginp && !(m->eflags&REG_NOTBOL)))
+		return(OUT);
+	prev = stepback(m->offp, sp, 1);
+	if (prev == NULL || prev + XMBRTOWC(&c, prev, sp - prev, &m->mbs,
+	    BADCHAR) != sp)
+		return(BADCHAR);
+	return(c);
+}
+
+/*
+ - boundary - does a word begin or end at sp?
+ == static wint_t boundary(struct match *m, const char *sp);
+ */
+static wint_t			/* BOW, EOW, NWBND, or NOTHING if unknown */
+boundary(struct match *m, const char *sp)
+{
+	wint_t lastc = lastchar(m, sp);
+	wint_t c = OUT;
+
+	if (sp != m->endp)
+		XMBRTOWC(&c, sp, m->endp - sp, &m->mbs, BADCHAR);
+	if (ISWORD(lastc) == ISWORD(c))
+		return(NWBND);
+	if (ISWORD(c))
+		return(lastc == OUT && (m->eflags&REG_NOTBOL) ? NOTHING : BOW);
+	return(c == OUT && (m->eflags&REG_NOTEOL) ? NOTHING : EOW);
+}
 
 /*
  - backref - figure out what matched what, figuring in back references
@@ -697,30 +730,20 @@ backref(struct match *m,
 				return(NULL);
 			break;
 		case OWBND:
-			if (ISBOW(m, sp) || ISEOW(m, sp))
-				{ /* yes */ }
-			else
+			wc = boundary(m, sp);
+			if (wc != BOW && wc != EOW)
 				return(NULL);
 			break;
 		case ONWBND:
-			if (((sp == m->beginp) && !ISWORD(*sp)) ||
-			    (sp == m->endp && !ISWORD(*(sp - 1))))
-				{ /* yes, beginning/end of subject */ }
-			else if (ISWORD(*(sp - 1)) == ISWORD(*sp))
-				{ /* yes, beginning/end of subject */ }
-			else
+			if (boundary(m, sp) != NWBND)
 				return(NULL);
 			break;
 		case OBOW:
-			if (ISBOW(m, sp))
-				{ /* yes */ }
-			else
+			if (boundary(m, sp) != BOW)
 				return(NULL);
 			break;
 		case OEOW:
-			if (ISEOW(m, sp))
-				{ /* yes */ }
-			else
+			if (boundary(m, sp) != EOW)
 				return(NULL);
 			break;
 		case O_QUEST:
@@ -876,16 +899,7 @@ walk(struct match *m, const char *start, const char *stop, sopno startst,
 	if (fast)
 		ASSIGN(fresh, st);
 	matchp = NULL;
-	if (start == m->offp || (start == m->beginp && !(m->eflags&REG_NOTBOL)))
-		c = OUT;
-	else {
-		/* Decode the previous character as the loop below did before. */
-		const char *prev = stepback(m->offp, start, 1);
-
-		if (prev == NULL || prev + XMBRTOWC(&c, prev, start - prev,
-		    &m->mbs, BADCHAR) != start)
-			c = BADCHAR;
-	}
+	c = lastchar(m, start);
 	for (;;) {
 		/* next character */
 		lastc = c;
@@ -1216,6 +1230,8 @@ pchar(int ch)
 #endif
 
 #undef	stepback
+#undef	lastchar
+#undef	boundary
 #undef	matcher
 #undef	walk
 #undef	dissect

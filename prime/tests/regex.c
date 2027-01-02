@@ -111,6 +111,18 @@ FIX (word_end, 5, "\\> and \\b work after a non-ASCII letter")
   CHECK (finds ("(.+)\\>", EXTENDED, "\xe9 a", "1-3 1-3"));
 }
 
+FIX (words, 5, "\\<, \\> and \\b work with letters of all languages")
+{
+  CHECK (finds ("\\<мир\\>", EXTENDED, "привет мир", "13-19"));
+  CHECK (finds ("\\<\\w+\\>", EXTENDED, "  привет  ", "2-14"));
+  CHECK (finds ("\\w+\\b", EXTENDED, "日本語 x", "0-9"));
+  CHECK (finds ("мир\\B", EXTENDED, "мир мира", "7-13"));
+  CHECK (finds ("(a)\\1é\\>", EXTENDED, "aaé", "0-4 0-1"));
+  CHECK (finds ("(é)\\1\\>", EXTENDED, "éé x", "0-4 0-2"));
+  CHECK (finds ("(.)\\1\\b", EXTENDED, "жжж", "2-6 2-4"));
+  CHECK (finds ("\\<(.)\\1", EXTENDED, "жаа аа", "7-11 7-9"));
+}
+
 /*** Back references ***/
 
 FIX (nested_repetitions, 5, "a * in a * ends, also with \\1")
