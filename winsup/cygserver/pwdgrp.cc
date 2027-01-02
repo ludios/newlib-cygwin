@@ -147,10 +147,17 @@ void
 client_request_pwdgrp::serve (transport_layer_base *const conn,
 			      process_cache *const cache)
 {
+  const size_t offset
+    = __builtin_offsetof (struct _pwdgrp_param_t::_pwdgrp_in_t, arg);
+  PSID sid = (PSID) &_parameters.in.arg.sid;
+
   debug_printf ("Request account information");
-  if (msglen () < __builtin_offsetof (struct _pwdgrp_param_t::_pwdgrp_in_t, arg)
-		  + sizeof (uint32_t)
-      || msglen () > sizeof (_parameters.in))
+  if (msglen () < offset + sizeof (uint32_t)
+      || msglen () > sizeof (_parameters.in)
+      || (_parameters.in.type == SID_arg
+	  && (!IsValidSid (sid) || GetLengthSid (sid) > msglen () - offset))
+      || (_parameters.in.type == NAME_arg
+	  && !memchr (_parameters.in.arg.name, '\0', msglen () - offset)))
     {
       syscall_printf ("bad request body length: got %lu", msglen ());
       error_code (EINVAL);
@@ -162,6 +169,12 @@ client_request_pwdgrp::serve (transport_layer_base *const conn,
     grp_serve ();
   else
     pwd_serve ();
+  /* The line has been cut off. */
+  if (msglen () > sizeof (_parameters.out.line))
+    {
+      error_code (ERANGE);
+      msglen (0);
+    }
   debug_printf ("Request account information returns <%s> error %d", _parameters.out.line, error_code ());
 }
 #endif /* __OUTSIDE_CYGWIN__ */

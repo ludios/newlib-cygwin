@@ -43,7 +43,8 @@ client_request_setpwd::serve (transport_layer_base *const conn,
   UNICODE_STRING sid, key, data;
 
   syscall_printf ("Request to set private data");
-  if (msglen () != sizeof (_parameters.in))
+  if (msglen () != sizeof (_parameters.in)
+      || _parameters.in.passwd[sizeof (_parameters.in) / sizeof (WCHAR) - 1])
     {
       syscall_printf ("bad request body length: expecting %lu bytes, got %lu",
 		      sizeof (_parameters), msglen ());

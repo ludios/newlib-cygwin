@@ -8,6 +8,7 @@
 #include <sys/sem.h>
 #include <sys/shm.h>
 #ifdef __CYGWIN__
+#include <pwd.h>
 #include <wchar.h>
 #include <winternl.h>
 #endif
@@ -858,6 +859,41 @@ FIX (false_admin, 10, "cygserver finds out itself who is an administrator")
   start_server (NULL, NULL);
   make_segment (make_key (), 0);
   CHECK (!can_map (get_segment_handle (make_key (), true), FILE_MAP_READ));
+}
+
+/* A request for a user or a group, as in cygserver_pwdgrp.h */
+struct account_request
+{
+  bool is_group;
+  int type;
+  union
+  {
+    SID sid;
+    char name[257];
+  };
+};
+
+FIX (account_requests, 10, "cygserver refuses names and SIDs without an end")
+{
+  enum { BY_SID, BY_NAME };
+  struct account_request request = { .type = BY_NAME };
+  const size_t start = offsetof (struct account_request, name);
+  const struct passwd *account = getpwuid (18);
+  char line[1024] = "";
+  CHECK (account);
+  strcpy (request.name, account->pw_name);
+  const size_t length = strlen (request.name);
+  start_server (NULL, NULL);
+  CHECK (send_request (8, &request, start + length + 1, line, sizeof line)
+	 == 0);
+  CHECK (strncmp (line, request.name, length) == 0 && strstr (line, ":18:"));
+  CHECK (send_request (8, &request, start + length, line, sizeof line)
+	 == EINVAL);
+  request.type = BY_SID;
+  request.sid = (SID) { SID_REVISION, 1, { SECURITY_NT_AUTHORITY }, { 18 } };
+  CHECK (send_request (8, &request, start + 12, line, sizeof line) == 0);
+  request.sid.SubAuthorityCount = 2;
+  CHECK (send_request (8, &request, start + 12, line, sizeof line) == EINVAL);
 }
 
 /* What GetCurrentProcessId() reads */
