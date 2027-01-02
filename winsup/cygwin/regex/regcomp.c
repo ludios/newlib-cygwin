@@ -961,8 +961,8 @@ p_simp_re(struct parse *p, struct branchc *bc)
 		ASTERN(O_QUEST, pos);
 #ifdef LIBREGEX
 	} else if (p->gnuext && EATTWO('\\', '?')) {
-		INSERT(OQUEST_, pos);
-		ASTERN(O_QUEST, pos);
+		/* emits (y|), as p_ere_exp() does for y? */
+		repeat(p, pos, 0, 1);
 	} else if (p->gnuext && EATTWO('\\', '+')) {
 		INSERT(OPLUS_, pos);
 		ASTERN(O_PLUS, pos);

@@ -85,3 +85,10 @@ FIX (non_ascii, 5, "a basic regex can contain any letter")
       regfree (&compiled);
     }
 }
+
+FIX (optional, 5, "\\? at the beginning is part of the match")
+{
+  CHECK (finds ("-\\?[0-9]\\+", BASIC, "x = -5", "4-6"));
+  CHECK (finds ("a\\?b", BASIC, "ab", "0-2"));
+  CHECK (finds ("a\\?b", BASIC, "b", "0-1"));
+}
