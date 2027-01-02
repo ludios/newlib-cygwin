@@ -1037,7 +1037,7 @@ peb_teb_rinse_repeat:
 	  /* output the current region if it's "interesting". */
 	  if (cur.a.word)
 	    {
-	      size_t newlen = strlen (posix_modname) + 62;
+	      size_t newlen = strlen (posix_modname) + 100;
 	      if (len + newlen >= maxsize)
 		destbuf = (char *)
 		  crealloc_abort (destbuf,
@@ -1237,7 +1237,7 @@ format_process_stat (void *data, char *&destbuf)
   vmrss = vmc.WorkingSetSize / page_size;	/* pages */
   vmmaxrss = ql.MaximumWorkingSetSize;		/* bytes */
 
-  destbuf = (char *) crealloc_abort (destbuf, strlen (cmd) + 320);
+  destbuf = (char *) crealloc_abort (destbuf, strlen (cmd) + 512);
   return __small_sprintf (destbuf, "%d (%s) %c "
 				   "%d %d %d %d "
 				   "%d %u %lu %lu %u %u "
@@ -1314,7 +1314,7 @@ format_process_status (void *data, char *&destbuf)
      but we can't get at the real uid value for any other process, so
      just fake it as p->uid.  Similar for p->gid. */
   size_t kb_per_page = wincap.allocation_granularity() / 1024;
-  destbuf = (char *) crealloc_abort (destbuf, strlen (cmd) + 320);
+  destbuf = (char *) crealloc_abort (destbuf, strlen (cmd) + 512);
   return __small_sprintf (destbuf, "Name:\t%s\n"
 				   "State:\t%c (%s)\n"
 				   "Tgid:\t%d\n"
