@@ -309,6 +309,17 @@ dlopen (const char *name, int flags)
   return ret;
 }
 
+/* Return whether a module is the program, cygwin1.dll or another Cygwin DLL. */
+static bool
+is_cygwin_module (HMODULE module)
+{
+  dlls.guard (true);
+  dll *d = dlls.find (module, true);
+  bool ret = d && d->type != DLL_NATIVE;
+  dlls.guard (false);
+  return ret;
+}
+
 extern "C" void *
 dlsym (void *handle, const char *name)
 {
@@ -325,9 +336,13 @@ dlsym (void *handle, const char *name)
 			       2 * NT_MAX_PATH, &size))
 	__seterrno ();
       else
-	for (uint32_t i = 0; i < size / sizeof (HMODULE); ++i)
-	  if ((ret = (void *) GetProcAddress (modules[i], name)))
-	    break;
+	/* ntdll.dll and KERNELBASE.dll come before cygwin1.dll, and have a lot
+	   of functions of the C library, but with a 32-bit long.  So look for
+	   those of Windows last. */
+	for (int windows = 0; windows < 2 && !ret; ++windows)
+	  for (uint32_t i = 0; i < size / sizeof (HMODULE) && !ret; ++i)
+	    if (windows || is_cygwin_module (modules[i]))
+	      ret = (void *) GetProcAddress (modules[i], name);
     }
   else
     {
