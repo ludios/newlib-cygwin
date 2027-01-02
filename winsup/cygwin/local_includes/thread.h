@@ -408,6 +408,7 @@ public:
   void *return_ptr;
   bool valid;
   bool suspended;
+  bool stopped;			/* Suspended by suspend_all_except_self() */
   bool canceled;
   int cancelstate, canceltype;
   _cygtls *cygtls;
@@ -469,9 +470,12 @@ public:
     threads.for_each (&pthread::_fixup_after_fork);
   }
 
-  static void suspend_all_except_self ()
+  /* Returns false if the caller has to do it again later. */
+  static bool suspend_all_except_self ()
   {
+    all_stopped = true;
     threads.for_each (&pthread::suspend_except_self);
+    return all_stopped;
   }
 
   static void resume_all ()
@@ -481,6 +485,7 @@ public:
 
 private:
   static List<pthread> threads;
+  static bool all_stopped;
   DWORD thread_id;
   __pthread_cleanup_handler *cleanup_stack;
   pthread_mutex mutex;

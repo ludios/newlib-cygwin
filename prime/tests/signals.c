@@ -4,6 +4,7 @@
    in singlestep-*.c and signal-fork-handler.c.  */
 
 #include "test.h"
+#include <sys/mman.h>
 
 static sigset_t
 set_of (int signal, int signal2)
@@ -160,6 +161,129 @@ TEST (stop_discards_cont, 10, "SIGSTOP discards a pending SIGCONT")
   CHECK (waitpid (pid, &status, WUNTRACED) == pid && WIFSTOPPED (status));
   CHECK (!readable (fds[0], 200));
   CHECK (kill (pid, SIGCONT) == 0 && succeeds (pid));
+}
+
+/* What the threads of the following test have done, in shared memory */
+enum { COMPUTED, CREATED, SENT, OPENED, READ, KINDS };
+static volatile int *work;
+
+static void *
+compute (void *arg UNUSED)
+{
+  for (;;)
+    {
+      work[COMPUTED]++;
+    }
+  return NULL;
+}
+
+static void *
+do_nothing (void *arg)
+{
+  return arg;
+}
+
+static void *
+create_threads (void *arg UNUSED)
+{
+  for (;;)
+    {
+      CHECK (pthread_join (start_thread (do_nothing, NULL), NULL) == 0);
+      work[CREATED]++;
+    }
+}
+
+static void *
+send_signals (void *arg UNUSED)
+{
+  for (;;)
+    {
+      CHECK (kill (getpid (), SIGUSR1) == 0);
+      work[SENT]++;
+    }
+}
+
+static void *
+open_files (void *arg UNUSED)
+{
+  for (;;)
+    {
+      FILE *f = fopen ("/dev/null", "w");
+      CHECK (f && fclose (f) == 0);
+      work[OPENED]++;
+    }
+}
+
+static void *
+read_bytes (void *fd)
+{
+  for (;;)
+    {
+      char c;
+      CHECK (read (*(int *) fd, &c, 1) == 1);
+      work[READ]++;
+    }
+}
+
+static void
+run_threads (void *fd)
+{
+  /* If this process hangs, kill() for its group hangs, too. */
+  leave_group ();
+  signal (SIGUSR1, SIG_IGN);
+  start_thread (compute, NULL);
+  start_thread (create_threads, NULL);
+  start_thread (send_signals, NULL);
+  start_thread (open_files, NULL);
+  start_thread (read_bytes, fd);
+  for (;;)
+    {
+      pause ();
+    }
+}
+
+/* Return how many kinds of threads do something within ms milliseconds. */
+static int
+count_working (int ms)
+{
+  int before[KINDS], working = 0;
+  memcpy (before, (int *) work, sizeof before);
+  sleep_ms (ms);
+  for (int i = 0; i < KINDS; i++)
+    {
+      working += work[i] != before[i];
+    }
+  return working;
+}
+
+FIX (stop_threads, 30, "SIGSTOP and SIGCONT work with busy threads")
+{
+  int fds[2], status;
+  CHECK (pipe (fds) == 0);
+  work = mmap (NULL, KINDS * sizeof *work, PROT_READ | PROT_WRITE,
+	       MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+  CHECK (work != MAP_FAILED);
+  pid_t pid = start_child (run_threads, &fds[0]);
+  for (int i = 0; i < 20; i++)
+    {
+      /* Wait until all threads go on. */
+      while (count_working (1) < KINDS)
+	{
+	  CHECK (readable (fds[0], 0) || write (fds[1], "x", 1) == 1);
+	}
+      sleep_ms (i % 10);
+      CHECK (kill (pid, SIGSTOP) == 0);
+      CHECK (waitpid (pid, &status, WUNTRACED) == pid && WIFSTOPPED (status));
+      /* A system call that has begun can end first. */
+      while (count_working (5) > 0)
+	{
+	}
+      CHECK (write (fds[1], "x", 1) == 1);
+      CHECK (count_working (20) == 0);
+      CHECK (kill (pid, i < 19 ? SIGCONT : SIGKILL) == 0);
+    }
+  CHECK (waitpid (pid, &status, 0) == pid);
+  CHECK (WIFSIGNALED (status) && WTERMSIG (status) == SIGKILL);
 }
 
 /* sigwait() etc. */

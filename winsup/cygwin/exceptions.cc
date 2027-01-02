@@ -37,8 +37,13 @@ details. */
 
 PWCHAR debugger_command;
 PWCHAR dumper_command;
+extern uint8_t _sigfe;
 extern uint8_t _sigbe;
 extern uint8_t _sigdelayed_end;
+extern "C" void *__imp_NtWaitForMultipleObjects;
+
+/* The other threads wait for this if the process stops. */
+static HANDLE NO_COPY sigcont_evt;
 
 static BOOL ctrl_c_handler (DWORD);
 
@@ -491,6 +496,47 @@ _cygtls::inside_kernel (CONTEXT *cx, bool inside_cygwin)
   return res;
 }
 
+/* Return whether this thread, which is suspended, can stay so for long, because
+   it owns no lock of the DLL or of Windows.  The caller owns the lock of this
+   _cygtls, so a thread in _sigfe is still waiting for that. */
+bool
+_cygtls::can_stay_suspended (CONTEXT *cx)
+{
+  if (!incyg)
+    return (cx->_CX_instPtr >= (uintptr_t) &_sigfe
+	    && cx->_CX_instPtr < (uintptr_t) &_sigbe)
+	   || !inside_kernel (cx, true);
+
+  /* In the DLL, only where it waits for something, and where the main thread
+     would stop, too.  Don't call GetProcAddress() to find that system call.  It
+     would hang if the thread is just loading a library. */
+#ifdef __x86_64__
+  const size_t syscall_size = 32;
+#else
+  const size_t syscall_size = 16;
+#endif
+  return will_wait_for_signal
+	 && cx->_CX_instPtr - (uintptr_t) __imp_NtWaitForMultipleObjects
+	    < syscall_size;
+}
+
+/* If this thread is inside of the DLL, let it call call_signal_handler() when
+   it returns, and wait there until the process goes on.  The caller owns the
+   lock.  sigdelayed sets incyg to 0, so this isn't possible if a function that
+   the DLL has called calls the DLL. */
+bool
+_cygtls::stop_on_return ()
+{
+  if (incyg != 1)
+    return false;
+  if (retaddr () != (__tlsstack_t) sigdelayed)
+    {
+      push ((__tlsstack_t) sigdelayed);
+      saved_errno = -1;		// Flag: no errno to save
+    }
+  return true;
+}
+
 /* Temporary (?) function for external callers to get a stack dump */
 extern "C" void
 cygwin_stackdump ()
@@ -929,13 +975,20 @@ sig_handle_tty_stop (int sig, siginfo_t *, void *)
       myself->stopsig = sig;
       myself->alert_parent (sig);
       sigproc_printf ("process %d stopped by signal %d", myself->pid, sig);
-      /* FIXME! This does nothing to suspend anything other than the main
-	 thread. */
+      if (!sigcont_evt)
+	sigcont_evt = CreateEvent (&sec_none_nih, TRUE, FALSE, NULL);
+      else
+	ResetEvent (sigcont_evt);
       /* Use special cygwait parameter to handle SIGCONT.
          _main_tls.current_sig will be cleared under lock when SIGCONT is
-	 detected.  */
-      pthread::suspend_all_except_self ();
-      DWORD res = cygwait (NULL, cw_infinite, cw_sig_cont);
+	 detected.  As long as other threads can't be suspended where they are,
+	 try that again, but less and less often. */
+      DWORD res, timeout = 10;
+      while ((res = cygwait (NULL, pthread::suspend_all_except_self ()
+				   ? INFINITE : timeout, cw_sig_cont))
+	     == WAIT_TIMEOUT)
+	timeout = MIN (2 * timeout, 1000);
+      SetEvent (sigcont_evt);
       pthread::resume_all ();
       switch (res)
 	{
@@ -1989,6 +2042,22 @@ _cygtls::call_signal_handler ()
   ucontext_t context1 = context;
 
   int this_sa_flags = SA_RESTART;
+
+  /* A handler can interrupt a wait, but isn't a wait itself. */
+  bool orig_will_wait_for_signal = will_wait_for_signal;
+  will_wait_for_signal = false;
+
+  /* If the process has stopped while this thread was in the DLL, the thread
+     stops here.  But if incyg isn't 0, a function of the DLL calls this, and
+     may own a lock. */
+  if (!incyg && ISSTATE (myself, PID_STOPPED) && this != _main_tls
+      && sigcont_evt)
+    {
+      incyg = 1;
+      cygwait (sigcont_evt, cw_infinite, cw_sig_restart);
+      incyg = 0;
+    }
+
   while (1)
     {
       lock ();
@@ -2271,6 +2340,7 @@ _cygtls::call_signal_handler ()
 	set_errno (this_errno);
     }
   context = context1;
+  will_wait_for_signal = orig_will_wait_for_signal;
 
   /* FIXME: Since 2011 this return statement always returned 1 (meaning
      SA_RESTART is effective) if the thread we're running in is not the

@@ -148,6 +148,7 @@ _sigfe_maybe:					# stack is aligned on entry!
 0:	ret
 	.seh_endproc
 
+	.global _sigfe
 	.seh_proc _sigfe
 _sigfe:						# stack is aligned on entry!
 	.seh_endprologue
@@ -387,6 +388,7 @@ _sigfe_maybe:					# stack is aligned on entry!
 	br      x9				// Enter the target while preserving x30
 	.seh_endproc
 
+    .global _sigfe
     .seh_proc _sigfe
 _sigfe:
     .seh_endprologue

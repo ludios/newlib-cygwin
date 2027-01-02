@@ -409,11 +409,13 @@ pthread::set_tls_self_pointer ()
 }
 
 List<pthread> pthread::threads;
+bool pthread::all_stopped;
 
 /* member methods */
 pthread::pthread ():verifyable_object (PTHREAD_MAGIC), win32_obj_id (0),
-		    valid (false), suspended (false), canceled (false),
-		    cancelstate (0), canceltype (0), cancel_event (0),
+		    valid (false), suspended (false), stopped (false),
+		    canceled (false), cancelstate (0), canceltype (0),
+		    cancel_event (0),
 		    joiner (NULL), next (NULL), prev (NULL),
 		    cleanup_stack (NULL)
 {
@@ -1109,18 +1111,48 @@ pthread::_fixup_after_fork ()
     }
 }
 
+/* Suspend a thread because the process stops, but not where it may own a lock.
+   The signal thread may need that lock, and then neither SIGCONT nor SIGKILL
+   would work anymore, and so may other processes. */
 void
 pthread::suspend_except_self ()
 {
-  if (valid && this != pthread::self ())
-    SuspendThread (win32_obj_id);
+  if (!valid || suspended || stopped || this == pthread::self ())
+    return;
+
+  /* Even if it stops now, it may just have created another thread. */
+  all_stopped = false;
+  threadlist_t *tl_entry = cygtls ? cygheap->find_tls (cygtls) : NULL;
+  if (!tl_entry)
+    return;
+
+  bool done = false;
+  for (int i = 0; i < 10 && !done && !_my_tls.current_sig; i++)
+    {
+      CONTEXT cx;
+      cx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+      if (i > 0)
+	yield ();
+      cygtls->lock ();
+      SuspendThread (win32_obj_id);
+      stopped = GetThreadContext (win32_obj_id, &cx)
+		&& cygtls->can_stay_suspended (&cx);
+      if (!stopped)
+	ResumeThread (win32_obj_id);
+      done = stopped || cygtls->stop_on_return ();
+      cygtls->unlock ();
+    }
+  cygheap->unlock_tls (tl_entry);
 }
 
 void
 pthread::resume ()
 {
-  if (valid)
-    ResumeThread (win32_obj_id);
+  if (stopped)
+    {
+      stopped = false;
+      ResumeThread (win32_obj_id);
+    }
 }
 
 /* instance members */
