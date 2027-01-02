@@ -8,6 +8,7 @@ details. */
 
 #include "winsup.h"
 #include <stdlib.h>
+#include <sys/param.h>
 #include <sys/socket.h>
 #include "cygerrno.h"
 #include "security.h"
@@ -441,13 +442,52 @@ fhandler_pipe::raw_read (void *ptr, size_t& len)
   len = nbytes;
 }
 
+/* Wait until all or at least PIPE_BUF of LEFT bytes fit into the pipe, and set
+   AVAIL to how many do.  The caller owns pipe_mtx, but other writers can use
+   the pipe meanwhile.  If this doesn't return WAIT_OBJECT_0, the caller doesn't
+   own it anymore. */
+DWORD
+fhandler_pipe_fifo::wait_for_space (size_t left, ssize_t &avail)
+{
+  const ssize_t need = MIN (left, PIPE_BUF);
+
+  while (1)
+    {
+      IO_STATUS_BLOCK io;
+      FILE_PIPE_LOCAL_INFORMATION fpli;
+      NTSTATUS status = NtQueryInformationFile (get_handle (), &io, &fpli,
+						sizeof fpli,
+						FilePipeLocalInformation);
+      /* If the reader has closed it, NtWriteFile fails at once. */
+      if (!NT_SUCCESS (status)
+	  || fpli.NamedPipeState == FILE_PIPE_CLOSING_STATE)
+	return WAIT_OBJECT_0;
+      ssize_t space = fpli.WriteQuotaAvailable;
+      if (space < need)
+	space = pipe_data_available (-1, this, get_handle (), PDA_WRITE);
+      if (space >= need)
+	avail = space;
+      if (space >= need || !PDA_NOERROR (space))
+	return WAIT_OBJECT_0;
+
+      ReleaseMutex (pipe_mtx);
+      DWORD waitret = cygwait (select_sem, 1);
+      if (waitret == WAIT_SIGNALED || waitret == WAIT_CANCELED)
+	return waitret;
+      if (isclosed ())  /* A signal handler might have closed the fd. */
+	return WAIT_FAILED;
+      waitret = cygwait (pipe_mtx);
+      if (waitret != WAIT_OBJECT_0)
+	return waitret;
+    }
+}
+
 ssize_t
 fhandler_pipe_fifo::raw_write (const void *ptr, size_t len)
 {
   size_t nbytes = 0;
   NTSTATUS status = STATUS_SUCCESS;
   IO_STATUS_BLOCK io;
-  HANDLE evt;
   bool short_write_once = false;
 
   if (!len)
@@ -545,12 +585,6 @@ fhandler_pipe_fifo::raw_write (const void *ptr, size_t len)
 	}
     }
 
-  if (!(evt = CreateEvent (NULL, false, false, NULL)))
-    {
-      __seterrno ();
-      goto err;
-    }
-
   /* Write in chunks, accumulating a total.  If there's an error, just
      return the accumulated total unless the first write fails, in
      which case return -1. */
@@ -560,6 +594,28 @@ fhandler_pipe_fifo::raw_write (const void *ptr, size_t len)
       size_t left = len - nbytes;
       ULONG len1;
       DWORD waitret = WAIT_OBJECT_0;
+
+      /* Don't let NtWriteFile wait for space: if a signal interrupts that,
+	 and the reader has read a part of the data already, CancelIo doesn't
+	 tell.  Pipes that a Windows program has created have no select_sem.
+	 Their handles are synchronous, so nothing can interrupt NtWriteFile,
+	 and it's faster than waiting here. */
+      if (select_sem && pipe_mtx && !is_nonblocking ())
+	{
+	  waitret = wait_for_space (left, avail);
+	  if (waitret != WAIT_OBJECT_0)
+	    {
+	      if (waitret == WAIT_SIGNALED)
+		status = STATUS_THREAD_SIGNALED;
+	      else if (waitret == WAIT_CANCELED)
+		status = STATUS_THREAD_CANCELED;
+	      else if (isclosed ())
+		set_errno (EBADF);
+	      else
+		__seterrno ();
+	      break;
+	    }
+	}
 
       if (left > (size_t) avail && !is_nonblocking ())
 	len1 = (ULONG) avail;
@@ -593,15 +649,20 @@ fhandler_pipe_fifo::raw_write (const void *ptr, size_t len)
 	    /* Avoid being blocked in NtWriteFile() */
 	    io.Information = 0;
 	  else
-	    status = NtWriteFile (get_handle (), evt, NULL, NULL, &io,
-				  (PVOID) ptr, len1, NULL, NULL);
+	    {
+	      io.Status = STATUS_PENDING;
+	      status = NtWriteFile (get_handle (), NULL, NULL, NULL, &io,
+				    (PVOID) ptr, len1, NULL, NULL);
+	    }
 	  bool signalled = false;
 	  bool saw_select_sem = false;
 	  if (status == STATUS_PENDING)
 	    {
 	      do
 		{
-		  waitret = cygwait (evt, (DWORD) 0);
+		  /* NtWriteFile changes io.Status on completion. */
+		  waitret = io.Status == STATUS_PENDING ? cygwait ((DWORD) 0)
+							: WAIT_OBJECT_0;
 		  if (signalled && !saw_select_sem
 		      && WAIT_OBJECT_0 == cygwait (pipe_mtx, (DWORD) 0))
 		    break;
@@ -710,7 +771,6 @@ fhandler_pipe_fifo::raw_write (const void *ptr, size_t len)
       real_non_blocking_mode = false;
     }
 
-  CloseHandle (evt);
   if (pipe_mtx) /* pipe_mtx is NULL in the fifo case */
     ReleaseMutex (pipe_mtx);
   if (status == STATUS_THREAD_SIGNALED && nbytes == 0)

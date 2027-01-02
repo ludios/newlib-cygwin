@@ -1329,6 +1329,7 @@ class fhandler_pipe_fifo: public fhandler_base
   HANDLE pipe_mtx; /* Used only in the pipe case */
   bool real_non_blocking_mode; /* Used only in the pipe case */
   virtual void release_select_sem (const char *) {};
+  DWORD wait_for_space (size_t, ssize_t &);
 
   IMPLEMENT_STATUS_FLAG (bool, isclosed)
 
