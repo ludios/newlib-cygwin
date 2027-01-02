@@ -1272,73 +1272,56 @@ void
 semexit_myhook(void *arg, struct proc *p)
 {
 	struct sem_undo *suptr;
-	struct sem_undo **supptr;
 
 	/*
 	 * Go through the chain of undo vectors looking for one
 	 * associated with this process.
 	 */
 	SEMUNDO_HOOKLOCK();
-	SLIST_FOREACH_PREVPTR(suptr, supptr, &semu_list, un_next) {
-#ifdef __CYGWIN__
+	SLIST_FOREACH(suptr, &semu_list, un_next) {
 		if (suptr->un_proc == p->winpid)
-#else
-		if (suptr->un_proc == p)
-#endif
 			break;
 	}
-#ifndef __CYGWIN__
-	SEMUNDO_UNLOCK();
-#endif
 
 	if (suptr == NULL) {
 		SEMUNDO_UNLOCK();
 		return;
 	}
 
-#ifdef __CYGWIN__
 	DPRINTF(("proc @%u(%u) has undo structure with %d entries\n",
 	    p->cygpid, p->winpid, suptr->un_cnt));
-#else
-	DPRINTF(("proc @%08x has undo structure with %d entries\n", p,
-	    suptr->un_cnt));
-#endif
 
 	/*
-	 * If there are any active undo elements then process them.
+	 * If there are any active undo elements then process them, one set
+	 * after the other.  A set has to be locked before SEMUNDO_MTX.  While
+	 * that is unlocked, others can remove the elements, and then semu_alloc
+	 * can give the structure to another process.
 	 */
-	if (suptr->un_cnt > 0) {
-		int ix;
+	while (suptr->un_proc == p->winpid && suptr->un_cnt > 0) {
+		int ix = 0;
+		int semid = suptr->un_ent[0].un_id;
+		struct semid_ds *semaptr = &sema[semid];
+		struct mtx *sema_mtxp = &sema_mtx[semid];
 
-		for (ix = 0; ix < suptr->un_cnt; ix++) {
-			int semid = suptr->un_ent[ix].un_id;
+		SEMUNDO_UNLOCK();
+		_mtx_lock(sema_mtxp, p->winpid, __FILE__, __LINE__);
+		SEMUNDO_HOOKLOCK();
+		while (suptr->un_proc == p->winpid && ix < suptr->un_cnt) {
 			int semnum = suptr->un_ent[ix].un_num;
 			int adjval = suptr->un_ent[ix].un_adjval;
-			struct semid_ds *semaptr;
-			struct mtx *sema_mtxp;
 
-			semaptr = &sema[semid];
-			sema_mtxp = &sema_mtx[semid];
-#ifdef __CYGWIN__
-			_mtx_lock(sema_mtxp, p->winpid, __FILE__, __LINE__);
-#else
-			mtx_lock(sema_mtxp);
-			SEMUNDO_HOOKLOCK();
-#endif
+			if (suptr->un_ent[ix].un_id != semid) {
+				ix++;
+				continue;
+			}
 			if ((semaptr->sem_perm.mode & SEM_ALLOC) == 0)
 				panic("semexit - semid not allocated");
 			if (semnum >= semaptr->sem_nsems)
 				panic("semexit - semnum out of range");
 
 			DPRINTF((
-#ifdef __CYGWIN__
 			    "semexit:  %u id=%d num=%d(adj=%d) ; sem=%d\n",
-#else
-			    "semexit:  %08x id=%d num=%d(adj=%d) ; sem=%d\n",
-#endif
-			    suptr->un_proc, suptr->un_ent[ix].un_id,
-			    suptr->un_ent[ix].un_num,
-			    suptr->un_ent[ix].un_adjval,
+			    suptr->un_proc, semid, semnum, adjval,
 			    semaptr->sem_base[semnum].semval));
 
 			if (adjval < 0) {
@@ -1349,29 +1332,22 @@ semexit_myhook(void *arg, struct proc *p)
 					    adjval;
 			} else
 				semaptr->sem_base[semnum].semval += adjval;
-
-			wakeup(semaptr);
-			DPRINTF(("semexit:  back from wakeup\n"));
-			_mtx_unlock(sema_mtxp, __FILE__, __LINE__);
-#ifndef __CYGWIN__
-			SEMUNDO_UNLOCK();
-#endif
+			suptr->un_ent[ix] = suptr->un_ent[--suptr->un_cnt];
 		}
+		wakeup(semaptr);
+		DPRINTF(("semexit:  back from wakeup\n"));
+		_mtx_unlock(sema_mtxp, __FILE__, __LINE__);
 	}
 
 	/*
 	 * Deallocate the undo vector.
 	 */
-	DPRINTF(("removing vector (%u)\n", suptr->un_proc));
-#ifdef __CYGWIN__
-	suptr->un_proc = 0;
-#else
-	suptr->un_proc = NULL;
-#endif
-	*supptr = SLIST_NEXT(suptr, un_next);
-#ifdef __CYGWIN__
+	if (suptr->un_proc == p->winpid) {
+		DPRINTF(("removing vector (%u)\n", suptr->un_proc));
+		SLIST_REMOVE(&semu_list, suptr, sem_undo, un_next);
+		suptr->un_proc = 0;
+	}
 	SEMUNDO_UNLOCK();
-#endif
 }
 
 #ifndef __CYGWIN__

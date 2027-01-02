@@ -46,6 +46,15 @@ start_server (const char *option UNUSED, const char *value UNUSED)
 #endif
 }
 
+/* A key for what processes share that aren't parent and child */
+static key_t
+make_key (void)
+{
+  key_t key = ftok (".", 1);
+  CHECK (key != -1);
+  return key;
+}
+
 /* Return a variable that child processes share. */
 static volatile int64_t *
 make_shared_variable (void)
@@ -250,6 +259,19 @@ get (int id, int number, int command)
   return value;
 }
 
+/* Wait until the first semaphore has that value, for up to 5 s, because
+   cygserver only undoes things some time after a process has ended. */
+static bool
+becomes (int id, int value)
+{
+  double end = now () + 5000;
+  while (get (id, 0, GETVAL) != value && now () < end)
+    {
+      sleep_ms (2);
+    }
+  return get (id, 0, GETVAL) == value;
+}
+
 static void
 take_semaphore (void *id)
 {
@@ -389,6 +411,56 @@ RARE (two_threads, 20, "a thread doesn't release the lock of another one")
       CHECK (add (id, 0, 1, 0));
     }
   CHECK (kill (pid, SIGKILL) == 0 && waitpid (pid, NULL, 0) == pid);
+  CHECK (semctl (id, 0, IPC_RMID) == 0);
+}
+
+static void
+take_and_exit (void *id)
+{
+  CHECK (add (*(int *) id, 0, -1, SEM_UNDO));
+}
+
+static double undo_end;
+
+static void
+undo_often (void *id)
+{
+  while (now () < undo_end)
+    {
+      CHECK (add (*(int *) id, 0, 1, SEM_UNDO));
+      CHECK (add (*(int *) id, 0, -1, SEM_UNDO));
+    }
+}
+
+static void
+get_and_take (void *key)
+{
+  int id = semget (*(key_t *) key, 1, 0600);
+  CHECK (id >= 0);
+  take_and_exit (&id);
+}
+
+RARE (undo_at_exit, 20, "cygserver goes on if processes end during SEM_UNDO")
+{
+  pid_t pid[3];
+  key_t key = make_key ();
+  start_server (NULL, NULL);
+  int id = semget (key, 1, IPC_CREAT | 0600);
+  CHECK (id >= 0 && add (id, 0, 100, 0));
+  undo_end = now () + 5000;
+  for (int i = 0; i < 3; i++)
+    {
+      pid[i] = start_child (undo_often, &id);
+    }
+  while (now () < undo_end)
+    {
+      CHECK (succeeds (start_child (get_and_take, &key)));
+    }
+  for (int i = 0; i < 3; i++)
+    {
+      CHECK (succeeds (pid[i]));
+    }
+  CHECK (becomes (id, 100));
   CHECK (semctl (id, 0, IPC_RMID) == 0);
 }
 
