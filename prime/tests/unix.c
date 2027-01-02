@@ -709,6 +709,13 @@ FIX (datagram_fionread, 20, "FIONREAD returns the size of the next datagram")
   CHECK (ioctl (fds[1], FIONREAD, invalid) == -1 && errno == EFAULT);
   CHECK (read (fds[1], data, 10) == 5 && read (fds[1], data, 10) == 6);
   CHECK (ioctl (fds[1], FIONREAD, &size) == 0 && size == 0);
+
+  size = -1;
+  CHECK (shutdown (fds[1], SHUT_RD) == 0);
+  CHECK (ioctl (fds[1], FIONREAD, &size) == 0 && size == 0);
+  size = -1;
+  CHECK (ioctl (new_datagram_socket (NULL), FIONREAD, &size) == 0);
+  CHECK (size == 0);
 }
 
 TEST (datagram_reply, 20, "a datagram server can reply to its clients")

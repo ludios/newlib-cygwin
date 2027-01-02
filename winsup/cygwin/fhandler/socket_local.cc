@@ -1028,10 +1028,17 @@ fhandler_socket_local::ioctl (unsigned int cmd, void *p)
 			  NT_MAX_PATH * sizeof (WCHAR), MSG_PEEK)
 	    : (int) sizeof (datagram_header);
   if (ret < 0)
-    {
-      set_winsock_errno ();
-      return -1;
-    }
+    switch (WSAGetLastError ())
+      {
+      case WSAEINVAL:		/* It has no name yet. */
+      case WSAESHUTDOWN:
+      case WSAEWOULDBLOCK:	/* Another thread was faster. */
+	ret = sizeof (datagram_header);
+	break;
+      default:
+	set_winsock_errno ();
+	return -1;
+      }
   __try
     {
       *(int *) p = ret - sizeof (datagram_header);
