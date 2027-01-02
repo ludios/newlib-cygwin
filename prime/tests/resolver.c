@@ -8,14 +8,150 @@
 #include <windns.h>
 #endif
 #include <arpa/nameser.h>
+#include <netdb.h>
 #include <resolv.h>
 
-/* The name that all queries are about.  The records of an answer begin at
-   RECORDS_AT, behind the question. */
+/* The name that most queries are about.  In each message, it is at NAME_AT.
+   The records of an answer begin at RECORDS_AT, behind the question. */
 #define NAME "www.old.test"
+#define NAME_AT 12
 #define RECORDS_AT 30
 
+/* ---- A DNS server ---- */
+
+/* What the server sends after the question */
+static struct
+{
+  int udp, tcp, count, size;
+  unsigned char records[2048];
+  bool truncated;
+} dns;
+
+/* name_at: where the name of the record is in the message */
+static void
+add_record (int name_at, int type, const void *data, int size)
+{
+  unsigned char header[] = { 0xc0, name_at, 0, type, 0, ns_c_in,
+			     0, 0, 0, 60, 0, size };
+  memcpy (dns.records + dns.size, header, sizeof header);
+  memcpy (dns.records + dns.size + sizeof header, data, size);
+  dns.size += sizeof header + size;
+  dns.count++;
+}
+
+/* Turn a query into an answer, and return its size. */
+static int
+make_answer (unsigned char *message, bool truncated)
+{
+  message[2] |= truncated ? 0x82 : 0x80;
+  message[3] = 0x80;
+  message[7] = dns.count;
+  message[11] = 0;		/* glibc might have added a record. */
+  memcpy (message + RECORDS_AT, dns.records, dns.size);
+  return RECORDS_AT + dns.size;
+}
+
+static void *
+answer_queries (void *unused UNUSED)
+{
+  unsigned char message[4096];
+  struct sockaddr_in client;
+  socklen_t size = sizeof client;
+  while (recvfrom (dns.udp, message, sizeof message, 0,
+		   (struct sockaddr *) &client, &size) >= RECORDS_AT)
+    {
+      int answer_size = make_answer (message, dns.truncated);
+      CHECK (sendto (dns.udp, message, answer_size, 0,
+		     (struct sockaddr *) &client, size) == answer_size);
+    }
+  return NULL;
+}
+
+/* Start the server, and let the resolver ask it. */
+static void
+start_dns (void)
+{
+  do
+    {
+      dns.udp = new_server (SOCK_DGRAM);
+      dns.tcp = new_socket (SOCK_STREAM);
+    }
+  while (bind (dns.tcp, (struct sockaddr *) &server, sizeof server) != 0);
+  CHECK (listen (dns.tcp, 10) == 0);
+  start_thread (answer_queries, NULL);
+
+  CHECK (res_init () == 0);
+#ifdef __CYGWIN__
+  _res.qhook = NULL;		/* This would ask Windows. */
+#endif
+  _res.nscount = 1;
+  _res.nsaddr_list[0] = server;
+}
+
 /* ---- Queries ---- */
+
+static int
+ask (void)
+{
+  unsigned char answer[512];
+  int size = res_query (NAME, ns_c_in, ns_t_a, answer, sizeof answer);
+  CHECK (size == -1
+	 || memcmp (answer + RECORDS_AT, dns.records, dns.size) == 0);
+  return size;
+}
+
+/* Get a query by TCP.  It begins with its size in 2 bytes.  Return the socket
+   of the connection. */
+static int
+accept_query (unsigned char *message)
+{
+  int fd = accept (dns.tcp, NULL, NULL);
+  CHECK (fd >= 0);
+  CHECK (recv (fd, message, 2 + RECORDS_AT, MSG_WAITALL) == 2 + RECORDS_AT);
+  return fd;
+}
+
+static void *
+answer_with_tcp (void *unused UNUSED)
+{
+  unsigned char message[4096];
+  int fd = accept_query (message);
+  int size = make_answer (message + 2, false);
+  message[0] = size >> 8;
+  message[1] = size;
+  CHECK (send (fd, message, 1, 0) == 1);
+  sleep_ms (50);
+  CHECK (send (fd, message + 1, size + 1, 0) == size + 1);
+  return NULL;
+}
+
+TEST (answer, 20, "res_query() gets answers with UDP and TCP")
+{
+  add_record (NAME_AT, ns_t_a, "\300\0\2\1", 4);
+  start_dns ();
+  CHECK (ask () == RECORDS_AT + 16);
+  dns.truncated = true;		/* The resolver has to ask again with TCP. */
+  start_thread (answer_with_tcp, NULL);
+  CHECK (ask () == RECORDS_AT + 16);
+}
+
+static void *
+hang_up (void *unused UNUSED)
+{
+  unsigned char message[4096];
+  while (close (accept_query (message)) == 0)
+    {
+    }
+  return NULL;
+}
+
+FIX (tcp_closed, 20, "res_query() fails if the server closes the connection")
+{
+  dns.truncated = true;
+  start_dns ();
+  start_thread (hang_up, NULL);
+  CHECK (ask () == -1 && h_errno == TRY_AGAIN);
+}
 
 static uint16_t
 new_id (void)

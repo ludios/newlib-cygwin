@@ -352,8 +352,8 @@ static int get_tcp_buf(int fd, unsigned char *buf, int size, int debug)
 {
   int res;
   while (size > 0) {
-    if ((res = read(fd, buf, size)) < 0) {
-      DPRINTF(debug, "read(TCP): %s\n", strerror(errno));
+    if ((res = read(fd, buf, size)) <= 0) {
+      DPRINTF(debug, "read(TCP): %s\n", res ? strerror(errno) : "connection closed");
       return -1;
     }
     DPRINTF(debug, "read(TCP) %d out of %d\n", res, size);
