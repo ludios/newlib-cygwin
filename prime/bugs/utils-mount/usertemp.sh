@@ -1,5 +1,5 @@
 # mount -a and mount /tmp fail if a line of the type usertemp was added to fstab. (After second.sh)
-: > $r/etc/fstab
+: > ${r:?}/etc/fstab
 run <<'E'
 echo "none /tmp usertemp binary,posix=0 0 0" > /etc/fstab
 out=$(mount -a 2>&1); s=$?

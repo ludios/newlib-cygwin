@@ -18,7 +18,7 @@
 - Line 311, high, ran on Windows.
 - Problem: attach_process() never calls DebugSetProcessKillOnExit (FALSE), so Windows ends the traced process as soon as strace ends. Ctrl+C doesn't work either: loading cygwin1.dll makes strace ignore it (init_console_handler (false) in dll_entry()), and only create_child() undoes that. So there is no way to stop tracing a running process without losing it, while Linux detaches.
 - Example: sleep 15 & strace -p $! -o log, then press Ctrl+C: nothing happens. Then kill strace: the sleep dies, too. Expected: strace detaches and the process goes on.
-- Fix: In attach_process(), after DebugActiveProcess() has succeeded (before it, the call has no effect), call DebugSetProcessKillOnExit (FALSE) and SetConsoleCtrlHandler (NULL, FALSE). Tried with a changed strace.exe (strace-fix.cc): Ctrl+C then ends strace, and the process survives.
+- Fix: In attach_process(), after DebugActiveProcess() has succeeded (before it, the call has no effect), call DebugSetProcessKillOnExit (FALSE) and SetConsoleCtrlHandler (NULL, FALSE). Tried with a changed strace.exe ([strace-fix.patch](strace-fix.patch)): Ctrl+C then ends strace, and the process survives.
 - Also in: utils/profiler.cc
 - Run: `T=60 ./run utils-strace/detach.sh`
 - Printed:
@@ -110,10 +110,10 @@
 
 - Line 242, medium, ran on Windows.
 - Problem: Native Windows programs read `\"` as a literal quote. make_command_line() doesn't double backslashes that come before a quote or at the end of a quoted argument, so the closing quote gets lost, and the next argument becomes part of this one.
-- Example: strace ./nargs 'C:\Program `Files\'` x: the program gets one argument, C:\Program Files" x, expected two: C:\Program Files\ and x.
+- Example: `strace ./nargs 'C:\Program Files\' x`: the program gets one argument, C:\Program Files" x, expected two: C:\Program Files\ and x.
 - Fix: Double the backslashes before a quote and at the end of a quoted argument, but only if the program is a native one, because Cygwin's build_argv() takes backslashes literally under CYGWIN=noglob.
 - Also in: utils/profiler.cc
-- Run: `./run -p utils-strace/nargs.exe && ./run utils-strace/native.sh`
+- Run: `CC_ARGS="-nostdlib -Wl,--entry=start -lkernel32 -lshell32" ./run utils-strace/nargs.c && ./run utils-strace/native.sh`
 - Printed:
 
 		BUG: under strace, a native program got [C:\Program Files" a"b c][d], expected [C:\Program Files\][a\"b c][d]

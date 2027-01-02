@@ -1,5 +1,5 @@
 # cygcheck and strace don't work with letters outside of ASCII: in fstab, in the current directory, in symlinks, in the path of Cygwin's root directory. (After second.sh)
-mkdir $r/ü $r/д; cp /bin/ls.exe $r/ü/prog.exe; cp /bin/ls.exe $r/д/prog.exe
+mkdir ${r:?}/ü $r/д; cp /bin/ls.exe $r/ü/prog.exe; cp /bin/ls.exe $r/д/prog.exe
 printf '%s\n' "$w/ü /u ntfs binary 0 0" "$w/д /d ntfs binary 0 0" > $r/etc/fstab
 run <<'E2'
 for p in /u/prog.exe /d/prog.exe; do

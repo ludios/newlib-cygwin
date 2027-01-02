@@ -7,6 +7,7 @@
 #include <mntent.h>
 #include <signal.h>
 #include <sys/mount.h>
+#include <sys/cygwin.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 
@@ -32,12 +33,14 @@ int main (int argc, char **argv)
 {
   struct stat st;
   int status, r;
+  char one[300];
 
   setvbuf (stdout, NULL, _IONBF, 0);
   /* 1. The Windows path. */
   mkdir ("/test/one", 0755);
-  mount ("C:/b/mount/test/one", "/m1", 0);
-  mount ("C:/b/mount/test/one", "/m2", 0);
+  cygwin_conv_path (CCP_POSIX_TO_WIN_A, "/test/one", one, sizeof one);
+  mount (one, "/m1", 0);
+  mount (one, "/m2", 0);
   printf ("before: stat /m2 = %d\n", stat ("/m2", &st));
   errno = 0;
   r = mount (repeat ("C:/", 800), "/m1", 0);
@@ -53,7 +56,7 @@ int main (int argc, char **argv)
   if (!fork ())
     {
       errno = 0;
-      r = mount ("C:/b/mount/test/one", repeat ("/", atoi (argc > 1 ? argv[1] : "1000")), 0);
+      r = mount (one, repeat ("/", atoi (argc > 1 ? argv[1] : "1000")), 0);
       printf ("mount (one, 1000 bytes) = %d, errno %d (%s)\n", r, errno, strerror (errno));
       _exit (0);
     }

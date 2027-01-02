@@ -4,12 +4,15 @@
 #include <errno.h>
 #include <dirent.h>
 #include <sys/mount.h>
+#include <sys/cygwin.h>
 #include <sys/stat.h>
 int main (void)
 {
   struct stat st;
+  char bin[300];
   setvbuf (stdout, NULL, _IONBF, 0);
-  printf ("mount (/TEST/mnt) = %d\n", mount ("C:/b/mount/bin", "/TEST/mnt", 0));
+  cygwin_conv_path (CCP_POSIX_TO_WIN_A, "/bin", bin, sizeof bin);
+  printf ("mount (/TEST/mnt) = %d\n", mount (bin, "/TEST/mnt", 0));
   DIR *d = opendir ("/test");
   struct dirent *e;
   int found = 0;

@@ -1,6 +1,6 @@
 # cygcheck, strace and mount -a write behind mount_table[255] if fstab has more lines. (After second.sh)
 for n in 250 300 1000 3000; do
-	for ((i = 1; i <= n; i++)); do echo "$w/one /m$i ntfs binary 0 0"; done > $r/etc/fstab
+	for ((i = 1; i <= n; i++)); do echo "$w/one /m$i ntfs binary 0 0"; done > ${r:?}/etc/fstab
 	echo "n=$n" > $r/tmp/n
 	run <<'E2'
 PATH=/bin; . /tmp/n

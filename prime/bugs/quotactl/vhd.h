@@ -8,10 +8,11 @@
 #include <fcntl.h>
 #include <sys/types.h>
 #include <sys/mount.h>
+#include <sys/cygwin.h>
 #include <sys/quota.h>
 #include <windows.h>
 
-static char vhd_dev[32], vhd_dir[100], vhd_file[100];
+static char vhd_dev[32], vhd_dir[100], vhd_file[300];
 
 static void
 diskpart (const char *commands)
@@ -37,10 +38,11 @@ vhd_remove (void)
 static void
 vhd_create (void)
 {
-  char cmd[1000], label[16], found[64], root[100];
+  char cmd[1000], label[16], found[64], root[100], test[200];
   setvbuf (stdout, NULL, _IONBF, 0);
   snprintf (label, sizeof label, "q%d", getpid ());
-  snprintf (vhd_file, sizeof vhd_file, "C:\\b\\quotactl\\test\\%s.vhd", label);
+  cygwin_conv_path (CCP_POSIX_TO_WIN_A, "/test", test, sizeof test);
+  snprintf (vhd_file, sizeof vhd_file, "%s\\%s.vhd", test, label);
   snprintf (cmd, sizeof cmd, "create vdisk file=\"%s\" maximum=100 type=expandable\n"
 	    "select vdisk file=\"%s\"\nattach vdisk\nconvert gpt noerr\n"
 	    "create partition primary\ngpt attributes=0x8000000000000000\n"

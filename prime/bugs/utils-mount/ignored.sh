@@ -1,5 +1,5 @@
 # mount -o OPTION POSIXPATH and mount -o OPTION -a ignore the option. (After second.sh)
-: > $r/etc/fstab
+: > ${r:?}/etc/fstab
 run <<'E'
 echo "$W/one /one2 ntfs binary 0 0" > /etc/fstab
 for a in /one2 -a; do

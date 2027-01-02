@@ -6,6 +6,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <windows.h>
+#include <sys/cygwin.h>
 int main (int argc, char **argv)
 {
   setvbuf (stdout, NULL, _IONBF, 0);
@@ -28,7 +29,9 @@ int main (int argc, char **argv)
       STARTUPINFOA start = { .cb = sizeof start, .dwFlags = STARTF_USESHOWWINDOW, .wShowWindow = SW_HIDE };
       PROCESS_INFORMATION pi;
       unlink ("hist"); unlink ("started");
-      char cmd[] = "C:\\b\\exceptions\\bin\\bash.exe --noprofile --rcfile /test/rc -i";
+      char cmd[400];
+      cygwin_conv_path (CCP_POSIX_TO_WIN_A, "/bin/bash.exe", cmd, 300);
+      strcat (cmd, " --noprofile --rcfile /test/rc -i");
       if (!CreateProcessA (NULL, cmd, NULL, NULL, FALSE, CREATE_NEW_CONSOLE, NULL, NULL, &start, &pi))
 	return 1;
       if (WaitForSingleObject (pi.hProcess, 6000) == WAIT_TIMEOUT)

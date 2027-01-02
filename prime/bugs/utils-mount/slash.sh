@@ -1,5 +1,5 @@
 # mount -a fails if a path in fstab ends with a slash. (After second.sh)
-echo "$w/one /one2/ ntfs binary 0 0" > $r/etc/fstab
+echo "$w/one /one2/ ntfs binary 0 0" > ${r:?}/etc/fstab
 run <<'E'
 mount | grep one2
 echo "$W/two /two2 ntfs binary 0 0" >> /etc/fstab

@@ -1,5 +1,5 @@
 # The file system type usertemp in fstab: cygcheck and strace look in a directory "none", and mount -a fails. (After second.sh)
-echo "none /tmp usertemp binary,posix=0 0 0" > $r/etc/fstab
+echo "none /tmp usertemp binary,posix=0 0 0" > ${r:?}/etc/fstab
 run <<'E2'
 mount | grep ' on /tmp '
 cp /bin/ls.exe /tmp/prog-$$.exe; /tmp/prog-$$.exe -d / > /dev/null && echo "/tmp/prog-$$.exe runs"

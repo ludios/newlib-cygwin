@@ -1,5 +1,5 @@
 # mount -a stops at the first line that fails. (After second.sh)
-: > $r/etc/fstab
+: > ${r:?}/etc/fstab
 run <<'E'
 printf '%s\n' "server:/x /nfs nfs binary 0 0" "$W/two /two2 ntfs binary 0 0" > /etc/fstab
 out=$(mount -a 2>&1); s=$?

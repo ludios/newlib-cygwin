@@ -43,7 +43,7 @@ int main (int argc, char **argv)
   if (!fork ())
     execl (argv[0], argv[0], "/test/name.", NULL);
   wait (0);
-  system ("ls -l /test | grep name | cat -v; cmd=/cygdrive/c/Windows/System32/cmd.exe; $cmd /c dir /b /x 'C:\\b\\mount\\test\\name*'");
+  system ("ls -l /test | grep name | cat -v; /cygdrive/c/Windows/System32/cmd.exe /c dir /b /x \"$(cygpath -w /test)\\name*\"");
   unlink ("/test/name.");
   return 0;
 }

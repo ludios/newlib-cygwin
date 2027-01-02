@@ -1,6 +1,6 @@
 # The output of mount -m, as the new /etc/fstab, doesn't restore the mounts. (After second.sh)
 check () { # DESCRIPTION FSTAB-LINE PATTERN
-	echo "$2" > $r/etc/fstab
+	echo "$2" > ${r:?}/etc/fstab
 	rm -rf $r/old $r/new
 	run <<< 'mount > /old; mount -m > /fstab.new'
 	cp $r/fstab.new $r/etc/fstab

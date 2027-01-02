@@ -25,8 +25,16 @@ static void test (const char *dir, const char *bin)
 }
 int main (void)
 {
+  char win[200], share[220];
   setvbuf (stdout, NULL, _IONBF, 0);
-  test ("//localhost/c$/b/syscalls/test/ta", "//localhost/c$/b/syscalls/test/ta");
+  /* Not cygwin_conv_path(), because then Cygwin would know the disk as a local
+     one: see mount/remcache.c. */
+  GetModuleFileNameA (NULL, win, sizeof win);
+  *strrchr (win, '\\') = 0;
+  snprintf (share, sizeof share, "//localhost/%c$%s/ta", win[0], win + 2);
+  for (char *p = share; (p = strchr (p, '\\')); )
+    *p = '/';
+  test (share, share);
   test ("/cygdrive/f/syscalls", "/cygdrive/f/$RECYCLE.BIN");
   return 0;
 }

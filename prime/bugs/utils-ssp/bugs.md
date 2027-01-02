@@ -152,7 +152,7 @@
 - Problem: pcount * 100 and scount * 100 are computed with 32 bits. They overflow above 21474836 steps, which is undefined, and above 42949672 steps the printed percentage is wrong. Profiling a whole program can take that many steps.
 - Example: 50002412 of about 50 million steps in one module are shown as 14%, expected 99%.
 - Fix: Multiply with 100LL in both places, and cast the result to int for %3d.
-- Run: `CC_ARGS="-nostdlib -Wl,--entry=start -lkernel32 -luser32" ./run utils-ssp/native.c && ./run -p utils-ssp/ssp-symbols.exe && ./run utils-ssp/percent.sh`
+- Run: `CC_ARGS="-nostdlib -Wl,--entry=start -lkernel32 -luser32" ./run utils-ssp/native.c && ./run utils-ssp/percent.sh`, after the commands at its top
 - Printed:
 
 		BUG: 50002412  14%       0   0% 0000000000000000 ./native.exe calls1, expected 99% (real ssp.exe, but gdb added 50 million to both counters at the end, because so many steps would take hours in the VM)

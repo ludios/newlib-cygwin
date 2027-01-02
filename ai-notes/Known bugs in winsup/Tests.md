@@ -68,7 +68,7 @@
 
 [Programs and details](../../prime/bugs/ltp-execve01/bugs.md)
 
-- 186 (high): execve01 passes even if execve() always fails or runs the wrong program. Fix: Run a program that exits with a status that is no errno, and that "make check" has, e.g. execve("/usr/bin/sh", {"sh", "-c", "exit $EXECVE01", 0}, {"EXECVE01=200", 0}), and only pass if WIFEXITED(status) && WEXITSTATUS(status) == 200. Checking for the status of /usr/bin/test without arguments isn't enough, because that is 1, the same as EPERM; work/ltp-execve01/fixed.c has this fix, and never-fails.c prints ok for it with -DFIXED in CC_ARGS. Also reported for ltp/execl01.c:186, ltp/execle01.c:175, ltp/execlp01.c:184, ltp/execv01.c:182, ltp/execvp01.c:185. [never-fails.c]
+- 186 (high): execve01 passes even if execve() always fails or runs the wrong program. Fix: Run a program that exits with a status that is no errno, and that "make check" has, e.g. execve("/usr/bin/sh", {"sh", "-c", "exit $EXECVE01", 0}, {"EXECVE01=200", 0}), and only pass if WIFEXITED(status) && WEXITSTATUS(status) == 200. Checking for the status of /usr/bin/test without arguments isn't enough, because that is 1, the same as EPERM; prime/bugs/ltp-execve01/fixed.c has this fix, and never-fails.c prints ok for it with -DFIXED in CC_ARGS. Also reported for ltp/execl01.c:186, ltp/execle01.c:175, ltp/execlp01.c:184, ltp/execv01.c:182, ltp/execvp01.c:185. [never-fails.c]
 
 ## winsup/testsuite/winsup.api/ltp/execvp01.c
 

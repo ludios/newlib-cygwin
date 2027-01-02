@@ -1,6 +1,6 @@
 # Runs the unchanged execvp01.exe as "make check" does: in a Cygwin whose /bin
 # only has sh, sleep and ls.  First compile it, with the CC_ARGS of never-fails.c:
-#   ./run ltp-execvp01/try/execvp01.c
+#   ./run ../../winsup/testsuite/winsup.api/ltp/execvp01.c
 # then: ./run ltp-execvp01/make-check.sh
 cmd=$(cygpath -u "$COMSPEC"); [ -x "$cmd" ] || cmd=/cygdrive/c/Windows/System32/cmd.exe
 rm -rf /tmp/inst; mkdir -p /tmp/inst/bin /tmp/inst/tmp
