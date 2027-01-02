@@ -1676,35 +1676,40 @@ conv_path_list (const char *src, char *dst, size_t size,
   bool saw_empty = false;
   do
     {
-      char *srcpath = srcbuf;
-      char *s = strccpy (srcpath, &src, src_delim);
-      size_t len = s - srcpath;
+      char *s;
+      if (!env_cvt)
+	s = strccpy (srcbuf, &src, src_delim);
+      else
+	{
+	  /* Paths in Win32 path lists in the environment (%Path%), are often
+	     enclosed in quotes (usually paths with spaces).  A delimiter
+	     between two quotes belongs to the path.  Remove the quotes, as
+	     no Win32 path contains any, and ignore one without a partner. */
+	  bool quoted = false;
+	  for (s = srcbuf; *src && (quoted || *src != src_delim); ++src)
+	    if (*src != '"')
+	      *s++ = *src;
+	    else
+	      quoted = !quoted && strchr (src + 1, '"');
+	  *s = '\0';
+	}
+      size_t len = s - srcbuf;
       if (len >= NT_MAX_PATH)
 	{
 	  err = ENAMETOOLONG;
 	  break;
 	}
-      /* Paths in Win32 path lists in the environment (%Path%), are often
-	 enclosed in quotes (usually paths with spaces).  Trailing backslashes
-	 are common, too.  Remove them. */
-      if (env_cvt && len)
-	{
-	  if (*srcpath == '"')
-	    {
-	      ++srcpath;
-	      *--s = '\0';
-	      len -= 2;
-	    }
-	  while (len && s[-1] == '\\')
-	    {
-	      *--s = '\0';
-	      --len;
-	    }
-	}
+      /* Trailing backslashes are common, too.  Remove them. */
+      if (env_cvt)
+	while (len && s[-1] == '\\')
+	  {
+	    *--s = '\0';
+	    --len;
+	  }
       if (len)
 	{
 	  ++d;
-	  err = cygwin_conv_path (what, srcpath, d, size - (d - dst));
+	  err = cygwin_conv_path (what, srcbuf, d, size - (d - dst));
 	}
       else if ((what & CCP_CONVTYPE_MASK) == CCP_POSIX_TO_WIN_A)
 	{

@@ -418,4 +418,53 @@ FIX (old_link, 10, "an old symlink file doesn't need a NUL after its target")
       check_link ("old", "foo");
     }
 }
+
+/* Start printenv as a Windows program does, and check what its PATH is. */
+static void
+check_path (const wchar_t *path, const char *expected)
+{
+  STARTUPINFOW start = { .cb = sizeof start, .dwFlags = STARTF_USESTDHANDLES };
+  PROCESS_INFORMATION process;
+  wchar_t command[] = L"printenv PATH";
+  char output[1000];
+  size_t length = 0;
+  ssize_t count;
+  int fds[2];
+  CHECK (pipe (fds) == 0);
+  CHECK (SetEnvironmentVariableW (L"PATH", path));
+  start.hStdInput = GetStdHandle (STD_INPUT_HANDLE);
+  start.hStdOutput = start.hStdError = (HANDLE) _get_osfhandle (fds[1]);
+  CHECK (CreateProcessW (windows_path ("/usr/bin/printenv.exe"), command, NULL,
+			 NULL, TRUE, 0, NULL, NULL, &start, &process));
+  close (fds[1]);
+  while ((count = read (fds[0], output + length, sizeof output - 1 - length))
+	 > 0)
+    {
+      length += count;
+    }
+  CHECK (count == 0 && length > 0 && output[length - 1] == '\n');
+  output[length - 1] = 0;
+  if (strcmp (output, expected) != 0)
+    {
+      fprintf (stderr, "        PATH=%ls became %s\n", path, output);
+      CHECK (!"the right PATH");
+    }
+  close (fds[0]);
+}
+
+FIX (quotes_in_path, 20, "quotes in the Windows PATH neither cut nor add paths")
+{
+  check_path (L"C:\\Windows;\"C:\\Program Files\\\";C:\\b\\",
+	      "/cygdrive/c/Windows:/cygdrive/c/Program Files:/cygdrive/c/b");
+  check_path (L"C:\\Windows;C:\\\"Program Files\"\\a;C:\\b",
+	      "/cygdrive/c/Windows:/cygdrive/c/Program Files/a:/cygdrive/c/b");
+  /* A semicolon can be part of a path. */
+  check_path (L"C:\\Windows;\"C:\\a;b\";C:\\b",
+	      "/cygdrive/c/Windows:/cygdrive/c/a;b:/cygdrive/c/b");
+  /* One without a partner */
+  check_path (L"C:\\Windows;\";C:\\b", "/cygdrive/c/Windows:/cygdrive/c/b");
+  check_path (L"C:\\Windows;\"C:\\Program Files;C:\\b",
+	      "/cygdrive/c/Windows:/cygdrive/c/Program Files:/cygdrive/c/b");
+  check_path (L"C:\\Windows;C:\\b\"", "/cygdrive/c/Windows:/cygdrive/c/b");
+}
 #endif
