@@ -17,4 +17,4 @@ The comment at the top of `run` explains it. Agents wrote these programs in a da
 - What they printed contains the path of the Cygwin that they ran in, e.g. `C:\b\mount`.
 - Programs that don't use Windows functions also run on Linux, and print `ok` there: `gcc -D_GNU_SOURCE`.
 
-If you fix a bug, make a test in `prime/tests` from its program, then delete the program, its part of `bugs.md` and its entry in the list.
+If you fix a bug, make a test in `prime/tests` from its program, then delete the program, its part of `bugs.md` and its entry in the list. Don't rely on an `ok` of the program alone: a race can be there and not show, so the bug that aio/uaf.c shows was once taken for fixed.

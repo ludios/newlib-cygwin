@@ -2,12 +2,6 @@
 
 [Known bugs in winsup](../Known%20bugs%20in%20winsup.md) explains this list.
 
-## winsup/cygserver/process.cc
-
-[Programs and details](../../prime/bugs/cygserver-process/bugs.md)
-
-- 325 (medium): With more than 62 processes, cygserver doesn't notice that most of them have ended. Fix: Declare an array pcache_wait_t p[5] before the loop, next to main_wait_array, and give each thread the address of its own element. [cache.c]
-
 ## winsup/cygserver/sysv_msg.cc
 
 [Programs and details](../../prime/bugs/cygserver-sysv_msg/bugs.md)

@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## Queued AIOs are finished twice: double notifications, results reported before the data is there
-
-- Line 453, high, ran on Windows.
-- Problem: When all 8 slots are busy, an AIO is started by aioworker() instead. After asyncread()/asyncwrite() has started the I/O, aiowaiter() finishes the AIO, but the worker goes on using pread()'s return value, which is the number of bytes if the I/O is already done, or an old number if the struct aiocb was used before. So the worker also marks the AIO as done and notifies again (540), sometimes before the data is there; the double count also frees the block of a lio_listio() list too early, while other AIOs still use it. In the other order, line 439 overwrites the finished result with 0.
-- Example: lio_listio (LIO_NOWAIT) with 32 reads of a file and SIGEV_THREAD: most of them notify twice, and the list's own notification comes while AIOs are still in progress; expected once each, and the list's after all are done. With 32 reused struct aiocbs and O_DIRECT (stale.c), aio_error() = 0 and aio_return() = 4194304 although the buffer isn't filled yet.
-- Fix: Keep the return value of asyncread()/asyncwrite() in a local variable in aioworker(), and if it isn't -1, just continue: aiowaiter() finishes every AIO that was started. With this change in the DLL, twice.c, stale.c and lost.c printed ok.
-- Run: `./run aio/twice.c`
-- Printed:
-
-		BUG: of 1600 AIOs, 1184 notified twice, 0 never, expected 0 and 0 (with argument 1 also: BUG: of 50 lists, 0 didn't notify, 0 did so more than once, 50 too early; stale.c: BUG: 87 of 320 reads were reported as done before their data was there; lost.c, rarely: BUG: 1 of 303968 reads had a wrong aio_return(), such as 0, expected 4096)
-
 ## aio_suspend() and lio_listio(LIO_WAIT) don't wait for the AIOs
 
 - Line 781, high, ran on Windows.
@@ -23,17 +12,6 @@
 - Printed:
 
 		BUG: aio_suspend() without a timeout = 0, then aio_error() = 119 (Operation now in progress), expected 0 / BUG: lio_listio (LIO_WAIT) = 0, then aio_error() = 119 (Operation now in progress), expected 0 / suspendlio.c: BUG: aio_suspend() still waits after 10 s: Alarm clock
-
-## aio_read() on a pipe or socket counts as finished while it still waits for data
-
-- Line 498, high, ran on Windows.
-- Problem: For descriptors without pread(), the worker sets aio_errno to 0 before it calls the blocking read() or write(). So aio_error() says that the AIO is done, and aio_return() gives -1 with errno 0. The program may then reuse or free the buffer, which the worker fills later. For devices and /proc files that can seek, aio_error() returns ESPIPE during the operation (458).
-- Example: aio_read() on an empty pipe, then aio_error() after 1 s: 0, expected EINPROGRESS. After a later write() to the pipe, the data still arrives in the buffer.
-- Fix: Keep the error of asyncread()/asyncwrite() in a local variable, and leave aio_errno at EINPROGRESS until the synchronous read() or write() is done.
-- Run: `./run aio/pipe.c`
-- Printed:
-
-		BUG: aio_read() on an empty pipe: aio_error() = 0, aio_return() = -1, errno 0, expected 119 (EINPROGRESS)
 
 ## SIGEV_THREAD never calls the function if sigev_signo is 0
 
@@ -67,28 +45,6 @@
 - Printed:
 
 		BUG: aio_cancel() as the first aio function: Segmentation fault, expected AIO_ALLDONE
-
-## aio_read() at the end of a file fails with ENODATA instead of returning 0
-
-- Line 238, medium, ran on Windows.
-- Problem: Windows finishes a read at or after the end of a file with STATUS_END_OF_FILE. aiowaiter() treats that as an error, so aio_error() returns ENODATA and aio_return() -1. A program that reads a file until it gets 0 bytes sees an I/O error instead.
-- Example: aio_read() with aio_offset = 5 of a file with 5 bytes: aio_error() = 61 (ENODATA), aio_return() = -1, expected 0 and 0.
-- Fix: Treat STATUS_END_OF_FILE in aiowaiter() as success with 0 bytes, as fhandler_disk_file::pread() does. Tried in a changed DLL: eof.c printed ok.
-- Run: `./run aio/eof.c`
-- Printed:
-
-		BUG: offset 5 of 5: aio_read() = 0, aio_error() = 61 (No data available), aio_return() = -1, expected 0 and 0
-
-## An AIO that fails to start stays in progress forever, and 8 of them block all AIO
-
-- Line 710, medium, ran on Windows.
-- Problem: If pread() or pwrite() fails at once (EBADF for the wrong access mode, EFAULT, EINVAL for a negative offset, EBUSY for a locked range), nobody releases the slot that asyncread()/asyncwrite() took. And aio_errno stays at EINPROGRESS or EBUSY, so aio_error() says EINPROGRESS forever, and trying again gives EAGAIN. After 8 such failures no slot is left, and no AIO of the process ever finishes again.
-- Example: 8 times aio_read() on a write-only descriptor, then a correct aio_read() of another one: it returns 0, but aio_error() stays EINPROGRESS, expected 0.
-- Fix: In asyncread() and asyncwrite(), release the slot if pread()/pwrite() fails without having set the event, and in the default: branches of aio_read() and aio_write() (900) store the error in aio_errno.
-- Run: `./run aio/slotleak.c`
-- Printed:
-
-		BUG: good aio_read() after 8 bad ones = 0, aio_error() after up to 3 s = 119 (Operation now in progress), expected 0
 
 ## aio_fsync() ignores earlier aio_write()s, never notifies, and can leave an old error
 
