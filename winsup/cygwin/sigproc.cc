@@ -899,7 +899,7 @@ child_info::child_info (unsigned in_cb, child_info_types chtype,
   magic (CHILD_INFO_MAGIC), type (chtype), cygheap (::cygheap),
   cygheap_max (::cygheap_max), flag (0), retry (child_info::retry_count),
   rd_proc_pipe (NULL), wr_proc_pipe (NULL), subproc_ready (NULL),
-  sigmask (_my_tls.sigmask)
+  exit_code (0), sigmask (_my_tls.sigmask)
 {
   fhandler_union_cb = sizeof (fhandler_union);
   user_h = cygwin_user_h;
