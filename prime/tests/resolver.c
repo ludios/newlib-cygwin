@@ -352,6 +352,34 @@ FIX (escaped_pointer, 5, "dn_comp() finds a name with escapes in the message")
   CHECK (memcmp (p + 14, "\1a\1b\xc0\x10", 6) == 0);
 }
 
+FIX (names_array, 5, "dn_comp() doesn't write behind its array of names")
+{
+  unsigned char message[64], *names[5] = { message };
+  names[4] = message + 1;
+  for (int i = 0; i < 5; i++)
+    {
+      char name[] = { 'a' + i, 0 };
+      CHECK (dn_comp (name, message + 12 + 3 * i, 3, names, names + 4) == 3);
+    }
+  CHECK (names[4] == message + 1);
+}
+
+FIX (far_names, 5, "dn_comp() doesn't point to names that are too far away")
+{
+  static unsigned char message[0x5000];
+  unsigned char *names[20] = { message }, *p = message + 0x4123;
+  /* A pointer has 14 bits, so this is where one to P would point to. */
+  CHECK (dn_comp ("wrong.test", message + 0x123, 20, names, names + 20) == 12);
+  for (int i = 0; i < 2; i++)
+    {
+      int size = dn_comp ("right.name", p, 20, names, names + 20);
+      CHECK (size > 0);
+      CHECK (strcmp (expand (message, sizeof message, p - message),
+		     "right.name") == 0);
+      p += size;
+    }
+}
+
 #ifdef __CYGWIN__
 /* ---- gethostbyname2() ---- */
 

@@ -992,8 +992,9 @@ int dn_comp(const char * exp_dn, unsigned char * comp_dn, int length,
 	}
       next_dn: ;
       }
-      /* Record label if asked and if space is available and if not too far off */
-      if (lastdnptr && (lastdnptr != &dnptrs[i]) && (cptr - dnptrs[0]) < 0xC000) {
+      /* Record label if asked, if space is available (lastdnptr is the end of the
+	 array) and if a pointer, which has 14 bits, can point to it */
+      if (lastdnptr && &dnptrs[i+1] < lastdnptr && cptr - dnptrs[0] < 0x4000) {
 	dnptrs[i] = cptr;
 	dnptrs[i+1] = NULL;
       }
