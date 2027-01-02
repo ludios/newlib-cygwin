@@ -3,6 +3,7 @@
 
 #include "test.h"
 #include <sys/ipc.h>
+#include <sys/mman.h>
 #include <sys/msg.h>
 #include <sys/shm.h>
 
@@ -42,6 +43,16 @@ start_server (const char *option UNUSED, const char *value UNUSED)
     }
   close (fd);
 #endif
+}
+
+/* Return a variable that child processes share. */
+static volatile int64_t *
+make_shared_variable (void)
+{
+  void *memory = mmap (NULL, sizeof (int64_t), PROT_READ | PROT_WRITE,
+		       MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+  CHECK (memory != MAP_FAILED);
+  return memory;
 }
 
 /*** Message queues ***/
@@ -157,6 +168,51 @@ RARE (removed_queue, 30, "messages that wait don't get into another queue")
       CHECK (msgctl (id, IPC_STAT, &status) == 0 && status.msg_qnum == 0);
       CHECK (msgctl (id, IPC_RMID, NULL) == 0);
     }
+}
+
+/* Call msgctl() for a queue *arg: its identifier, and in the upper half its
+   permissions. */
+static void
+look_at_queue (void *arg)
+{
+  for (;;)
+    {
+      struct msqid_ds status;
+      int64_t queue = *(volatile int64_t *) arg;
+      if (msgctl ((int) queue, IPC_STAT, &status) == 0)
+	{
+	  CHECK (status.msg_qbytes > 0);
+	  CHECK ((status.msg_perm.mode & 0777) == queue >> 32);
+	}
+    }
+}
+
+RARE (stat_queue, 20, "msgctl() doesn't describe another queue")
+{
+  volatile int64_t *queue = make_shared_variable ();
+  pid_t pid[4];
+  start_server (NULL, NULL);
+  *queue = 0600L << 32 | make_queue (0600);
+  for (int i = 0; i < 4; i++)
+    {
+      pid[i] = start_child (look_at_queue, (void *) queue);
+    }
+  double end = now () + 5000;
+  for (int i = 0; now () < end; i++)
+    {
+      int64_t mode = 0400 | i % 0200;
+      CHECK (msgctl ((int) *queue, IPC_RMID, NULL) == 0);
+      *queue = mode << 32 | make_queue (mode);
+      if (i % 2)
+	{
+	  sleep_ms (0.001);
+	}
+    }
+  for (int i = 0; i < 4; i++)
+    {
+      CHECK (waitpid (pid[i], NULL, WNOHANG) == 0);
+    }
+  CHECK (msgctl ((int) *queue, IPC_RMID, NULL) == 0);
 }
 
 /*** Shared memory ***/

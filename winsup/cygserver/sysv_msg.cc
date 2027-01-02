@@ -483,6 +483,7 @@ msgctl(struct thread *td, struct msgctl_args *uap)
 			DPRINTF(("requester doesn't have read access\n"));
 			goto done2;
 		}
+		msqbuf = *msqptr;
 		break;
 
 	default:
@@ -491,12 +492,12 @@ msgctl(struct thread *td, struct msgctl_args *uap)
 		goto done2;
 	}
 
-	if (error == 0)
-		td->td_retval[0] = rval;
 done2:
 	mtx_unlock(&msq_mtx);
 	if (cmd == IPC_STAT && error == 0)
-		error = copyout(msqptr, user_msqptr, sizeof(struct msqid_ds));
+		error = copyout(&msqbuf, user_msqptr, sizeof(struct msqid_ds));
+	if (error == 0)
+		td->td_retval[0] = rval;
 	return(error);
 }
 
