@@ -231,6 +231,16 @@ CONSOLE (FIX, bad_write, 30,
   CHECK (succeeds (start_child (use_console, NULL)));
 }
 
+CONSOLE (FIX, nul_in_sequence, 30,
+	 "a NUL byte in an escape sequence is ignored")
+{
+  char title[100];
+  CHECK (write (1, "\033\0", 2) == 2);
+  CHECK (write (1, "]0;ti\0tle\a", 10) == 10);
+  CHECK (GetConsoleTitleA (title, sizeof title));
+  CHECK (strcmp (title, "title") == 0);
+}
+
 /* Leave the console, as a daemon does, so that the next close() is the last one
    in this process.  This must be a child process. */
 static void

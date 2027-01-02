@@ -4292,6 +4292,12 @@ fhandler_console::raw_write (const void *vsrc, size_t len)
   while (src < end)
     {
       paranoid_printf ("char %0c state is %d", *src, con.state);
+      /* Terminals ignore NUL, also in the middle of a sequence. */
+      if (!*src && con.state != normal)
+	{
+	  src++;
+	  continue;
+	}
       switch (con.state)
 	{
 	case normal:
