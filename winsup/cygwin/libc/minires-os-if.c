@@ -196,7 +196,7 @@ static int cygwin_query(res_state statp, const char * DomName, int Class, int Ty
   dnptrs[1] = NULL;
 
   if (AnsLength >= 2)
-    memcpy(&Id, AnsPtr, 2);
+    Id = (AnsPtr[0] << 8) | AnsPtr[1];
 
   memset(AnsPtr, 0, AnsLength);
 
