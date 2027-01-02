@@ -2696,7 +2696,8 @@ check_reparse_point_target (HANDLE h, bool remote, PREPARSE_DATA_BUFFER rp,
       /* WSL symlink.  Problem: We have to convert the path to UTF-16 for
 	 the caller.  Reparse points are 16K max.  The buffer given to rp
 	 is 32K.  So there's enough trailing space in the buffer to convert
-	 to UTF-16 and let psymbuf point to it. */
+	 up to 10K of path to UTF-16 and let psymbuf point to it.  Linux
+	 never creates symlinks beyond 4K. */
       PREPARSE_LX_SYMLINK_BUFFER rpl = (PREPARSE_LX_SYMLINK_BUFFER) rp;
       char *path_buf = rpl->LxSymlinkReparseBuffer.PathBuffer;
       DWORD path_len = rpl->ReparseDataLength - sizeof (DWORD);
@@ -2706,6 +2707,8 @@ check_reparse_point_target (HANDLE h, bool remote, PREPARSE_DATA_BUFFER rp,
       PWCHAR utf16_buf;
       int utf16_bufsize;
 
+      if (rpl->ReparseDataLength < sizeof (DWORD))
+	return -EIO;
       /* 0-terminate path_buf for easier testing. */
       path_buf[path_len] = '\0';
       if (path_prefix_p ("/mnt", path_buf, drv_prefix_len, false))
@@ -2744,7 +2747,8 @@ check_reparse_point_target (HANDLE h, bool remote, PREPARSE_DATA_BUFFER rp,
       while ((intptr_t) utf16_ptr % sizeof (WCHAR))
 	++utf16_ptr;
       utf16_buf = (PWCHAR) utf16_ptr;
-      utf16_bufsize = NT_MAX_PATH - (utf16_buf - (PWCHAR) rpl);
+      utf16_bufsize = NT_MAX_PATH / sizeof (WCHAR)
+		      - (utf16_buf - (PWCHAR) rpl);
       /* Now convert path to UTF-16. */
       utf16_bufsize = MultiByteToWideChar (CP_UTF8, 0, path_buf, path_len,
 					  utf16_buf, utf16_bufsize);

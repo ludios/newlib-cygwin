@@ -285,6 +285,69 @@ make_reparse_point (const char *name, bool directory, DWORD tag,
 }
 
 static void
+check_heaps (void)
+{
+  HANDLE heaps[100];
+  int count = GetProcessHeaps (100, heaps);
+  for (int i = 0; i < count; i++)
+    {
+      CHECK (HeapValidate (heaps[i], HEAP_NO_SERIALIZE, NULL));
+    }
+}
+
+#ifndef IO_REPARSE_TAG_LX_SYMLINK
+#define IO_REPARSE_TAG_LX_SYMLINK 0xa000001d
+#endif
+
+FIX (long_wsl_link, 20, "a WSL symlink with a long target overflows no buffer")
+{
+  static struct
+  {
+    DWORD version;
+    char target[16372];
+  } data = { 2, "" };
+  static const int lengths[] = { 16372, 8000, PATH_MAX, PATH_MAX - 1 };
+  char target[2 * PATH_MAX];
+  struct stat st;
+  memset (data.target, 'A', sizeof data.target);
+  CHECK (stat ("/", &st) == 0);
+  check_heaps ();
+  for (int i = 0; i < 4; i++)
+    {
+      HANDLE h = make_reparse_point ("link", false, IO_REPARSE_TAG_LX_SYMLINK,
+				     &data, 4 + lengths[i]);
+      int result = lstat ("link", &st);
+      check_heaps ();
+      /* Nobody needs the longest one, which Linux can't make. */
+      CHECK (result == 0 ? S_ISLNK (st.st_mode) : lengths[i] > 8000);
+      ssize_t length = readlink ("link", target, sizeof target);
+      if (lengths[i] < PATH_MAX)
+	{
+	  CHECK (length == lengths[i]);
+	  CHECK (memcmp (target, data.target, length) == 0);
+	}
+      else
+	{
+	  CHECK (length == -1 && (result != 0 || errno == ENAMETOOLONG));
+	}
+      CloseHandle (h);
+    }
+}
+
+FIX (empty_wsl_link, 10, "a WSL symlink without a target does no harm")
+{
+  struct stat st;
+  for (int size = 0; size < 5; size++)
+    {
+      HANDLE h = make_reparse_point ("link", false, IO_REPARSE_TAG_LX_SYMLINK,
+				     "\2\0\0\0", size);
+      CHECK (stat ("link", &st) == -1);
+      lstat ("link", &st);
+      CloseHandle (h);
+    }
+}
+
+static void
 look_through_junction (void *directory)
 {
   struct stat st;
