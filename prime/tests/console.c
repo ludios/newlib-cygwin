@@ -165,6 +165,18 @@ type (const char *text)
     }
 }
 
+/* Change the size of the window of our console. */
+static void
+resize (int columns)
+{
+  SMALL_RECT window = { .Right = columns - 1, .Bottom = 24 };
+  HANDLE screen = CreateFileA ("CONOUT$", GENERIC_READ | GENERIC_WRITE,
+			       FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+			       OPEN_EXISTING, 0, NULL);
+  CHECK (SetConsoleWindowInfo (screen, TRUE, &window));
+  CloseHandle (screen);
+}
+
 /* Turn off echo and line editing. */
 static void
 make_raw (void)
@@ -239,6 +251,40 @@ CONSOLE (FIX, nul_in_sequence, 30,
   CHECK (write (1, "]0;ti\0tle\a", 10) == 10);
   CHECK (GetConsoleTitleA (title, sizeof title));
   CHECK (strcmp (title, "title") == 0);
+}
+
+/* Copy what the user types to a pipe. */
+static void
+copy_keys (void *pipe)
+{
+  char c;
+  handle_signal (SIGWINCH, count_signal, 0);
+  while (true)
+    {
+      if (read (0, &c, 1) == 1)
+	{
+	  CHECK (write (*(int *) pipe, &c, 1) == 1);
+	}
+    }
+}
+
+CONSOLE (RARE, key_after_resize, 30,
+	 "a key isn't lost if the size of the window has just changed")
+{
+  int fds[2];
+  char c;
+  make_raw ();
+  CHECK (pipe (fds) == 0);
+  start_child (copy_keys, &fds[1]);
+  for (int i = 0; i < 40; i++)
+    {
+      spin_ms (rand () % 500 / 10.0);	/* A thread looks every 40 ms or so. */
+      resize (i % 2 ? 100 : 80);
+      sleep_ms (30);
+      press ('x', 0);
+      CHECK (readable (fds[0], 2000));
+      CHECK (read (fds[0], &c, 1) == 1);
+    }
 }
 
 /* Leave the console, as a daemon does, so that the next close() is the last one

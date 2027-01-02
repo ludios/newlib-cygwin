@@ -1331,8 +1331,10 @@ fhandler_console::fix_tab_position (HANDLE h, DWORD owner)
   release_attach_mutex ();
 }
 
+/* If the size has changed, discard the first n input records, which the caller
+   has processed, and send SIGWINCH. */
 bool
-fhandler_console::send_winch_maybe ()
+fhandler_console::send_winch_maybe (size_t n)
 {
   SHORT y = con.dwWinSize.Y;
   SHORT x = con.dwWinSize.X;
@@ -1346,7 +1348,11 @@ fhandler_console::send_winch_maybe ()
 	  && wincap.has_con_broken_tabs ())
 	fix_tab_position (get_output_handle (), con.owner);
       /* longjmp() may be called in the signal handler like less,
-	 so release input_mutex temporarily before kill_pgrp(). */
+	 so release input_mutex temporarily before kill_pgrp().
+	 Discard the processed records first, because others may remove
+	 or add some then, e.g. cons_master_thread(). */
+      if (n)
+	discard_key_events (n);
       release_input_mutex ();
       get_ttyp ()->kill_pgrp (SIGWINCH);
       acquire_input_mutex (mutex_timeout);
@@ -1782,8 +1788,10 @@ fhandler_console::process_input_message (size_t len)
 	  break;
 
 	case MOUSE_EVENT:
-	  send_winch_maybe ();
 	    {
+	      if (send_winch_maybe (i))
+		return input_winch; /* This event is the next one now. */
+
 	      MOUSE_EVENT_RECORD& mouse_event = input_rec[i].Event.MouseEvent;
 	      /* As a unique guard for mouse report generation,
 		 call mouse_aware() which is common with select(), so the result
@@ -1968,11 +1976,8 @@ fhandler_console::process_input_message (size_t len)
 	  break;
 
 	case WINDOW_BUFFER_SIZE_EVENT:
-	  if (send_winch_maybe ())
-	    {
-	      stat = input_winch;
-	      goto out;
-	    }
+	  if (send_winch_maybe (i + 1))
+	    return input_winch;
 	  /* fall through */
 	default:
 	  continue;
