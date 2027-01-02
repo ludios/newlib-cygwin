@@ -1727,6 +1727,13 @@ fhandler_disk_file::fixup_after_fork (HANDLE parent)
   fhandler_base::fixup_after_fork (parent);
 }
 
+void
+fhandler_disk_file::fixup_after_exec ()
+{
+  prw_handle = NULL;
+  fhandler_base::fixup_after_exec ();
+}
+
 int
 fhandler_base::open_fs (int flags, mode_t mode)
 {

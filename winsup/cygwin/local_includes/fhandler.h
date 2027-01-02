@@ -1837,6 +1837,7 @@ class fhandler_disk_file: public fhandler_base
   int fcntl (int cmd, intptr_t);
   int dup (fhandler_base *child, int);
   void fixup_after_fork (HANDLE parent);
+  void fixup_after_exec ();
   int mand_lock (int, struct flock *);
   int fstat (struct stat *buf);
   int fchmod (mode_t mode);

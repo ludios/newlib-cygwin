@@ -111,3 +111,53 @@ FIX (allocate_many_pieces, 60, "posix_fallocate() keeps data with many holes")
     }
   CHECK (ftruncate (fd, 0) == 0);
 }
+
+/*** pread() and pwrite() ***/
+
+enum { OTHERS = 200 };
+
+/* What this program does if the next test starts it again, with the name of a
+   descriptor: check that it's still "right", also after opening other files. */
+static void __attribute__ ((constructor))
+use_inherited (void)
+{
+  const char *name = getenv ("INHERITED");
+  int others[OTHERS];
+  char c[5];
+  if (!name)
+    return;
+  int fd = atoi (name);
+  CHECK (pread (fd, c, 5, 0) == 5 && memcmp (c, "right", 5) == 0);
+  for (int i = 0; i < OTHERS; i++)
+    {
+      others[i] = create ("other");
+      CHECK (write (others[i], "other", 5) == 5);
+    }
+  CHECK (pread (fd, c, 5, 0) == 5 && memcmp (c, "right", 5) == 0);
+  CHECK (pwrite (fd, "R", 1, 0) == 1);
+  CHECK (close (fd) == 0);
+  for (int i = 0; i < OTHERS; i++)
+    {
+      CHECK (pread (others[i], c, 5, 0) == 5 && memcmp (c, "other", 5) == 0);
+      CHECK (close (others[i]) == 0);
+    }
+  exit (0);
+}
+
+FIX (pread_after_exec, 20, "a program can pread() a file it gets by exec()")
+{
+  char number[20], c;
+  int fd = create ("right");
+  CHECK (write (fd, "right", 5) == 5);
+  snprintf (number, sizeof number, "%d", fd);
+  CHECK (setenv ("INHERITED", number, 1) == 0);
+  pid_t pid = fork ();
+  if (pid == 0)
+    {
+      CHECK (pread (fd, &c, 1, 1) == 1 && c == 'i');
+      execl ("/proc/self/exe", "files", NULL);
+      _exit (127);
+    }
+  CHECK (succeeds (pid));
+  CHECK (pread (fd, &c, 1, 0) == 1 && c == 'R');
+}
