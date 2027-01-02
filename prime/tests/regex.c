@@ -92,3 +92,11 @@ FIX (optional, 5, "\\? at the beginning is part of the match")
   CHECK (finds ("a\\?b", BASIC, "ab", "0-2"));
   CHECK (finds ("a\\?b", BASIC, "b", "0-1"));
 }
+
+FIX (word_characters, 5, "the underscore matches \\w")
+{
+  CHECK (finds ("\\w+", EXTENDED, "foo_bar", "0-7"));
+  CHECK (finds ("\\w*", BASIC, "foo_bar", "0-7"));
+  CHECK (finds ("\\W", EXTENDED, "foo_bar", ""));
+  CHECK (finds ("\\w+", ICASE, " é_É ", "1-6"));
+}
