@@ -188,10 +188,13 @@ read_ea (HANDLE hdl, path_conv &pc, const char *name, char *value, size_t size)
 	  ret = 0;
 	  do
 	    {
-	      fea->EaNameLength += 5;	/* "user." */
+	      /* EaNameLength has only 8 bits, so it can't hold the sum.  And
+		 don't rely on a server to terminate the name. */
+	      size_t nlen = fea->EaNameLength + 5;	/* "user." */
+	      fea->EaName[fea->EaNameLength] = '\0';
 	      if (size > 0)
 		{
-		  if ((size_t) ret + fea->EaNameLength + 1 > size)
+		  if ((size_t) ret + nlen + 1 > size)
 		    {
 		      set_errno (ERANGE);
 		      __leave;
@@ -214,7 +217,7 @@ read_ea (HANDLE hdl, path_conv &pc, const char *name, char *value, size_t size)
 		  value = tp;
 		}
 	      else
-		ret += fea->EaNameLength + 1;
+		ret += nlen + 1;
 	      strcpy (lastname, fea->EaName);
 	      status = NtQueryEaFile (h, &io, fea, EA_BUFSIZ, TRUE, NULL, 0,
 				      NULL, FALSE);
