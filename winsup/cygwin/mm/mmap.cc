@@ -533,8 +533,13 @@ mmap_record::map_pages (caddr_t addr, SIZE_T len, int new_prot)
     }
   else
     {
-      /* Windows can't replace a part of shared memory.  If other processes
-	 still have the old mapping, they get the zeros, too. */
+      /* Windows can't replace a part of shared memory, and other processes
+	 would get the zeros, too, if they still have the old mapping. */
+      if (get_obj_handle_count (get_handle ()) > 1)
+	{
+	  set_errno (ENOMEM);
+	  return false;
+	}
       if (!VirtualProtect (addr, size, PAGE_READWRITE, &old_prot))
 	{
 	  __seterrno ();

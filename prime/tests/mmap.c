@@ -285,6 +285,32 @@ FIX (replaced_memory, 60, "MAP_FIXED replaces memory with empty memory")
     }
 }
 
+FIX (replaced_by_parent, 60, "MAP_FIXED doesn't change the memory of a child")
+{
+  int fds[2];
+  char *shared = map_memory (2, MAP_SHARED), c;
+  memset (shared, 'x', 2 * PAGE);
+  CHECK (pipe (fds) == 0);
+  pid_t pid = fork ();
+  CHECK (pid >= 0);
+  if (pid == 0)
+    {
+      CHECK (close (fds[1]) == 0 && read (fds[0], &c, 1) == 0);
+      CHECK (is_filled (shared, 'x') && is_filled (shared + PAGE, 'x'));
+      _exit (0);
+    }
+  /* Cygwin can't do it while the child has the memory, too. */
+  void *new = mmap (shared, PAGE, PROT_READ | PROT_WRITE,
+		    MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+  CHECK (new == shared || errno == ENOMEM);
+  CHECK (is_filled (shared, new == shared ? 0 : 'x'));
+  CHECK (close (fds[1]) == 0);
+  CHECK (succeeds (pid));
+  CHECK (mmap (shared, PAGE, PROT_READ | PROT_WRITE,
+	       MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == shared);
+  CHECK (is_filled (shared, 0) && is_filled (shared + PAGE, 'x'));
+}
+
 FIX (shared_by_others, 60, "new shared memory isn't that of a child")
 {
   int fds[2];
