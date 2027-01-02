@@ -250,6 +250,28 @@ TEST (restarted, 20, "write() goes on after a signal with SA_RESTART")
   CHECK (succeeds (pid));
 }
 
+#ifdef __CYGWIN__
+extern int _pipe (int fds[2], unsigned int size, int mode);
+
+static void
+write_data (void *fd)
+{
+  CHECK (write (*(int *) fd, data, PIPE_BUF) == PIPE_BUF);
+  CHECK (write (*(int *) fd, data + PIPE_BUF, 10) == 10);
+}
+
+TEST (small, 20, "write() works with a pipe smaller than PIPE_BUF")
+{
+  int fds[2];
+  fill_data ();
+  CHECK (_pipe (fds, 1000, O_BINARY) == 0);
+  pid_t pid = start_child (write_data, &fds[1]);
+  read_all (fds[0], received, PIPE_BUF + 10);
+  CHECK (memcmp (received, data, PIPE_BUF + 10) == 0);
+  CHECK (succeeds (pid));
+}
+#endif
+
 static void *
 write_all (void *fd)
 {

@@ -446,14 +446,14 @@ fhandler_pipe::raw_read (void *ptr, size_t& len)
   len = nbytes;
 }
 
-/* Wait until all or at least PIPE_BUF of LEFT bytes fit into the pipe, and set
-   AVAIL to how many do.  The caller owns pipe_mtx, but other writers can use
-   the pipe meanwhile.  If this doesn't return WAIT_OBJECT_0, the caller doesn't
-   own it anymore. */
+/* Wait until all or at least PIPE_BUF of LEFT bytes fit into the pipe, or it is
+   empty if it's smaller than that, and set AVAIL to how many do.  The caller
+   owns pipe_mtx, but other writers can use the pipe meanwhile.  If this doesn't
+   return WAIT_OBJECT_0, the caller doesn't own it anymore. */
 DWORD
 fhandler_pipe_fifo::wait_for_space (size_t left, ssize_t &avail)
 {
-  const ssize_t need = MIN (left, PIPE_BUF);
+  ssize_t need = MIN (left, PIPE_BUF);
 
   while (1)
     {
@@ -466,6 +466,7 @@ fhandler_pipe_fifo::wait_for_space (size_t left, ssize_t &avail)
       if (!NT_SUCCESS (status)
 	  || fpli.NamedPipeState == FILE_PIPE_CLOSING_STATE)
 	return WAIT_OBJECT_0;
+      need = MIN (need, (ssize_t) fpli.InboundQuota);
       ssize_t space = fpli.WriteQuotaAvailable;
       if (space < need)
 	space = pipe_data_available (-1, this, get_handle (), PDA_WRITE);
