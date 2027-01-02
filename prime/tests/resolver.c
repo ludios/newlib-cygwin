@@ -52,6 +52,39 @@ FIX (random_ids, 10, "the ids of queries are random")
   CHECK (ids[0] != ids[1] || ids[0] != ids[2]);
 }
 
+/* ---- Names in messages ---- */
+
+/* Call dn_expand() for a name in a message.  Return the text, or NULL. */
+static const char *
+expand (const unsigned char *message, int size, int name_at)
+{
+  static char text[NS_MAXDNAME];
+  int length = dn_expand (message, message + size, message + name_at, text,
+			  sizeof text);
+  CHECK (length == dn_skipname (message + name_at, message + size)
+	 || length == -1);
+  return length == -1 ? NULL : text;
+}
+
+FIX (cut_off, 5, "dn_expand() and dn_skipname() notice the end of the message")
+{
+  /* The second name is "www.old". */
+  static const unsigned char message[] = "\3old\0\3www\xc0";
+  const int size = sizeof message;
+  CHECK (strcmp (expand (message, size, 0), "old") == 0);
+  CHECK (strcmp (expand (message, size, 5), "www.old") == 0);
+  for (int i = 0; i < 5; i++)
+    {
+      CHECK (!expand (message, i, 0));
+      CHECK (dn_skipname (message, message + i) == -1);
+    }
+  for (int i = 5; i < size; i++)
+    {
+      CHECK (!expand (message, i, 5));
+      CHECK (dn_skipname (message + 5, message + i) == -1);
+    }
+}
+
 #ifdef __CYGWIN__
 /* By default, the resolver asks Windows, which knows localhost itself. */
 

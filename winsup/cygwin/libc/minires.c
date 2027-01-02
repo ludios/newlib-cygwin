@@ -832,12 +832,13 @@ int dn_expand(const unsigned char *msg, const unsigned char *eomorig,
 {
   unsigned int len, complen = 0;
   const unsigned char *comp_dn_orig = comp_dn;
+  const char *exp_dn_orig = exp_dn;
 
-  if (comp_dn >= eomorig)
-    goto expand_fail;
-  if ((len = *comp_dn++) == 0)       /* Weird case */
-    exp_dn++;
-  else do {
+  while (1) {
+    if (comp_dn >= eomorig)
+      goto expand_fail;
+    if ((len = *comp_dn++) == 0)
+      break;
     if (len <= MAXLABEL) {
       if ((length -= (len + 1)) >= 0 /* Need space for final . */
 	  && comp_dn + len <= eomorig) {
@@ -848,17 +849,21 @@ int dn_expand(const unsigned char *msg, const unsigned char *eomorig,
 	goto expand_fail;
     }
     else if (len >= (128+64)) {
+      if (comp_dn >= eomorig)
+	goto expand_fail;
       if (!complen)   /* Still in the original field? */
 	complen = (comp_dn - comp_dn_orig) + 1;
       comp_dn = msg + (((len & ~(128+64)) << 8) + *comp_dn);
-      if (comp_dn >= eomorig)
-	goto expand_fail;
     }
     else
       goto expand_fail;
-  } while ((len = *comp_dn++) != 0);
-  /* Replace last . with a 0 */
-  *(--exp_dn) = 0;
+  }
+  /* Replace last . with a 0. The root has none. */
+  if (exp_dn != exp_dn_orig)
+    exp_dn--;
+  else if (length < 1)
+    goto expand_fail;
+  *exp_dn = 0;
   if (!complen)
     complen = comp_dn - comp_dn_orig;
 /*  fprintf(stderr, "dn_expand %s\n", exp_start); */
@@ -968,17 +973,19 @@ int dn_skipname(const unsigned char *comp_dn, const unsigned char *eom)
   const unsigned char *comp_dn_orig = comp_dn;
 
   do {
+    if (comp_dn >= eom)
+      return -1;
     len = *comp_dn++;
     if (len >= (128 + 64)) {
       comp_dn++;
       break;
     }
-    if (len > MAXLABEL ||
-	(comp_dn += len) > eom)
+    if (len > MAXLABEL)
       return -1;
+    comp_dn += len;
   } while (len != 0);
 
-  return comp_dn - comp_dn_orig;
+  return comp_dn > eom ? -1 : comp_dn - comp_dn_orig;
 }
 
 /*****************************************************************
@@ -990,28 +997,9 @@ int dn_skipname(const unsigned char *comp_dn, const unsigned char *eom)
 int dn_length1(const unsigned char *msg, const unsigned char *eomorig,
 	       const unsigned char *comp_dn)
 {
-  unsigned int len, length = 0;
+  char name[MAXDNAME];
 
-  errno = EINVAL;
-  if (comp_dn >= eomorig)
-    goto expand_fail;
-  else while ((len = *comp_dn++) != 0) {
-    if (len <= MAXLABEL) {
-      if ((comp_dn += len) <= eomorig)
-	length += len + 1;
-      else
-	goto expand_fail;
-    }
-    else if (len >= (128+64)) {
-      comp_dn = msg + (((len & ~(128+64)) << 8) + *comp_dn);
-      if (comp_dn >= eomorig)
-	goto expand_fail;
-    }
-    else
-      goto expand_fail;
-  }
-  return length;
-
-expand_fail:
-  return -1;
+  if (dn_expand(msg, eomorig, comp_dn, name, sizeof(name)) < 0)
+    return -1;
+  return strlen(name) + 1;
 }
