@@ -2379,7 +2379,7 @@ symlink_info::check_shortcut (HANDLE h)
 {
   tmp_pathbuf tp;
   win_shortcut_hdr *file_header;
-  char *buf, *cp;
+  char *buf, *cp, *end;
   unsigned short len;
   int res = 0;
   NTSTATUS status;
@@ -2394,13 +2394,11 @@ symlink_info::check_shortcut (HANDLE h)
       set_error (EIO);
       return 0;
     }
+  /* Leave room for a len or a NUL at the end. */
   if (fsi.EndOfFile.QuadPart <= (LONGLONG) sizeof (win_shortcut_hdr)
-      || fsi.EndOfFile.QuadPart > 4 * 65536)
+      || fsi.EndOfFile.QuadPart > (NT_MAX_PATH - 1) * (LONGLONG) sizeof (WCHAR))
     return 0;
-  if (fsi.EndOfFile.LowPart < NT_MAX_PATH * sizeof (WCHAR))
-    buf = (char *) tp.w_get ();
-  else
-    buf = (char *) alloca (fsi.EndOfFile.LowPart + 1);
+  buf = (char *) tp.w_get ();
   status = NtReadFile (h, NULL, NULL, NULL, &io, buf, fsi.EndOfFile.LowPart,
 		       &off, NULL);
   if (!NT_SUCCESS (status))
@@ -2413,30 +2411,40 @@ symlink_info::check_shortcut (HANDLE h)
   if (io.Information != fsi.EndOfFile.LowPart
       || !cmp_shortcut_header (file_header))
     return 0;
+  /* Anybody can have written this file, so don't trust the lengths in it. */
   cp = buf + sizeof (win_shortcut_hdr);
+  end = buf + fsi.EndOfFile.LowPart;
   if (file_header->flags & WSH_FLAG_IDLIST) /* Skip ITEMIDLIST */
     cp += *(unsigned short *) cp + 2;
-  if (!(len = *(unsigned short *) cp))
+  if (cp + 2 > end || !(len = *(unsigned short *) cp) || cp + 2 + len > end)
     return 0;
   cp += 2;
   /* Check if this is a device file - these start with the sequence :\\ */
   if (strncmp (cp, ":\\", 2) == 0)
-    res = strlen (strcpy (contents, cp)); /* Don't mess with device files */
+    {
+      /* Don't mess with device files */
+      if (len > SYMLINK_MAX)
+	return 0;
+      cp[len] = '\0';
+      res = stpcpy (contents, cp) - contents;
+    }
   else
     {
       /* Has appended full path?  If so, use it instead of description. */
       unsigned short relpath_len = *(unsigned short *) (cp + len);
-      if (cp + len + 2 + relpath_len < buf + fsi.EndOfFile.LowPart)
+      if (cp + len + 2 + relpath_len < end)
 	{
 	  cp += len + 2 + relpath_len;
 	  len = *(unsigned short *) cp;
 	  cp += 2;
+	  if (cp + len > end)
+	    return 0;
 	}
       if (*(PWCHAR) cp == 0xfeff)	/* BOM */
 	{
 	  char *tmpbuf = tp.c_get ();
-	  if (sys_wcstombs (tmpbuf, NT_MAX_PATH, (PWCHAR) (cp + 2))
-	      > SYMLINK_MAX)
+	  if (sys_wcstombs (tmpbuf, NT_MAX_PATH, (PWCHAR) (cp + 2),
+			    len / sizeof (WCHAR)) > SYMLINK_MAX)
 	    return 0;
 	  res = posixify (tmpbuf);
 	}
