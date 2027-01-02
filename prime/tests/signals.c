@@ -223,6 +223,74 @@ TEST (cont_before_stop, 20, "SIGCONT works if SIGTSTP comes at the same time")
   CHECK (can_be_killed (pid));
 }
 
+#ifdef __CYGWIN__
+TEST (timer_cont, 10, "a timer goes on after a stop signal discards its SIGCONT")
+{
+  sigset_t set = set_of (SIGCONT, SIGCONT);
+  struct sigevent event = { .sigev_notify = SIGEV_SIGNAL,
+			    .sigev_signo = SIGCONT };
+  struct itimerspec time = { milliseconds (20), milliseconds (20) };
+  struct timespec timeout = milliseconds (2000);
+  timer_t timer;
+  CHECK (signal (SIGTSTP, SIG_IGN) != SIG_ERR);
+  CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+  CHECK (timer_create (CLOCK_MONOTONIC, &event, &timer) == 0);
+  CHECK (timer_settime (timer, 0, &time, NULL) == 0);
+  for (int i = 0; i < 20; i++)
+    {
+      sleep_ms (40);
+      CHECK (kill (getpid (), SIGTSTP) == 0);
+      CHECK (sigtimedwait (&set, NULL, &timeout) == SIGCONT);
+    }
+}
+#endif
+
+/* ---- Timers ---- */
+
+static timer_t
+start_timer (struct sigevent event, int ms)
+{
+  struct itimerspec time = { milliseconds (ms), milliseconds (ms) };
+  timer_t timer;
+  CHECK (timer_create (CLOCK_MONOTONIC, &event, &timer) == 0);
+  CHECK (timer_settime (timer, 0, &time, NULL) == 0);
+  return timer;
+}
+
+/* Check that the timer goes on. */
+static void
+check_timer (void)
+{
+  int before = signals;
+  for (double end = now () + 5000; signals < before + 5;)
+    {
+      CHECK (now () < end);
+      sleep_ms (10);
+    }
+}
+
+FIX (lost_signal_of_timer, 20, "a timer goes on if one of its signals is lost")
+{
+  sigset_t set = set_of (SIGUSR1, SIGUSR1);
+  handle_signal (SIGUSR1, count_signal, 0);
+  CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+  CHECK (kill (getpid (), SIGUSR1) == 0);
+  start_timer ((struct sigevent) { .sigev_signo = SIGUSR1 }, 20);
+  sleep_ms (100);
+  CHECK (sigprocmask (SIG_UNBLOCK, &set, NULL) == 0);
+  check_timer ();
+
+  CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+  while (!is_pending (SIGUSR1))
+    {
+      sleep_ms (1);
+    }
+  handle_signal (SIGUSR1, SIG_IGN, 0);
+  handle_signal (SIGUSR1, count_signal, 0);
+  CHECK (sigprocmask (SIG_UNBLOCK, &set, NULL) == 0);
+  check_timer ();
+}
+
 /* What the threads of the following test have done, in shared memory */
 enum { COMPUTED, CREATED, SENT, OPENED, READ, KINDS };
 static volatile int *work;

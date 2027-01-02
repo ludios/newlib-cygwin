@@ -20,6 +20,7 @@ details. */
 #include "shared_info.h"
 #include "cygtls.h"
 #include "ntdll.h"
+#include "posix_timer.h"
 #include "exception.h"
 #include <assert.h>
 
@@ -118,6 +119,7 @@ class pending_signals
   bool retry;
   void lock () { AcquireSRWLockExclusive (&queue_lock); }
   void unlock () { ReleaseSRWLockExclusive (&queue_lock); }
+  void remove (sigpacket *);
 
 public:
   pending_signals (): queue_left (SIGQUEUE_MAX), queue_lock (SRWLOCK_INIT) {}
@@ -432,6 +434,28 @@ sig_clear (int sig, bool need_lock)
   sigq.clear (sig, need_lock);
 }
 
+/* A timer doesn't send another signal before its last one was handled.  So tell
+   it if that is discarded. */
+static void
+rearm_timer (const siginfo_t &si)
+{
+  timer_tracker *tt = (timer_tracker *) si.si_tid;
+  if (si.si_code == SI_TIMER && tt->is_timer_tracker ())
+    tt->disarm_overrun_event ();
+}
+
+/* Remove a packet from the queue.  Called under lock. */
+void
+pending_signals::remove (sigpacket *q)
+{
+  rearm_timer (q->si);
+  q->si.si_signo = 0;
+  q->prev->next = q->next;
+  if (q->next)
+    q->next->prev = q->prev;
+  queue_left++;
+}
+
 /* Clear pending signals of specific si_signo.
    Called from sigpacket::process(). */
 void
@@ -446,13 +470,7 @@ pending_signals::clear (int sig, bool need_lock)
     lock ();
   while ((q = q->next))
     if (q->si.si_signo == sig)
-      {
-	q->si.si_signo = 0;
-	q->prev->next = q->next;
-	if (q->next)
-	  q->next->prev = q->prev;
-	queue_left++;
-      }
+      remove (q);
   if (need_lock)
     unlock ();
 }
@@ -467,13 +485,7 @@ pending_signals::clear (_cygtls *tls)
   lock ();
   while ((q = q->next))
     if (q->sigtls == tls)
-      {
-	q->si.si_signo = 0;
-	q->prev->next = q->next;
-	if (q->next)
-	  q->next->prev = q->prev;
-	queue_left++;
-      }
+      remove (q);
   unlock ();
 }
 
@@ -1464,6 +1476,7 @@ pending_signals::add (sigpacket& pack)
 	    && q->sigtls == pack.sigtls)
 	  {
 	    unlock ();
+	    rearm_timer (pack.si);
 	    return;
 	  }
       }
