@@ -11,6 +11,25 @@
 #include <pwd.h>
 #include <syslog.h>
 
+/* An emoji needs two elements of UTF-16.  Put it where the buffer for a user's
+   name only has room for one. */
+FIX (emoji_at_end_of_buffer, 20, "a long user name with an emoji doesn't exist")
+{
+  bool set = setlocale (LC_ALL, "en_US.ISO-8859-1");
+#ifdef __CYGWIN__
+  CHECK (set);
+#else
+  (void) set;
+#endif
+  for (int i = 254; i < 259; i++)
+    {
+      static char name[20000];
+      memset (name, 'A', sizeof name - 1);
+      memcpy (name + i, "\x18\xf0\x9f\x98\x80", 5);
+      CHECK (getpwnam (name) == NULL);
+    }
+}
+
 #ifdef __CYGWIN__
 FIX (empty_registry_value, 10, "a string without data in /proc/registry")
 {

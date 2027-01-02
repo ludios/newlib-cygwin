@@ -1131,7 +1131,10 @@ _sys_mbstowcs (mbtowc_p f_mbtowc, wchar_t *dst, size_t dlen, const char *src,
 		  ++bytes; /* Count CAN byte */
 		  if (bytes > 1 && ps.__count == 4)
 		    {
-		      /* First half of a surrogate. */
+		      /* First half of a surrogate.  If there's no room for the
+			 second one, the terminating NUL overwrites it. */
+		      if (len < 2)
+			break;
 		      wchar_t *ptr2 = dst ? ptr + 1 : NULL;
 		      int bytes2 = __utf8_mbtowc (_REENT, ptr2,
 						  (const char *) pmbs + bytes,
