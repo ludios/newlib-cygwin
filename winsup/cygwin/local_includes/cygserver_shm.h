@@ -76,8 +76,11 @@ public:
   client_request_shm (proc *);				// shmfork
 #endif
 
-  int retval () const { return msglen () ? _parameters.out.ret : -1; }
-  void *ptrval () const { return (void *)_parameters.out.ptr; }
+  int retval () const { return error_code () ? -1 : _parameters.out.ret; }
+  void *ptrval () const
+  {
+    return error_code () ? NULL : (void *)_parameters.out.ptr;
+  }
   vm_object_t objval () const { return _parameters.out.obj; }
 };
 

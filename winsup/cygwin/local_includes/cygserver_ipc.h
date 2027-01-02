@@ -87,7 +87,8 @@ public:
   thread (class process *_client, proc *_proc, bool _init_m1)
   : client (_client), ipcblk (_proc)
   {
-    td_retval[0] = td_retval[1] = _init_m1 ? -1 : 0;
+    /* As an int, -1 would only set half of it. */
+    td_retval[0] = td_retval[1] = (ssize_t) (_init_m1 ? -1 : 0);
     dup_signal_arrived ();
   }
   ~thread () { close_signal_arrived (); }

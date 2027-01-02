@@ -1,0 +1,197 @@
+/* cygserver.c: message queues and shared memory of System V, for which
+   Cygwin needs cygserver */
+
+#include "test.h"
+#include <sys/ipc.h>
+#include <sys/msg.h>
+#include <sys/shm.h>
+
+static pid_t server UNUSED;
+
+static bool
+server_runs (void)
+{
+#ifdef __CYGWIN__
+  return waitpid (server, NULL, WNOHANG) == 0;
+#else
+  return true;
+#endif
+}
+
+/* Start a cygserver, with an option and its value, or NULL.  Wait until it
+   accepts requests, because a process that finds none doesn't look again. */
+static void
+start_server (const char *option UNUSED, const char *value UNUSED)
+{
+#ifdef __CYGWIN__
+  static char log[100000];
+  int fd = open ("log", O_RDWR | O_CREAT | O_TRUNC | O_APPEND, 0600);
+  CHECK (fd >= 0 && (server = fork ()) >= 0);
+  if (server == 0)
+    {
+      CHECK (dup2 (fd, 1) == 1 && dup2 (fd, 2) == 2);
+      execl ("/usr/sbin/cygserver", "cygserver", "-e", "-Y", option, value,
+	     NULL);
+      _exit (127);
+    }
+  while (!strstr (log, "Initialization complete"))
+    {
+      sleep_ms (5);
+      CHECK (server_runs ());
+      CHECK (pread (fd, log, sizeof log - 1, 0) >= 0);
+    }
+  close (fd);
+#endif
+}
+
+/*** Message queues ***/
+
+struct message
+{
+  long type;
+  char text[1000];
+};
+
+static int
+make_queue (int mode)
+{
+  int id = msgget (IPC_PRIVATE, mode);
+  CHECK (id >= 0);
+  return id;
+}
+
+FIX (msgrcv_errors, 10, "msgrcv() returns -1 if it fails")
+{
+  struct message m = { .type = 1 };
+  start_server (NULL, NULL);
+  int id = make_queue (0600);
+  CHECK (msgrcv (id, &m, 100, 0, IPC_NOWAIT) == -1 && errno == ENOMSG);
+  CHECK (msgsnd (id, &m, 100, 0) == 0);
+  CHECK (msgrcv (id, &m, 99, 0, 0) == -1 && errno == E2BIG);
+  CHECK (msgrcv (id, &m, 100, 0, 0) == 100);
+  set_alarm (count_signal, 0, 50, 50);
+  CHECK (msgrcv (id, &m, 100, 0, 0) == -1 && errno == EINTR);
+  stop_alarm ();
+  CHECK (msgctl (id, IPC_RMID, NULL) == 0);
+  CHECK (msgrcv (id, &m, 100, 0, 0) == -1 && errno == EINVAL);
+}
+
+FIX (msgctl_error, 10, "msgctl() returns -1 if it can't store the result")
+{
+  start_server (NULL, NULL);
+  int id = make_queue (0600);
+  CHECK (msgctl (id, IPC_STAT, invalid) == -1 && errno == EFAULT);
+  CHECK (msgctl (id, IPC_RMID, NULL) == 0);
+}
+
+#ifdef __CYGWIN__
+static void
+kill_server (void *arg UNUSED)
+{
+  sleep_ms (200);
+  CHECK (kill (server, SIGKILL) == 0);
+}
+
+FIX (no_answer, 10, "msgrcv() returns -1 if cygserver ends meanwhile")
+{
+  struct message m;
+  start_server (NULL, NULL);
+  int id = make_queue (0600);
+  pid_t pid = start_child (kill_server, NULL);
+  CHECK (msgrcv (id, &m, 100, 0, 0) == -1);
+  CHECK (succeeds (pid));
+}
+#endif
+
+/*** Shared memory ***/
+
+/* No other section has this size. */
+enum { SEGMENT_SIZE = 0x1230000 };
+
+static int
+make_segment (key_t key, int mode)
+{
+  int id = shmget (key, SEGMENT_SIZE, IPC_CREAT | mode);
+  CHECK (id >= 0);
+  return id;
+}
+
+static char *
+attach (int id, int flags)
+{
+  char *memory = shmat (id, NULL, flags);
+  CHECK (memory != (void *) -1);
+  return memory;
+}
+
+static void
+remove_segment (int id)
+{
+  CHECK (shmctl (id, IPC_RMID, NULL) == 0);
+}
+
+/* Return how often a segment is attached. */
+static int
+count_attached (int id)
+{
+  struct shmid_ds status;
+  CHECK (shmctl (id, IPC_STAT, &status) == 0);
+  return status.shm_nattch;
+}
+
+TEST (shared_memory, 10, "fork() keeps shared memory, and processes detach it")
+{
+  start_server (NULL, NULL);
+  int id = make_segment (IPC_PRIVATE, 0600);
+  char *memory = attach (id, 0), *same = attach (id, SHM_RDONLY);
+  strcpy (memory, "parent");
+  CHECK (strcmp (same, "parent") == 0);
+  pid_t pid = fork ();
+  CHECK (pid >= 0);
+  if (pid == 0)
+    {
+      CHECK (strcmp (same, "parent") == 0);
+      CHECK (count_attached (id) == 4);
+      CHECK (shmdt (memory) == 0 && shmdt (same) == 0);
+      CHECK (count_attached (id) == 2);
+      strcpy (attach (id, 0) + SEGMENT_SIZE - 10, "child");
+      _exit (0);
+    }
+  CHECK (succeeds (pid));
+  CHECK (strcmp (same + SEGMENT_SIZE - 10, "child") == 0);
+  for (double end = now () + 5000; count_attached (id) > 2 && now () < end;)
+    {
+      sleep_ms (2);
+    }
+  CHECK (count_attached (id) == 2);
+  CHECK (shmdt (memory) == 0 && count_attached (id) == 1);
+  /* A removed segment stays as long as it is attached. */
+  remove_segment (id);
+  CHECK (strcmp (same, "parent") == 0);
+  CHECK (shmdt (same) == 0);
+  CHECK (shmat (id, NULL, 0) == (void *) -1);
+  CHECK (errno == EINVAL || errno == EIDRM);
+}
+
+TEST (new_permissions, 10, "shmat() uses the permissions that are valid now")
+{
+  struct shmid_ds status;
+  start_server (NULL, NULL);
+  int id = make_segment (IPC_PRIVATE, 0400);
+  CHECK (shmctl (id, IPC_STAT, &status) == 0);
+  status.shm_perm.mode = 0600;
+  CHECK (shmctl (id, IPC_SET, &status) == 0);
+  attach (id, 0)[0] = 'x';
+  remove_segment (id);
+}
+
+FIX (shmdt_error, 10, "shmdt() fails for an address that isn't attached")
+{
+  start_server (NULL, NULL);
+  int id = make_segment (IPC_PRIVATE, 0600);
+  char *memory = attach (id, 0);
+  CHECK (shmdt (memory + 0x10000) == -1 && errno == EINVAL);
+  CHECK (shmdt (memory) == 0);
+  CHECK (shmdt (memory) == -1 && errno == EINVAL);
+  remove_segment (id);
+}

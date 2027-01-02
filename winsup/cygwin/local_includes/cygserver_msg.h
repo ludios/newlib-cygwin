@@ -73,8 +73,8 @@ public:
   client_request_msg (int, const void *, size_t, int);	// msgsnd
 #endif
 
-  int retval () const { return msglen () ? _parameters.out.ret : -1; }
-  ssize_t rcvval () const { return _parameters.out.rcv; }
+  int retval () const { return error_code () ? -1 : _parameters.out.ret; }
+  ssize_t rcvval () const { return error_code () ? -1 : _parameters.out.rcv; }
 };
 
 #ifndef __INSIDE_CYGWIN__

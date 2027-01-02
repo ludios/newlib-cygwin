@@ -69,7 +69,7 @@ public:
   client_request_sem (int, struct sembuf *, size_t);	// semop
 #endif
 
-  int retval () const { return msglen () ? _parameters.out.ret : -1; }
+  int retval () const { return error_code () ? -1 : _parameters.out.ret; }
 };
 
 #ifndef __INSIDE_CYGWIN__
