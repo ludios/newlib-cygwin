@@ -442,6 +442,14 @@ FIX (old_link, 10, "an old symlink file doesn't need a NUL after its target")
     }
 }
 
+FIX (bad_windows_path, 10, "realpath() of a path that Cygwin doesn't support")
+{
+  char buffer[PATH_MAX];
+  CHECK (access ("/etc/fstab", F_OK) == 0);
+  CHECK (realpath ("\\\\?\\Volume{01234567-89ab-cdef-0123-456789abcdef}\\x",
+		   buffer) == NULL);
+}
+
 /* Convert a list of paths with buffers of all sizes that are too small, then
    with one of the right size. */
 static void

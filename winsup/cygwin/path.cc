@@ -4209,7 +4209,12 @@ realpath (const char *__restrict path, char *__restrict resolved)
       if (isdrive (path) || path[0] == '\\')
 	{
 	  tpath = tp.c_get ();
-	  mount_table->conv_to_posix_path (path, tpath, 0);
+	  int error = mount_table->conv_to_posix_path (path, tpath, 0);
+	  if (error)
+	    {
+	      set_errno (error);
+	      return NULL;
+	    }
 	}
       else
 	tpath = (char *) path;
