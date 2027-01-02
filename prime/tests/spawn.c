@@ -9,7 +9,75 @@
 #include <process.h>
 #endif
 
+static void
+die (int signal_number)
+{
+  signal (signal_number, SIG_DFL);
+  raise (signal_number);
+}
+
+/* Send a signal to a process that is just starting the other program, which
+   takes some milliseconds.  Either its handler runs, or the new program dies,
+   so the signal always ends the process. */
+static void
+check_signals (const char *path, char *const args[])
+{
+  double end = now () + 3000;
+  for (int i = 0; now () < end; i++)
+    {
+      int status, signal_number = i % 2 ? SIGKILL : SIGTERM;
+      pid_t pid = fork ();
+      CHECK (pid >= 0);
+      if (pid == 0)
+	{
+	  signal (SIGTERM, die);
+	  dup2 (open ("/dev/null", O_RDWR), 1);
+	  execvp (path, args);
+	  _exit (1);
+	}
+      spin_ms (rand () % 8000 / 1e3);
+      CHECK (kill (pid, signal_number) == 0);
+      CHECK (waitpid (pid, &status, 0) == pid);
+      CHECK (WIFSIGNALED (status) && WTERMSIG (status) == signal_number);
+    }
+}
+
+RARE (signal_during_exec, 30, "exec() doesn't lose signals")
+{
+  char *args[] = { "sleep", "5", NULL };
+  check_signals ("sleep", args);
+}
+
+RARE (stop_during_exec, 30, "a program can be stopped during exec()")
+{
+  double end = now () + 3000;
+  while (now () < end)
+    {
+      int status;
+      pid_t pid = fork ();
+      CHECK (pid >= 0);
+      if (pid == 0)
+	{
+	  execlp ("sleep", "sleep", "0.01", NULL);
+	  _exit (1);
+	}
+      spin_ms (rand () % 5000 / 1e3);
+      CHECK (kill (pid, SIGSTOP) == 0);
+      CHECK (waitpid (pid, &status, WUNTRACED) == pid);
+      CHECK (WIFSTOPPED (status) && WSTOPSIG (status) == SIGSTOP);
+      CHECK (kill (pid, SIGCONT) == 0);
+      CHECK (succeeds (pid));
+    }
+}
+
 #ifdef __CYGWIN__
+
+RARE (signal_during_native_exec, 30, "exec() of a Windows program doesn't lose"
+      " signals")
+{
+  char *args[] = { "ping", "-n", "6", "127.0.0.1", NULL };
+  check_signals ("C:\\Windows\\System32\\ping.exe", args);
+}
 
 /* Create an executable file. */
 static void

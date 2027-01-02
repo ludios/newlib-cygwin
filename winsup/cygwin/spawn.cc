@@ -274,6 +274,39 @@ struct system_call_handle
 
 child_info_spawn NO_COPY ch_spawn;
 
+/* After exec() has started the new process, this thread never returns to the
+   program, and so never looks at a signal that was handed to it before.  Send
+   that to the new process. */
+static void
+pass_on_signal ()
+{
+  int sig = _my_tls.current_sig;
+  if (!sig)
+    return;
+
+  /* If the new process doesn't know signals, this one goes on handling them.
+     Otherwise, it's about to end.  Don't lock _my_tls then, because the signal
+     thread might hold that, and wait for a lock that exec() keeps. */
+  if (!ch_spawn.iscygwin ())
+    {
+      _my_tls.lock ();
+      _my_tls.pop ();
+      _my_tls.current_sig = 0;
+      _my_tls.deltamask = 0;
+      _my_tls.reset_signal_arrived ();
+      _my_tls.unlock ();
+    }
+
+  /* The new process stops itself. */
+  InterlockedAnd ((LONG *) &myself->process_state, ~PID_STOPPED);
+
+  /* On a busy machine, it might not accept signals yet. */
+  for (int i = 0; i < 50 && sig_send (myself, sig) && get_errno () == EAGAIN;
+       i++)
+    if (WaitForSingleObject (ch_spawn, 0) != WAIT_TIMEOUT)
+      break;
+}
+
 extern "C" void __posix_spawn_sem_release (void *sem, int error);
 
 extern DWORD mutex_timeout; /* defined in fhandler_termios.cc */
@@ -858,6 +891,7 @@ child_info_spawn::worker (const char *prog_arg, const char *const *argv,
 	    }
 	  else
 	    {
+	      pass_on_signal ();
 	      close_all_files (iscygwin ());
 	      if (!my_wr_proc_pipe
 		  && WaitForSingleObject (pi.hProcess, 0) == WAIT_TIMEOUT)
