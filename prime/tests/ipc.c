@@ -5,6 +5,7 @@
 #include <sched.h>
 #include <semaphore.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 
 /* The name of each object, and the file that it is */
 #define NAME "/prime-test"
@@ -174,6 +175,38 @@ FIX (opened_twice, 20, "a semaphore opened twice is there until both close it")
   CHECK (sem_wait (second) == 0 && get_value (second) == 0);
   CHECK (sem_post (second) == 0 && sem_post (second) == 0);
   CHECK (sem_close (second) == 0);
+  CHECK (get_value (open_semaphore (0, 0)) == 2 && sem_unlink (NAME) == 0);
+}
+
+FIX (semaphore_fifo, 20, "sem_open() fails if its file is a FIFO")
+{
+  sem_unlink (NAME);
+  CHECK (mkfifo (SEM_FILE, 0600) == 0);
+  sem_t *semaphore = sem_open (NAME, 0);
+  CHECK (unlink (SEM_FILE) == 0);
+  CHECK (semaphore == SEM_FAILED);
+}
+
+TEST (close_without_descriptor, 20, "sem_close() doesn't lose the value")
+{
+  int fds[4000], count = 0;
+  struct rlimit limit = { 100, 100 };
+  CHECK (setrlimit (RLIMIT_NOFILE, &limit) == 0);
+  sem_unlink (NAME);
+  sem_t *semaphore = open_semaphore (O_CREAT, 1);
+  CHECK (sem_post (semaphore) == 0);
+  while (count < 4000 && (fds[count] = dup (0)) >= 0)
+    {
+      count++;
+    }
+  CHECK (count > 0 && errno == EMFILE);
+  int result = sem_close (semaphore), error = errno;
+  while (count > 0)
+    {
+      CHECK (close (fds[--count]) == 0);
+    }
+  /* On Cygwin, it has to open the file, so it can fail, but not silently. */
+  CHECK (result == 0 || (error == EMFILE && sem_close (semaphore) == 0));
   CHECK (get_value (open_semaphore (0, 0)) == 2 && sem_unlink (NAME) == 0);
 }
 

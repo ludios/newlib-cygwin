@@ -399,13 +399,12 @@ sem_open (const char *name, int oflag, ...)
       if (oflag & O_CREAT)
 	{
 	  va_start (ap, oflag);		/* init ap to final named argument */
-	  mode = va_arg (ap, mode_t) & ~S_IXUSR;
+	  mode = va_arg (ap, mode_t);
 	  value = va_arg (ap, unsigned int);
 	  va_end (ap);
 
-	  /* Open and specify O_EXCL and user-execute */
 	  fd = open (semname, oflag | O_EXCL | O_RDWR | O_CLOEXEC | O_BINARY,
-		     mode | S_IXUSR);
+		     mode);
 	  if (fd < 0)
 	    {
 	      if (errno == EEXIST && (oflag & O_EXCL) == 0)
@@ -417,16 +416,12 @@ sem_open (const char *name, int oflag, ...)
 	  NtAllocateLocallyUniqueId (&sf.luid);
 	  sf.value = value;
 	  sf.hash = hash_path_name (0, semname);
-	  if (write (fd, &sf, sizeof sf) != sizeof sf)
-	    __leave;
 	  sem = semaphore::open (semname, sf.hash, sf.luid, oflag, mode,
 				 value);
 	  if (sem == SEM_FAILED)
 	    __leave;
-	  /* Initialization complete, turn off user-execute bit.  Keep the
-	     other bits as open has set them, according to the umask. */
-	  if (fstat (fd, &statbuff) == -1
-	      || fchmod (fd, statbuff.st_mode & 0777 & ~S_IXUSR) == -1)
+	  /* Last, because others wait until the file isn't empty anymore. */
+	  if (write (fd, &sf, sizeof sf) != sizeof sf)
 	    __leave;
 	  close (fd);
 	  return sem;
@@ -444,18 +439,23 @@ sem_open (const char *name, int oflag, ...)
       /* Make certain initialization is complete */
       for (i = 0; i < MAX_TRIES; i++)
 	{
-	  if (stat (semname, &statbuff) == -1)
+	  if (fstat (fd, &statbuff) == -1)
+	    __leave;
+	  if (!S_ISREG (statbuff.st_mode))
 	    {
-	      if (errno == ENOENT && (oflag & O_CREAT))
-		{
-		  close (fd);
-		  fd = -1;
-		  goto again;
-		}
+	      set_errno (EINVAL);
 	      __leave;
 	    }
-	  if ((statbuff.st_mode & S_IXUSR) == 0)
+	  if (statbuff.st_size >= (off_t) sizeof sf)
 	    break;
+	  /* The process that has created the file could have failed. */
+	  if ((oflag & O_CREAT) && access (semname, F_OK) == -1
+	      && errno == ENOENT)
+	    {
+	      close (fd);
+	      fd = -1;
+	      goto again;
+	    }
 	  sleep (1);
 	}
       if (i == MAX_TRIES)
@@ -510,21 +510,29 @@ _sem_close (sem_t *sem, bool do_close)
      another user can have created another one with that name, so check that it
      belongs to this semaphore before doing anything that might wait. */
   fd = open (semname, O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_BINARY);
-  if (fd >= 0
-      && fstat (fd, &st) == 0 && S_ISREG (st.st_mode)
-      && read (fd, &sf, sizeof sf) == sizeof sf
-      && sf.hash == hash
-      && sf.luid.HighPart == luid.HighPart && sf.luid.LowPart == luid.LowPart
-      && file.lock (fd, sizeof sf) == 0
-      /* Not before, or an older value could replace that of another process. */
-      && semaphore::getvalue (sem, (int *) &sf.value) == 0
-      && lseek (fd, 0, SEEK_SET) == 0)
-    write (fd, &sf, sizeof sf);
+  if (fd < 0)
+    {
+      if (errno != ENOENT && errno != ELOOP && errno != EACCES)
+	return -1;
+    }
+  else if (fstat (fd, &st) == 0 && S_ISREG (st.st_mode)
+	   && read (fd, &sf, sizeof sf) == sizeof sf
+	   && sf.hash == hash
+	   && sf.luid.HighPart == luid.HighPart
+	   && sf.luid.LowPart == luid.LowPart
+	   && (file.lock (fd, sizeof sf)
+	       /* Not before, or an older value could replace that of another
+		  process. */
+	       || semaphore::getvalue (sem, (int *) &sf.value)
+	       || lseek (fd, 0, SEEK_SET) != 0
+	       || write (fd, &sf, sizeof sf) != sizeof sf))
+    ret = -1;
 
-  if (do_close)
+  if (do_close && ret == 0)
     ret = semaphore::close (sem);
   if (fd >= 0)
     {
+      save_errno save;
       file.unlock (fd);
       close (fd);
     }
