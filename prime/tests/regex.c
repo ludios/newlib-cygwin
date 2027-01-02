@@ -127,3 +127,14 @@ FIX (behind_end, 5, "a failed \\1 doesn't search behind the end of the text")
   CHECK (finds ("((a*)b)*\\2", EXTENDED, "c\0xxab", ""));
   CHECK (finds ("(([a-z]*),)*\\2$", EXTENDED, "foo\0bar,baz,", ""));
 }
+
+FIX (alternatives, 5, "alternatives and ? work together with \\1")
+{
+  CHECK (finds ("(a|b)c\\1", EXTENDED, "aca", "0-3 0-1"));
+  CHECK (finds ("^(['\"]?)foo\\1$", EXTENDED, "'foo'", "0-5 0-1"));
+  CHECK (finds ("^(['\"]?)foo\\1$", EXTENDED, "foo", "0-3 0-0"));
+  CHECK (finds ("<(b|i)>.*</\\1>", EXTENDED, "<i><b>x</b>", "3-11 4-5"));
+  CHECK (finds ("\\(.\\)x\\{0,1\\}\\1", BASIC, "axa", "0-3 0-1"));
+  CHECK (finds ("^(-*)(foo|bar)\\1$", EXTENDED, "--foo", ""));
+  CHECK (finds ("(.?)\\1", EXTENDED, "aa", "0-2 0-1"));
+}
