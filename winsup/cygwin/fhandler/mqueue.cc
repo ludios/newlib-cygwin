@@ -837,6 +837,11 @@ fhandler_mqueue::mq_timedsend (const char *ptr, size_t len, unsigned int prio,
 	  set_errno (EINVAL);
 	  __leave;
 	}
+      if ((get_flags () & O_ACCMODE) == O_RDONLY)
+	{
+	  set_errno (EBADF);
+	  __leave;
+	}
 
       mqhdr = mqinfo ()->mqi_hdr;     /* struct pointer */
       mptr = (int8_t *) mqhdr;        /* byte pointer */
@@ -946,6 +951,12 @@ fhandler_mqueue::mq_timedrecv (char *ptr, size_t maxlen, unsigned int *priop,
 
   __try
     {
+      if ((get_flags () & O_ACCMODE) == O_WRONLY)
+	{
+	  set_errno (EBADF);
+	  __leave;
+	}
+
       mqhdr = mqinfo ()->mqi_hdr;     /* struct pointer */
       mptr = (int8_t *) mqhdr;        /* byte pointer */
       attr = &mqhdr->mqh_attr;
