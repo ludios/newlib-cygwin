@@ -1978,6 +1978,8 @@ pthread_mutex::_fixup_after_fork ()
     api_fatal ("pthread_mutex::_fixup_after_fork () doesn't understand PROCESS_SHARED mutex's");
 
   /* All waiting threads are gone after a fork */
+  if (type == PTHREAD_MUTEX_RECURSIVE)
+    owner = (pthread_t) _unlocked_mutex;
   recursion_counter = 0;
   lock_counter = 0;
   condwaits = 0;
