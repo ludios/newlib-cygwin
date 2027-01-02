@@ -71,6 +71,17 @@ FIX (collate_errno, 5, "strcoll() and strxfrm() don't fail at invalid bytes")
   CHECK (strxfrm (key, "K\xe4se", sizeof key) > 0 && errno == 0);
 }
 
+FIX (collate_end, 5, "strcoll() doesn't read on after the end of a string")
+{
+  /* Three of the four bytes of an emoji */
+  static const char a[] = "x\xf0\x9f\x98\0aaa", b[] = "x\xf0\x9f\x98\0zzz";
+  char key[2][100];
+  use_collation ();
+  CHECK (strcoll (a, b) == 0);
+  CHECK (strxfrm (key[0], a, 100) < 100 && strxfrm (key[1], b, 100) < 100);
+  CHECK (strcmp (key[0], key[1]) == 0);
+}
+
 FIX (errno_unchanged, 10, "functions with a relative path leave errno alone")
 {
   char name[] = "errno-XXXXXX", path[PATH_MAX];

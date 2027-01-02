@@ -282,6 +282,7 @@ lc_mbstowcs (mbtowc_p f_mbtowc, wchar_t *pwcs, const char *s, size_t n)
 {
   size_t ret = 0;
   char *t = (char *) s;
+  char *end = t + strlen (t) + 1;
   size_t bytes;
   mbstate_t state;
   save_errno save;
@@ -291,11 +292,13 @@ lc_mbstowcs (mbtowc_p f_mbtowc, wchar_t *pwcs, const char *s, size_t n)
     n = 1;
   while (n > 0)
     {
-      bytes = f_mbtowc (_REENT, pwcs, t, 6 /* fake, always enough */, &state);
-      if (bytes == (size_t) -1)
+      bytes = f_mbtowc (_REENT, pwcs, t, end - t, &state);
+      if (bytes == (size_t) -1 || bytes == (size_t) -2)
 	{
 	  state.__count = 0;
-	  bytes = 1;
+	  /* The NUL can be at the place of the second half of a surrogate
+	     pair. */
+	  bytes = *t ? 1 : 0;
 	  if (pwcs)
 	    *pwcs = L' ';
 	}
