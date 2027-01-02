@@ -118,8 +118,9 @@ get_inet_addr_local (const struct sockaddr *in, int inlen,
   pc.get_object_attr (attr, sec_none_nih);
   do
     {
-      status = NtOpenFile (&fh, GENERIC_READ | SYNCHRONIZE, &attr, &io,
-			   FILE_SHARE_VALID_FLAGS,
+      /* As on Linux, sending something to a socket needs write permission. */
+      status = NtOpenFile (&fh, GENERIC_READ | FILE_WRITE_DATA | SYNCHRONIZE,
+			   &attr, &io, FILE_SHARE_VALID_FLAGS,
 			   FILE_SYNCHRONOUS_IO_NONALERT
 			   | FILE_OPEN_FOR_BACKUP_INTENT
 			   | FILE_NON_DIRECTORY_FILE);

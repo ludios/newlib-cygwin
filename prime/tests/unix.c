@@ -245,6 +245,40 @@ TEST (not_a_server, 20, "connect() fails if the file isn't that of a server")
   CHECK (connect_error ("datagrams") == EPROTOTYPE);
 }
 
+static int
+new_datagram_socket (const char *path)
+{
+  int fd = socket (AF_UNIX, SOCK_DGRAM, 0);
+  CHECK (fd >= 0);
+  CHECK (!path || with_path (bind, fd, path) == 0);
+  return fd;
+}
+
+static ssize_t
+send_to (int fd, const char *path)
+{
+  struct sockaddr_un name = { .sun_family = AF_UNIX };
+  strcpy (name.sun_path, path);
+  return sendto (fd, "x", 1, 0, (struct sockaddr *) &name, sizeof name);
+}
+
+FIX (permission, 20, "connect() and sendto() need write permission")
+{
+  int fd = new_datagram_socket (NULL);
+  new_server ("server", 0);
+  new_datagram_socket ("datagrams");
+  CHECK (chmod ("server", 0444) == 0 && chmod ("datagrams", 0444) == 0);
+  if (access ("server", W_OK) == 0)
+    {
+      SKIP ("This user can write to all files");
+    }
+  CHECK (connect_to (new_socket (SOCK_NONBLOCK), "server") == -1);
+  CHECK (errno == EACCES);
+  CHECK (connect_to (fd, "datagrams") == -1 && errno == EACCES);
+  CHECK (send_to (fd, "datagrams") == -1 && errno == EACCES);
+  CHECK (chmod ("datagrams", 0600) == 0 && send_to (fd, "datagrams") == 1);
+}
+
 /* Do all functions that receive something fail with EINVAL? */
 static bool
 cannot_receive (int fd)
