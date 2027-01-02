@@ -624,15 +624,15 @@ sigwait_common (const sigset_t *set, siginfo_t *info, PLARGE_INTEGER waittime)
       sig_dispatch_pending (true);
 
 do_wait:
-      switch (cygwait (NULL, waittime,
-		       cw_sig_eintr | cw_cancel | cw_cancel_self))
+      switch (cygwait (NULL, waittime, cw_sig_eintr | cw_cancel))
 	{
 	case WAIT_SIGNALED:
+	  _my_tls.lock ();
+	  _my_tls.sigwait_mask = 0;
 	  if (!sigismember (set, _my_tls.infodata.si_signo))
 	    set_errno (EINTR);
 	  else
 	    {
-	      _my_tls.lock ();
 	      if (_my_tls.infodata.si_code == SI_TIMER)
 		{
 		  timer_tracker *tt = (timer_tracker *)
@@ -646,9 +646,14 @@ do_wait:
 	      _my_tls.deltamask = 0;
 	      if (_my_tls.retaddr () == (__tlsstack_t) sigdelayed)
 		_my_tls.pop ();
-	      _my_tls.unlock ();
 	    }
+	  _my_tls.unlock ();
 	  break;
+	case WAIT_CANCELED:
+	  _my_tls.lock ();
+	  _my_tls.sigwait_mask = 0;
+	  _my_tls.unlock ();
+	  pthread::static_cancel_self ();
 	case WAIT_TIMEOUT:
 	  _my_tls.lock ();
 	  if (_my_tls.sigwait_mask == 0)
@@ -705,11 +710,11 @@ sigwait (const sigset_t *set, int *sig_ptr)
 {
   int sig;
 
-  do
-    {
-      sig = sigwait_common (set, NULL, cw_infinite);
-    }
-  while (sig == -1 && get_errno () == EINTR);
+  /* If another signal arrives, handle that and wait again.  Until it's handled,
+     this thread can't get any other one, not even SIGKILL. */
+  while ((sig = sigwait_common (set, NULL, cw_infinite)) == -1
+	 && get_errno () == EINTR)
+    _my_tls.call_signal_handler ();
   if (sig > 0)
     *sig_ptr = sig;
   return sig > 0 ? 0 : get_errno ();

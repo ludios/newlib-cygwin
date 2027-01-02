@@ -1837,14 +1837,20 @@ sigpacket::process ()
   if ((HANDLE) *tls)
     tls->signal_debugger (si);
 
-  tls->lock ();
-  if (issig_wait && tls->sigwait_mask != 0)
+  if (issig_wait)
     {
-      tls->sigwait_mask = 0;
+      tls->lock ();
+      /* If the thread has stopped waiting for this signal in the meantime, it
+	 probably still blocks it.  Leave it in the queue. */
+      bool waiting = sigismember (&tls->sigwait_mask, si.si_signo);
+      if (waiting)
+	tls->sigwait_mask = 0;
       tls->unlock ();
-      goto dosig;
+      if (waiting)
+	goto dosig;
+      rc = -1;
+      goto done;
     }
-  tls->unlock ();
 
   if (handler == SIG_IGN)
     {
