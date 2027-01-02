@@ -194,6 +194,22 @@ FIX (no_server, 10, "res_query() fails if there is no name server")
   CHECK (ask () == -1 && h_errno == NETDB_INTERNAL);
 }
 
+static DWORD WINAPI
+ask_twice (void *unused UNUSED)
+{
+  ask ();
+  ask ();
+  return 0;
+}
+
+FIX (windows_thread, 10, "threads made with CreateThread() can use it, too")
+{
+  start_dns ();
+  int fd = dup (0);
+  HANDLE thread = CreateThread (NULL, 0, ask_twice, NULL, 0, NULL);
+  CHECK (thread && WaitForSingleObject (thread, 9000) == WAIT_OBJECT_0);
+  CHECK (dup (0) == fd + 1);
+}
 #endif
 
 static uint16_t

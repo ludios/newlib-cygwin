@@ -472,9 +472,11 @@ int res_nsend( res_state statp, const unsigned char * MsgPtr,
     statp->res_h_errno = NETDB_INTERNAL;
     return -1;
   }
+  /* In threads made with CreateThread(), pthread_cleanup_pop(1) does nothing. */
   pthread_cleanup_push(close_sock, & fd);
   rslt = ask_servers(statp, fd, MsgPtr, MsgLength, AnsPtr, AnsLength);
-  pthread_cleanup_pop(1);
+  pthread_cleanup_pop(0);
+  close(fd);
   return rslt;
 }
 
