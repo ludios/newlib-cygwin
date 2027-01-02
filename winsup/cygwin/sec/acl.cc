@@ -935,7 +935,9 @@ get_posix_access (PSECURITY_DESCRIPTOR psd,
 	      /* If we get a second entry for the owner SID, it's either a
 		 GROUP_OBJ entry for the same SID, if owner SID == group SID,
 		 or it's an additional USER entry.  The latter can happen
-		 when chown'ing a file. */
+		 when chown'ing a file.  If the owner is SYSTEM or the
+		 Administrators group, it's a GROUP entry, as for any other
+		 owner.  set_posix_access refuses them as USER. */
 	      if (saw_user_obj)
 		{
 		  if (owner_eq_group && !saw_group_obj)
@@ -951,7 +953,11 @@ get_posix_access (PSECURITY_DESCRIPTOR psd,
 			saw_group_obj = true;
 		    }
 		  else
-		    type = USER;
+		    {
+		      id = ace_sid.get_id (TRUE, &type, &cldap);
+		      if (!type)
+			continue;
+		    }
 		}
 	      else if (ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE)
 		saw_user_obj = true;
@@ -1009,7 +1015,7 @@ get_posix_access (PSECURITY_DESCRIPTOR psd,
 	      /* As above: If we get a second entry for the owner SID, it's
 		 a GROUP_OBJ entry for the same SID if owner SID == group SID,
 		 but this time only if the S_ISGID bit is set. Otherwise it's
-		 an additional USER entry. */
+		 an additional USER or GROUP entry. */
 	      if (saw_def_user_obj)
 		{
 		  if (owner_eq_group && !saw_def_group_obj && attr & S_ISGID)
@@ -1020,7 +1026,11 @@ get_posix_access (PSECURITY_DESCRIPTOR psd,
 		      id = ACL_UNDEFINED_ID;
 		    }
 		  else
-		    type = USER;
+		    {
+		      id = ace_sid.get_id (TRUE, &type, &cldap);
+		      if (!type)
+			continue;
+		    }
 		}
 	      else if (ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE)
 		saw_def_user_obj = true;

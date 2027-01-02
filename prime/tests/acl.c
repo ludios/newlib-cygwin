@@ -453,4 +453,34 @@ FIX (no_dacl, 30, "Everybody may use a file that has no DACL")
   check_base_entries ("file", 7);
   CHECK (mode_of ("file") == 0777);
 }
+
+/* That happens to what SYSTEM and administrators create in a directory where
+   both they and CREATOR OWNER have inheritable entries, e.g. C:\ProgramData. */
+FIX (two_entries_of_owner, 30, "chmod() works if a group owns a file, twice")
+{
+  union
+  {
+    ACL header;
+    char buffer[500];
+  } dacl;
+  make_file ("file", 0600);
+  if (chown ("file", ADMINISTRATORS, USERS) != 0)
+    {
+      SKIP ("Only an administrator can do that");
+    }
+  PSID administrators = group_sid (ADMINISTRATORS);
+  CHECK (InitializeAcl (&dacl.header, sizeof dacl, ACL_REVISION));
+  /* Windows removes the second one if they are the same. */
+  CHECK (AddAccessAllowedAce (&dacl.header, ACL_REVISION, FILE_ALL_ACCESS,
+			      administrators));
+  CHECK (AddAccessAllowedAce (&dacl.header, ACL_REVISION, FILE_GENERIC_READ,
+			      administrators));
+  CHECK (AddAccessAllowedAce (&dacl.header, ACL_REVISION, FILE_ALL_ACCESS,
+			      user_sid (getuid ())));
+  set_dacl ("file", &dacl.header);
+  CHECK (entry_of ("file", USER, ADMINISTRATORS) == -1);
+  CHECK (entry_of ("file", GROUP, ADMINISTRATORS) == 4);
+  CHECK (chmod ("file", 0640) == 0);
+  CHECK (mode_of ("file") == 0640);
+}
 #endif
