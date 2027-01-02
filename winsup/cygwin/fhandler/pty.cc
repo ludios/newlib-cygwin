@@ -292,7 +292,10 @@ space_in_pipe (HANDLE h)
   FILE_PIPE_LOCAL_INFORMATION fpli = {0};
   NTSTATUS status = NtQueryInformationFile (h, &iosb, &fpli, sizeof (fpli),
 					    FilePipeLocalInformation);
-  return NT_SUCCESS (status) ? (ssize_t) fpli.WriteQuotaAvailable : -1;
+  if (NT_SUCCESS (status))
+    return fpli.WriteQuotaAvailable;
+  SetLastError (RtlNtStatusToDosError (status));
+  return -1;
 }
 
 static bool isHybrid; /* Set true if the active pipe is set to nat pipe
@@ -694,7 +697,9 @@ fhandler_pty_master::flush_to_slave ()
   if (get_readahead_valid () && !(get_ttyp ()->ti.c_lflag & ICANON))
     {
       apply_line_edit_to_transferred_input ();
-      accept_input ();
+      /* That might have written or discarded everything. */
+      if (get_readahead_valid ())
+	accept_input ();
     }
   ReleaseMutex (input_mutex);
 }
@@ -779,6 +784,11 @@ fhandler_pty_common::__release_output_mutex (const char *fn, int ln)
 void
 fhandler_pty_master::doecho (const void *str, DWORD len)
 {
+  /* Like Linux, discard what doesn't fit.  The caller owns input_mutex, which
+     the terminal needs to read the echo, so nobody would make space. */
+  ssize_t space = space_in_pipe (echo_w);
+  if (space >= 0 && space < 2 * (ssize_t) len)
+    return;
   ssize_t towrite = len;
   if (!process_opost_output (echo_w, str, towrite, true, get_ttyp ()))
     termios_printf ("Write to echo pipe failed, %E");
@@ -851,28 +861,20 @@ fhandler_pty_master::accept_input ()
 
       paranoid_printf ("about to write %u chars to slave", bytes_left);
       /* Write line by line for transfer input. */
-      char *p0 = p;
-      char *p_cr = (char *) memchr (p0, '\r', bytes_left - (p0 - p));
-      char *p_lf = (char *) memchr (p0, '\n', bytes_left - (p0 - p));
-      DWORD n;
-      while (p_cr || p_lf)
+      while (written < bytes_left)
 	{
-	  char *p1 =
-	    p_cr ?  (p_lf ? ((p_cr + 1 == p_lf)
-			     ?  p_lf : min(p_cr, p_lf)) : p_cr) : p_lf;
-	  n = p1 - p0 + 1;
-	  rc = WriteFile (write_to, p0, n, &n, NULL);
-	  if (rc)
-	    written += n;
-	  p0 = p1 + 1;
-	  p_cr = (char *) memchr (p0, '\r', bytes_left - (p0 - p));
-	  p_lf = (char *) memchr (p0, '\n', bytes_left - (p0 - p));
-	}
-      if (rc && (n = bytes_left - (p0 - p)))
-	{
-	  rc = WriteFile (write_to, p0, n, &n, NULL);
-	  if (rc)
-	    written += n;
+	  char *p0 = p + written, *p1 = p0, *end = p + bytes_left;
+	  while (p1 < end && *p1 != '\r' && *p1 != '\n')
+	    p1++;
+	  if (p1 < end && *p1++ == '\r' && p1 < end && *p1 == '\n')
+	    p1++;
+	  DWORD n;
+	  rc = WriteFile (write_to, p0, p1 - p0, &n, NULL);
+	  if (!rc)
+	    break;
+	  written += n;
+	  if (n < p1 - p0) /* The pipe is full. */
+	    break;
 	}
       if (!rc && written == 0)
 	{
@@ -3054,32 +3056,57 @@ fhandler_pty_master::write (const void *ptr, size_t len)
   /* The code path reaches here when pseudo console is not activated
      or cygwin process is foreground even though pseudo console is
      activated. */
-  apply_line_edit_to_transferred_input ();
-  size_t n = len;
-  if (!(ti.c_lflag & ICANON) && get_ttyp ()->pty_input_state == tty::to_cyg)
+  while (true)
     {
-      /* Don't take more than fits into the pipe.  line_edit() would keep the
-	 rest and say that it was written. */
-      if (get_readahead_valid ())
-	accept_input ();
-      ssize_t space = space_in_pipe (get_output_handle ());
-      if (space == 0 && is_nonblocking ())
+      apply_line_edit_to_transferred_input ();
+      size_t n = len;
+      bool lines = ti.c_lflag & ICANON;
+      if (get_ttyp ()->pty_input_state == tty::to_cyg)
+	{
+	  /* Don't take more than fits into the pipe.  line_edit() would keep the
+	     rest and say that it was written. */
+	  if (!lines && get_readahead_valid ())
+	    accept_input ();
+	  ssize_t space = space_in_pipe (get_output_handle ());
+	  /* The line that is being edited needs space, too.  If it is longer
+	     than the pipe, no space would be enough. */
+	  if (lines && space > 0 && space < (ssize_t) pipesize)
+	    space = MAX (space - (ssize_t) ralen (), 0);
+	  if (space == 0 && (lines || is_nonblocking ()))
+	    {
+	      ReleaseMutex (input_mutex);
+	      int err = EAGAIN;
+	      if (!is_nonblocking ())
+		{
+		  if (cygwait (NULL, 10, cw_cancel | cw_cancel_self | cw_sig_restart)
+		      != WAIT_SIGNALED)
+		    {
+		      WaitForSingleObject (input_mutex, mutex_timeout);
+		      continue;
+		    }
+		  err = EINTR;
+		}
+	      if (len < orig_len)
+		return orig_len - len;
+	      set_errno (err);
+	      return -1;
+	    }
+	  if (space > 0 && n > (size_t) space)
+	    n = space;
+	}
+      line_edit_status status = line_edit ((const char *) ptr, n, ti, &ret);
+      if (status > line_edit_signalled && status != line_edit_pipe_full)
 	{
 	  ReleaseMutex (input_mutex);
-	  if (len < orig_len)
-	    return orig_len - len;
-	  set_errno (EAGAIN);
-	  return -1;
+	  return len < orig_len ? orig_len - len : -1;
 	}
-      if (space > 0 && n > (size_t) space)
-	n = space;
+      ptr = (const char *) ptr + ret;
+      len -= ret;
+      if (!len || !lines || is_nonblocking ())
+	break;
     }
-  line_edit_status status = line_edit ((const char *) ptr, n, ti, &ret);
   ReleaseMutex (input_mutex);
-
-  if (status > line_edit_signalled && status != line_edit_pipe_full)
-    return -1;
-  return orig_len - len + ret;
+  return orig_len - len;
 }
 
 void

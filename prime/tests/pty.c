@@ -1078,6 +1078,90 @@ TEST (writes_do_not_mix, 20, "what two processes write at once isn't mixed")
   CHECK (succeeds (a) && succeeds (b));
 }
 
+/* ---- The line that is being edited ---- */
+
+enum { LINES = 4000, LINE_LENGTH = 64 };
+
+static void
+read_lines (void *unused UNUSED)
+{
+  char line[100];
+  sleep_ms (300);	/* Until then, the input gets full. */
+  for (int i = 0; i < LINES; i++)
+    {
+      CHECK (read (slave, line, sizeof line) == LINE_LENGTH);
+      CHECK (atoi (line) == i);
+    }
+}
+
+static void *
+write_lines_at_once (void *unused UNUSED)
+{
+  static char lines[LINES * LINE_LENGTH + 1];
+  for (int i = 0; i < LINES; i++)
+    {
+      sprintf (lines + i * LINE_LENGTH, "%0*d\n", LINE_LENGTH - 1, i);
+    }
+  type (lines);
+  return NULL;
+}
+
+/* Paste more lines than fit into the input of a program that reads slowly. */
+static void
+paste_lines (void)
+{
+  pid_t pid = start_child (read_lines, NULL);
+  CHECK (ends (start_thread (write_lines_at_once, NULL), 20000));
+  CHECK (succeeds (pid));
+}
+
+FIX (paste, 30, "a large paste of lines arrives completely")
+{
+  struct termios t;
+  open_pty ();
+  CHECK (tcgetattr (slave, &t) == 0);
+  t.c_lflag &= ~ECHO;
+  CHECK (tcsetattr (slave, TCSANOW, &t) == 0);
+  paste_lines ();
+}
+
+FIX (unread_echo, 30, "a terminal that doesn't read the echo can go on writing")
+{
+  open_pty ();
+  paste_lines ();
+}
+
+FIX (nonblocking_paste, 20,
+     "a nonblocking write() of lines stops when the input is full")
+{
+  static char text[200000];
+  char line[100];
+  size_t written = 0;
+  open_pty ();
+  set_nonblocking (master, true);
+  memset (text, 'x', sizeof text);
+  for (size_t i = 9; i < sizeof text; i += 10)
+    {
+      text[i] = '\n';
+    }
+  while (written < sizeof text)
+    {
+      ssize_t n = write (master, text + written, 1000);
+      if (n < 0)
+	{
+	  CHECK (errno == EAGAIN);
+	  break;
+	}
+      written += n;
+    }
+  CHECK (written < sizeof text);
+  for (size_t i = 0; i < written / 10; i++)
+    {
+      CHECK (read (slave, line, sizeof line) == 10);
+    }
+  CHECK (!readable (slave, 100));
+}
+
 /* ---- Invalid pointers ---- */
 
 FIX (invalid_read, 10,
