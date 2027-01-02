@@ -3,6 +3,8 @@
    test.h describes how to run them. */
 
 #include "test.h"
+#include <ctype.h>
+#include <langinfo.h>
 #include <locale.h>
 #include <sys/mman.h>
 #include <wchar.h>
@@ -80,6 +82,17 @@ FIX (collate_end, 5, "strcoll() doesn't read on after the end of a string")
   CHECK (strcoll (a, b) == 0);
   CHECK (strxfrm (key[0], a, 100) < 100 && strxfrm (key[1], b, 100) < 100);
   CHECK (strcmp (key[0], key[1]) == 0);
+}
+
+FIX (iso_8859_10, 5, "ISO-8859-10 has its own name and letters")
+{
+  if (!setlocale (LC_ALL, "lg_UG.ISO-8859-10"))
+    {
+      SKIP ("the locale lg_UG.ISO-8859-10 doesn't exist");
+    }
+  CHECK (strcmp (nl_langinfo (CODESET), "ISO-8859-10") == 0);
+  /* U with a tilde. ISO-8859-1 has a multiplication sign there. */
+  CHECK (isalpha (0xd7));
 }
 
 FIX (errno_unchanged, 10, "functions with a relative path leave errno alone")

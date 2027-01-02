@@ -706,7 +706,7 @@ restart:
 	FAIL;
       strcpy (charset, "ISO-8859-");
       c = charset + 9;
-      if (val > 10)
+      if (val >= 10)
       	*c++ = '1';
       *c++ = val % 10 + '0';
       *c = '\0';
