@@ -103,6 +103,62 @@ FIX (no_answer, 10, "msgrcv() returns -1 if cygserver ends meanwhile")
 }
 #endif
 
+/* Send a message to the queue *arg, and return NULL or the error. */
+static void *
+send_message (void *arg)
+{
+  struct message m = { .type = 1 };
+  return (void *) (intptr_t) (msgsnd (*(int *) arg, &m, 1000, 0) ? errno : 0);
+}
+
+/* Make queues, until one gets the place of the queue *arg, which will be
+   removed, and return its identifier.  Linux takes other places first. */
+static void *
+replace_queue (void *arg)
+{
+  int old = *(int *) arg, id = make_queue (0600);
+  for (int i = 0; i < 1000 && (id & 0xffff) != (old & 0xffff); i++)
+    {
+      CHECK (msgctl (id, IPC_RMID, NULL) == 0);
+      id = make_queue (0600);
+    }
+  return (void *) (intptr_t) id;
+}
+
+RARE (removed_queue, 30, "messages that wait don't get into another queue")
+{
+  struct message m = { .type = 1 };
+  start_server (NULL, NULL);
+  for (double end = now () + 7000; now () < end;)
+    {
+      pthread_t senders[12], replacer;
+      struct msqid_ds status;
+      void *result;
+      int id = make_queue (0600);
+      while (msgsnd (id, &m, 1000, IPC_NOWAIT) == 0)
+	{
+	}
+      CHECK (errno == EAGAIN);
+      for (int i = 0; i < 12; i++)
+	{
+	  senders[i] = start_thread (send_message, &id);
+	}
+      sleep_ms (60);
+      replacer = start_thread (replace_queue, &id);
+      sleep_ms (10);
+      CHECK (msgctl (id, IPC_RMID, NULL) == 0);
+      for (int i = 0; i < 12; i++)
+	{
+	  CHECK (pthread_join (senders[i], &result) == 0);
+	  CHECK ((intptr_t) result == EIDRM);
+	}
+      CHECK (pthread_join (replacer, &result) == 0);
+      id = (intptr_t) result;
+      CHECK (msgctl (id, IPC_STAT, &status) == 0 && status.msg_qnum == 0);
+      CHECK (msgctl (id, IPC_RMID, NULL) == 0);
+    }
+}
+
 /*** Shared memory ***/
 
 /* No other section has this size. */

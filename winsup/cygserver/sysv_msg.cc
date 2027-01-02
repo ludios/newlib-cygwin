@@ -726,6 +726,18 @@ msgsnd(struct thread *td, struct msgsnd_args *uap)
 			DPRINTF(("good morning, error=%d\n", error));
 			if (we_own_it)
 				msqptr->msg_perm.mode &= ~MSG_LOCKED;
+
+			/*
+			 * Make sure that the msq queue still exists
+			 */
+
+			if (msqptr->msg_qbytes == 0 ||
+			    msqptr->msg_perm.seq != IPCID_TO_SEQ(uap->msqid)) {
+				DPRINTF(("msqid deleted\n"));
+				error = EIDRM;
+				goto done2;
+			}
+
 			if (error == EWOULDBLOCK) {
 				DPRINTF(("timed out\n"));
 				continue;
@@ -737,16 +749,6 @@ msgsnd(struct thread *td, struct msgsnd_args *uap)
                               goto done2;
 #endif /* __CYGWIN__ */
 				error = EINTR;
-				goto done2;
-			}
-
-			/*
-			 * Make sure that the msq queue still exists
-			 */
-
-			if (msqptr->msg_qbytes == 0) {
-				DPRINTF(("msqid deleted\n"));
-				error = EIDRM;
 				goto done2;
 			}
 
