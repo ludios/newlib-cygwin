@@ -31,6 +31,94 @@ leave_group (void)
   CHECK (setpgid (0, 0) == 0);
 }
 
+/* Blocked signals */
+
+/* The signals that two handlers got, in that order, and their values */
+static volatile int arrived[8], values[8], arrived_count;
+
+static void
+remember_signal (int signal, siginfo_t *info, void *context UNUSED)
+{
+  arrived[arrived_count] = signal;
+  values[arrived_count++] = info->si_value.sival_int;
+}
+
+/* Let a handler with SA_SIGINFO remember the signal.  It isn't interrupted by
+   the other ones. */
+static void
+handle_with_info (int signal)
+{
+  struct sigaction action = { .sa_sigaction = remember_signal,
+			      .sa_flags = SA_SIGINFO };
+  sigfillset (&action.sa_mask);
+  CHECK (sigaction (signal, &action, NULL) == 0);
+}
+
+FIX (blocked_first, 10, "a blocked signal doesn't hold back other signals")
+{
+  int pairs[][2] = { { SIGUSR1, SIGUSR2 }, { SIGRTMIN, SIGRTMIN + 1 },
+		     { SIGRTMIN, SIGTERM }, { SIGUSR1, SIGRTMIN } };
+  for (int i = 0; i < 4; i++)
+    {
+      sigset_t set = set_of (pairs[i][0], pairs[i][0]);
+      handle_with_info (pairs[i][0]);
+      handle_signal (pairs[i][1], count_signal, 0);
+      CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+      signals = arrived_count = 0;
+      CHECK (kill (getpid (), pairs[i][0]) == 0);
+      CHECK (kill (getpid (), pairs[i][1]) == 0);
+      CHECK (signals == 1 && arrived_count == 0);
+      CHECK (sigprocmask (SIG_UNBLOCK, &set, NULL) == 0);
+      CHECK (signals == 1 && arrived_count == 1);
+    }
+}
+
+/* Send four signals to this process, which has blocked them. */
+static void
+send_four (void)
+{
+  CHECK (sigqueue (getpid (), SIGRTMIN + 1, (union sigval) { 1 }) == 0);
+  CHECK (sigqueue (getpid (), SIGRTMIN, (union sigval) { 2 }) == 0);
+  CHECK (sigqueue (getpid (), SIGRTMIN + 1, (union sigval) { 3 }) == 0);
+  CHECK (sigqueue (getpid (), SIGRTMIN, (union sigval) { 4 }) == 0);
+}
+
+/* Cygwin looks at the queue all the time if a signal is in it, so sometimes
+   the signals get unblocked just then. */
+TEST (order, 20, "pending signals arrive in order when they are unblocked")
+{
+  static const int expected[] = { 2, 4, 1, 3 };
+  sigset_t set = set_of (SIGRTMIN, SIGRTMIN + 1);
+  sigset_t other = set_of (SIGUSR1, SIGUSR1);
+  siginfo_t info;
+  handle_with_info (SIGRTMIN);
+  handle_with_info (SIGRTMIN + 1);
+  CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+  CHECK (sigprocmask (SIG_BLOCK, &other, NULL) == 0);
+  CHECK (kill (getpid (), SIGUSR1) == 0);
+  for (double end = now () + 1000; now () < end; )
+    {
+      send_four ();
+      for (int i = 0; i < 4; i++)
+	{
+	  CHECK (sigwaitinfo (&set, &info) == SIGRTMIN + i / 2);
+	  CHECK (info.si_value.sival_int == expected[i]);
+	}
+      send_four ();
+      arrived_count = 0;
+      CHECK (sigprocmask (SIG_UNBLOCK, &set, NULL) == 0);
+      while (arrived_count < 4)
+	{
+	}
+      CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+      for (int i = 0; i < 4; i++)
+	{
+	  CHECK (arrived[i] == SIGRTMIN + i / 2);
+	  CHECK (values[i] == expected[i]);
+	}
+    }
+}
+
 /* Stop signals and SIGCONT */
 
 /* Send two signals to this process, which has blocked the first one, and

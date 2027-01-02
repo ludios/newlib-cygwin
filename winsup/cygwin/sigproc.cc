@@ -1390,6 +1390,28 @@ is_sigsysrt (int sig)
   return is_sigsys (sig) || is_sigrt (sig);
 }
 
+/* Must this signal and those after it in the queue be delivered in order? */
+static inline bool
+is_ordered (int sig)
+{
+  return is_sigsysrt (sig) || (global_sigs[sig].sa_flags & SA_SIGINFO);
+}
+
+/* Does an earlier signal in the queue have to go to this thread first?  It was
+   blocked when wait_sig() looked at it, but the thread may accept it by now. */
+bool
+sigpacket::has_to_wait (_cygtls *tls)
+{
+  /* The head of the queue is no signal, and has no prev. */
+  for (sigpacket *q = prev; q->prev; q = q->prev)
+    if (is_ordered (q->si.si_signo) && (!q->sigtls || q->sigtls == tls)
+	&& (sigismember (&tls->sigwait_mask, q->si.si_signo)
+	    || !((tls->sigmask | tls->deltamask)
+		 & SIGTOMASK (q->si.si_signo))))
+      return true;
+  return false;
+}
+
 /* Add a packet to the end of the queue to process signals
    in the order they are issued except for SIGRT*.
    Should only be called from signal thread.  */
@@ -1633,7 +1655,8 @@ wait_sig (VOID *)
 	      sigq.lock ();
 	      while ((q = q->next))
 		{
-		  if (q->si.si_signo && q->process () > 0)
+		  int res = q->process ();
+		  if (res > 0)
 		    {
 		      q->si.si_signo = 0;
 		      q->prev->next = q->next;
@@ -1641,12 +1664,11 @@ wait_sig (VOID *)
 			q->next->prev = q->prev;
 		      sigq.queue_left++;
 		    }
-		  else if (is_sigsysrt (q->si.si_signo)
-		       || ((global_sigs[q->si.si_signo].sa_flags & SA_SIGINFO)
-			   && NOTSTATE (myself, PID_STOPPED)))
+		  else if (res == 0 && is_ordered (q->si.si_signo))
 		    /* Stop processing further to prevent the signals from
 		       being processed in a disorderd manner if the signal
-		       is a realtime signal or SA_SIGINFO is set. */
+		       is a realtime signal or SA_SIGINFO is set.  A blocked
+		       signal doesn't hold back others, though. */
 		    break;
 		}
 	      sigq.unlock ();

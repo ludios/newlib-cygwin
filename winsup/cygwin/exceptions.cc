@@ -1746,6 +1746,9 @@ is_stop_or_cont (int sig)
   return false;
 }
 
+/* Called by wait_sig() for a signal in the queue.  Returns 1 if the signal is
+   done, 0 if it can't be delivered right now, and -1 if it's blocked or can't
+   be delivered for another reason that only concerns this signal. */
 int
 sigpacket::process ()
 {
@@ -1776,7 +1779,7 @@ sigpacket::process ()
 	 send a new one. */
       if (_main_tls->current_sig)
 	{
-	  rc = -1;
+	  rc = 0;
 	  goto done;
 	}
       _main_tls->handle_SIGCONT ();
@@ -1828,6 +1831,12 @@ sigpacket::process ()
     {
       sigproc_printf ("signal %d blocked", si.si_signo);
       rc = -1;
+      goto done;
+    }
+
+  if (has_to_wait (tls))
+    {
+      rc = 0;
       goto done;
     }
 

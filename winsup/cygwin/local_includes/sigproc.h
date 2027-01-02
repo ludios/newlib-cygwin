@@ -56,6 +56,7 @@ struct sigpacket
   struct sigpacket *next;
   struct sigpacket *prev;
   int process ();
+  bool has_to_wait (_cygtls *);
   int setup_handler (void *, struct sigaction&, _cygtls *);
 };
 
