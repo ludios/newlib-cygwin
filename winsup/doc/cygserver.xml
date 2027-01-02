@@ -155,7 +155,8 @@
   <para>  
     Shutdown a running daemon and exit.  Other methods are sending a SIGHUP
     to the Cygserver PID or, if running as service, calling `net stop
-    cygserver' or `cygrunsrv -E cygserver'.
+    cygserver' or `cygrunsrv -E cygserver'.  Only administrators and the user
+    that the daemon runs as can do this.
   </para>
 </listitem>
 <listitem>
@@ -201,7 +202,9 @@
 <para>
   You should always run Cygserver as a service under LocalSystem account. 
   This is the way it is installed for you by the /usr/bin/cygserver-config
-  script.
+  script.  Processes only use a Cygserver that runs under this account, as an
+  administrator, or as the same user, because any other user could misuse what
+  they send to it, e.g. passwords.
 </para>
 
 </sect2>

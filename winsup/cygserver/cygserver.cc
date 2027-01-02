@@ -207,7 +207,7 @@ client_request_shutdown::serve (transport_layer_base *const conn,
   msglen (0);
 
   /* Only do it for administrators and for the user that cygserver runs as. */
-  struct proc client = {};
+  struct proc client = { .uid = (uid_t) -1 };
   bool allowed = false;
   if (conn->impersonate_client ())
     {

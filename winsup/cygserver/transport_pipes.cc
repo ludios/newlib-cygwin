@@ -44,12 +44,12 @@ details. */
 #define SET_ERRNO(err)	errno = (err)
 #endif
 
-#ifdef __INSIDE_CYGWIN__
-
 /* Return whether the pipe belongs to SYSTEM, to the administrators, or to the
    user of this process, even if it acts as another one now.  If not, somebody
-   has created it in place of cygserver, to get passwords, or to send false
-   account information. */
+   has created it in place of cygserver, to get passwords, to send false account
+   information, or to impersonate an administrator. */
+#ifdef __INSIDE_CYGWIN__
+
 static bool
 is_trusted (HANDLE pipe)
 {
@@ -73,7 +73,40 @@ is_trusted (HANDLE pipe)
 	     || owner == user);
 }
 
-#endif /* __INSIDE_CYGWIN__ */
+#else /* cygserver -S */
+
+static bool
+is_trusted (HANDLE pipe)
+{
+  struct
+  {
+    SECURITY_DESCRIPTOR header;
+    BYTE owner[SECURITY_MAX_SID_SIZE];
+  } sd;
+  struct
+  {
+    TOKEN_USER header;
+    BYTE sid[SECURITY_MAX_SID_SIZE];
+  } user;
+  PSID owner;
+  BOOL dummy;
+  DWORD size;
+  HANDLE token;
+
+  if (!GetKernelObjectSecurity (pipe, OWNER_SECURITY_INFORMATION, &sd,
+				sizeof sd, &size)
+      || !GetSecurityDescriptorOwner (&sd, &owner, &dummy) || !owner
+      || !OpenProcessToken (GetCurrentProcess (), TOKEN_QUERY, &token))
+    return false;
+  bool same_user = GetTokenInformation (token, TokenUser, &user, sizeof user,
+					&size)
+		   && EqualSid (owner, user.header.User.Sid);
+  CloseHandle (token);
+  return same_user || IsWellKnownSid (owner, WinLocalSystemSid)
+	 || IsWellKnownSid (owner, WinBuiltinAdministratorsSid);
+}
+
+#endif
 
 enum
   {
@@ -341,15 +374,15 @@ transport_layer_pipes::connect ()
       if (_hPipe != INVALID_HANDLE_VALUE)
 	{
 	  assert (_hPipe);
-#ifdef __INSIDE_CYGWIN__
 	  if (!is_trusted (_hPipe))
 	    {
 	      syscall_printf ("the pipe of cygserver belongs to another user");
 	      CloseHandle (_hPipe);
 	      _hPipe = NULL;
-	      set_errno (ENOSYS);
+	      SET_ERRNO (ENOSYS);
 	      return -1;
 	    }
+#ifdef __INSIDE_CYGWIN__
 	  ProtectHandle (_hPipe);
 #endif
 	  assume_cygserver = true;
