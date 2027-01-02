@@ -4223,12 +4223,17 @@ realpath (const char *__restrict path, char *__restrict resolved)
 
       if (!real_path.error && real_path.exists ())
 	{
+	  size_t len = strlen (real_path.get_posix ());
 	  if (!resolved)
 	    {
-	      resolved = (char *)
-			 malloc (strlen (real_path.get_posix ()) + 1);
+	      resolved = (char *) malloc (len + 1);
 	      if (!resolved)
 		return NULL;
+	    }
+	  else if (len >= PATH_MAX)
+	    {
+	      set_errno (ENAMETOOLONG);
+	      return NULL;
 	    }
 	  strcpy (resolved, real_path.get_posix ());
 	  return resolved;

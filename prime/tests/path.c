@@ -65,6 +65,29 @@ FIX (long_cwd, 20, "/proc/self/cwd leads to a directory with a very long path")
   CHECK (good);
 }
 
+static void
+resolve_cwd (void *arg UNUSED)
+{
+  char buffer[2 * PATH_MAX], *path;
+  memset (buffer, 'x', sizeof buffer);
+  CHECK (realpath (".", buffer) == NULL && errno == ENAMETOOLONG);
+  for (size_t i = PATH_MAX; i < sizeof buffer; i++)
+    {
+      CHECK (buffer[i] == 'x');
+    }
+  CHECK ((path = realpath (".", NULL)) && strlen (path) > PATH_MAX);
+  free (path);
+}
+
+FIX (long_realpath, 20, "realpath() never writes more than PATH_MAX bytes")
+{
+  enter_deep_directory ();
+  pid_t child = start_child (resolve_cwd, NULL);
+  bool good = succeeds (child);
+  leave_deep_directory ();
+  CHECK (good);
+}
+
 FIX (loop_before_parent, 10, "a symlink that leads to itself has no parent")
 {
   struct stat st;
