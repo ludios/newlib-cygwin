@@ -77,105 +77,6 @@ setlogmask (int maskpri)
   return old_mask;
 }
 
-/* Private class used to handle formatting of syslog message
-   It is named pass_handler because it does a two-pass handling of log
-   strings.  The first pass counts the length of the string, and the second
-   one builds the string. */
-
-class pass_handler
-{
-  private:
-    FILE *fp_;
-    char *message_;
-    int total_len_;
-
-    void shutdown ();
-
-    /* Explicitly disallow copies */
-    pass_handler (const pass_handler &);
-    pass_handler & operator = (const pass_handler &);
-
-  public:
-    pass_handler ();
-    ~pass_handler ();
-
-    int initialize (int);
-
-    int print (const char *,...);
-    int print_va (const char *, va_list);
-    char *get_message () const { return message_; }
-    void set_message (char *s) { message_ = s; *message_ = '\0'; }
-};
-
-pass_handler::pass_handler () : fp_ (0), message_ (0), total_len_ (0)
-{
-  ;
-}
-
-pass_handler::~pass_handler ()
-{
-  shutdown ();
-}
-
-void
-pass_handler::shutdown ()
-{
-  if (fp_ != NULL)
-    {
-      fclose (fp_);
-      fp_ = 0;
-    }
-}
-
-int
-pass_handler::initialize (int pass_number)
-{
-    shutdown ();
-    if (pass_number)
-      return total_len_ + 1;
-
-    fp_ = fopen ("/dev/null", "wb");
-    setbuf (fp_, NULL);
-    if (fp_ == NULL)
-      {
-	debug_printf ("failed to open /dev/null");
-	return -1;
-      }
-    total_len_ = 0;
-    return 0;
-}
-
-int
-pass_handler::print (const char *fmt, ...)
-{
-    va_list ap;
-    va_start (ap, fmt);
-    int ret = print_va (fmt, ap);
-    va_end (ap);
-    return ret;
-}
-
-int
-pass_handler::print_va (const char *fmt, va_list list)
-{
-    if (fp_ != NULL)
-      {
-	int len = vfprintf (fp_, fmt, list);
-	if (len < 0)
-	  return -1;
-	total_len_ += len;
-	return 0;
-      }
-    else if (message_ != NULL)
-      {
-	char *printpos = &message_[strlen (message_)];
-	vsprintf (printpos, fmt, list);
-	return 0;
-      }
-    debug_printf ("FAILURE ! fp_ and message_ both 0!! ");
-    return -1;
-}
-
 static NO_COPY muto try_connect_guard;
 static enum {
   not_inited,
@@ -306,6 +207,8 @@ try_connect_syslogd (int priority, const char *msg, size_t len)
 extern "C" void
 vsyslog (int priority, const char *message, va_list ap)
 {
+  int saved_errno = get_errno ();
+
   debug_printf ("%y %s", priority, message);
   /* If the priority fails the current mask, reject */
   if ((LOG_MASK (LOG_PRI (priority)) & syslog_globals.process_logmask) == 0)
@@ -322,39 +225,6 @@ vsyslog (int priority, const char *message, va_list ap)
   /* Add default facility if not in the given priority. */
   if (!(priority & LOG_FACMASK))
     priority |= syslog_globals.process_facility;
-
-  /* Translate %m in the message to error text */
-  char *errtext = strerror (get_errno ());
-  int errlen = strlen (errtext);
-  int numfound = 0;
-
-  for (const char *cp = message; *cp; cp++)
-    if (*cp == '%' && cp[1] == 'm')
-      numfound++;
-
-  char *newmessage = (char *) alloca (strlen (message) +
-				      (errlen * numfound) + 1);
-
-  if (newmessage == NULL)
-    {
-      debug_printf ("failed to allocate newmessage");
-      return;
-    }
-
-  char *dst = newmessage;
-  for (const char *cp2 = message; *cp2; cp2++)
-    if (*cp2 == '%' && cp2[1] == 'm')
-      {
-	cp2++;
-	strcpy (dst, errtext);
-	while (*dst)
-	  dst++;
-      }
-    else
-      *dst++ = *cp2;
-
-  *dst = '\0';
-  message = newmessage;
 
   /* Work out the priority type - we ignore the facility for now.. */
   WORD eventType;
@@ -379,42 +249,38 @@ vsyslog (int priority, const char *message, va_list ap)
       break;
     }
 
-  /* We need to know how long the buffer needs to be.
-     The only legal way I can see of doing this is to
-     do a vfprintf to /dev/null, and count the bytes
-     output, then do it again to a malloc'ed string. This
-     is ugly, slow, but prevents core dumps :-).
-   */
-  pass_handler pass;
-  for (int pass_number = 0; pass_number < 2; ++pass_number)
+  /* Build the message on the heap, because it can be larger than the stack. */
+  char *total_msg;
+  size_t len = 0;
+  FILE *fp = open_memstream (&total_msg, &len);
+  if (fp == NULL)
     {
-      int n = pass.initialize (pass_number);
-      if (n == -1)
-	return;
-      else if (n > 0)
-	pass.set_message ((char *) alloca (n));
-
-      /* Deal with ident_string */
-      if (syslog_globals.process_ident != NULL)
-	{
-	  if (pass.print ("%ls: ", syslog_globals.process_ident) == -1)
-	    return;
-	}
-      if (syslog_globals.process_logopt & LOG_PID)
-	{
-	  if (pass.print ("PID %u: ", getpid ()) == -1)
-	    return;
-	}
-
-      /* Print out the variable part */
-      if (pass.print_va (message, ap) == -1)
-	return;
-
+      debug_printf ("failed to allocate the message");
+      return;
     }
-  char *total_msg = pass.get_message ();
-  size_t len = strlen (total_msg);
+
+  /* Deal with ident_string */
+  int ret = 0;
+  if (syslog_globals.process_ident != NULL)
+    ret = fprintf (fp, "%ls: ", syslog_globals.process_ident);
+  if (ret >= 0 && (syslog_globals.process_logopt & LOG_PID))
+    ret = fprintf (fp, "PID %u: ", getpid ());
+
+  /* Print out the variable part.  This also replaces %m. */
+  if (ret >= 0)
+    {
+      set_errno (saved_errno);
+      ret = vfprintf (fp, message, ap);
+    }
+  if (fclose (fp) == EOF || ret < 0)
+    {
+      free (total_msg);
+      return;
+    }
   if (len != 0 && (total_msg[len - 1] == '\n'))
     total_msg[--len] = '\0';
+
+  pthread_cleanup_push (free, total_msg);
 
   if (syslog_globals.process_logopt & LOG_PERROR)
     {
@@ -444,6 +310,8 @@ vsyslog (int priority, const char *message, va_list ap)
 	  DeregisterEventSource (hEventSrc);
 	}
     }
+
+  pthread_cleanup_pop (1);
 }
 
 extern "C" void
