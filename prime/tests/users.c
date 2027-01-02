@@ -220,4 +220,27 @@ FIX (no_sid, 30, "A new group without a SID doesn't get that of another one")
   write_file ("etc/group", "guests:S-1-5-32-546:7000:\n");
   run_inside ("no_sid");
 }
+
+INSIDE (no_home)
+{
+  char home[300];
+  struct passwd *user = getpwuid (getuid ());
+  CHECK (user && strlen (user->pw_dir) > 7);
+  CHECK (strcmp (strrchr (user->pw_dir, '/'), "/cygwin") == 0);
+  CHECK (strncmp (user->pw_dir, "//", 2) != 0);
+  /* Guest, whatever the name is, unless this machine is in a domain */
+  if (!(user = getpwuid (0x30000 + 501)))
+    {
+      SKIP ("There is no user Guest");
+    }
+  snprintf (home, sizeof home, "/home/%s", user->pw_name);
+  CHECK (strcmp (user->pw_dir, home) == 0);
+}
+
+FIX (no_home, 30, "\"db_home: /%H/cygwin\" is ignored for users without a home")
+{
+  make_cygwin ();
+  write_file ("etc/nsswitch.conf", "db_home: /%H/cygwin\n");
+  run_inside ("no_home");
+}
 #endif

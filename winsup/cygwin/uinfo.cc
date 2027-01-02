@@ -912,16 +912,17 @@ fetch_from_path (cyg_ldap *pldap, PUSER_INFO_3 ui, cygpsid &sid, PCWSTR str,
 	      break;
 	    case L'H':
 	      home = fetch_windows_home (pldap, ui, sid, dnsdomain);
-	      if (home)
-		{
-		  /* Drop one leading slash to accommodate home being an
-		     absolute path.  We don't check for broken usage of
-		     %H here, of course. */
-		  if (w > wpath && w[-1] == L'/')
-		    --w;
-		  w += sys_mbstowcs (w, we - w, home) - 1;
-		  free (home);
-		}
+	      /* Without a home, "/%H/dir" would become "//dir", which is a
+		 server. */
+	      if (!home)
+		return NULL;
+	      /* Drop one leading slash to accommodate home being an
+		 absolute path.  We don't check for broken usage of
+		 %H here, of course. */
+	      if (w > wpath && w[-1] == L'/')
+		--w;
+	      w += sys_mbstowcs (w, we - w, home) - 1;
+	      free (home);
 	      break;
 	    case L'_':
 	      *w++ = L' ';
