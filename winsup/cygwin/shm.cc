@@ -113,6 +113,17 @@ static NO_COPY SRWLOCK shm_lock = SRWLOCK_INIT;
 #define SLIST_LOCK()    (AcquireSRWLockExclusive (&shm_lock))
 #define SLIST_UNLOCK()  (ReleaseSRWLockExclusive (&shm_lock))
 
+/* Called by the parent, so that other threads don't detach anything while the
+   child copies the list and duplicates the handles. */
+void
+lock_shms_for_fork (bool lock)
+{
+  if (lock)
+    SLIST_LOCK ();
+  else
+    SLIST_UNLOCK ();
+}
+
 int
 fixup_shms_after_fork ()
 {

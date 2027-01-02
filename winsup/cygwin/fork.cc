@@ -700,6 +700,7 @@ dofork (void **proc, bool do_atfork_handlers, bool *with_forkables)
        properly if it only has to deal with one at a time.  */
     dlls.topsort ();
 
+    lock_shms_for_fork (true);
     ischild = !!setjmp (grouped.ch.jmp);
 
     volatile char * volatile stackp;
@@ -712,7 +713,10 @@ dofork (void **proc, bool do_atfork_handlers, bool *with_forkables)
 #endif
 
     if (!ischild)
-      res = grouped.parent (stackp);
+      {
+	res = grouped.parent (stackp);
+	lock_shms_for_fork (false);
+      }
     else
       {
 	res = grouped.child (stackp);

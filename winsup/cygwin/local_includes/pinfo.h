@@ -330,6 +330,7 @@ public:
 int fixup_mmaps_after_fork (HANDLE parent);
 /* for shm areas across fork (). */
 int fixup_shms_after_fork ();
+void lock_shms_for_fork (bool);
 
 void fill_rusage (struct rusage *, HANDLE);
 void add_rusage (struct rusage *, struct rusage *);

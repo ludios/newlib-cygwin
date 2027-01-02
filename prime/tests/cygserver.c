@@ -671,6 +671,36 @@ attach_often (void *id)
   return NULL;
 }
 
+static void *
+attach_forever (void *id)
+{
+  for (;;)
+    {
+      CHECK (shmdt (attach (*(int *) id, 0)) == 0);
+    }
+}
+
+static void
+check_memory (void *memory)
+{
+  CHECK (strcmp (memory, "parent") == 0);
+}
+
+RARE (fork_during_shmdt, 30, "fork() works while threads detach memory")
+{
+  start_server (NULL, NULL);
+  int id = make_segment (IPC_PRIVATE, 0600);
+  char *memory = attach (id, 0);
+  strcpy (memory, "parent");
+  start_thread (attach_forever, &id);
+  start_thread (attach_forever, &id);
+  for (int i = 0; i < 100; i++)
+    {
+      CHECK (succeeds (start_child (check_memory, memory)));
+    }
+  remove_segment (id);
+}
+
 FIX (attach_in_threads, 20, "threads can attach memory at the same time")
 {
   pthread_t threads[3];
