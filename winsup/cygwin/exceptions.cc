@@ -1249,22 +1249,17 @@ _cygtls::interrupt_now (CONTEXT *cx, siginfo_t& si, void *handler,
 	    return false; /* Not interrupted */
 	  if (!register_sigdelegate_handler ())
 	    return false; /* Not interrupted */
-	  DWORD64 &ip = cx->_CX_instPtr;
-	  push (ip);
+	  /* Do this first, because one can't undo interrupt_setup().  The
+	     thread is suspended, so it doesn't trap before the rest is done. */
+	  cx->EFlags |= 0x100;	/* Set TF: force a trap into the VEH */
+	  if (!SetThreadContext (*this, cx))
+	    return false; /* Not interrupted */
+	  push (cx->_CX_instPtr);
 	  interrupt_setup (si, handler, siga);
 	  pop ();		/* sigdelegate_deliver() does the call */
-	  cx->EFlags |= 0x100;	/* Set TF: force a trap into the VEH */
 	  sigdelegate_sp = cx->_CX_stackPtr;
 	  sigdelegate_armed = true;
 	  InterlockedIncrement (&sigdelegate_pending);
-	  if (!SetThreadContext (*this, cx))
-	    {
-	      sigdelegate_armed = false;
-	      InterlockedDecrement (&sigdelegate_pending);
-	      current_sig = 0;
-	      pop ();		/* discard the interrupted Rip we pushed */
-	      return false; /* Not interrupted */
-	    }
 	  return true;
 	}
 #endif
