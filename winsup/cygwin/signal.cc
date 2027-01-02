@@ -615,6 +615,7 @@ int
 sigwait_common (const sigset_t *set, siginfo_t *info, PLARGE_INTEGER waittime)
 {
   int res = -1;
+  siginfo_t si;
 
   pthread_testcancel ();
 
@@ -632,7 +633,7 @@ do_wait:
 	  _my_tls.lock ();
 	  _my_tls.sigwait_mask = 0;
 	  if (!sigismember (&waitset, _my_tls.infodata.si_signo))
-	    set_errno (EINTR);
+	    set_sig_errno (EINTR);
 	  else
 	    {
 	      if (_my_tls.infodata.si_code == SI_TIMER)
@@ -641,15 +642,17 @@ do_wait:
 				      _my_tls.infodata.si_tid;
 		  _my_tls.infodata.si_overrun = tt->disarm_overrun_event ();
 		}
-	      if (info)
-		*info = _my_tls.infodata;
-	      res = _my_tls.infodata.si_signo;
+	      si = _my_tls.infodata;
+	      res = si.si_signo;
 	      _my_tls.current_sig = 0;
 	      _my_tls.deltamask = 0;
 	      if (_my_tls.retaddr () == (__tlsstack_t) sigdelayed)
 		_my_tls.pop ();
 	    }
 	  _my_tls.unlock ();
+	  /* This may fault, so it can't be done under the lock. */
+	  if (res > 0 && info)
+	    *info = si;
 	  break;
 	case WAIT_CANCELED:
 	  _my_tls.lock ();

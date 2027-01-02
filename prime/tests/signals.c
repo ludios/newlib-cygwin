@@ -439,6 +439,33 @@ FIX (sigwaitinfo_ends, 10, "A signal stays blocked after sigwaitinfo() failed")
   CHECK (sigwaitinfo (&set, NULL) == SIGUSR1);
 }
 
+FIX (sigwaitinfo_bad_pointer, 10, "sigwaitinfo() fails with a bad pointer")
+{
+  sigset_t set = set_of (SIGUSR1, SIGUSR1);
+  handle_signal (SIGUSR2, count_signal, 0);
+  CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+  CHECK (kill (getpid (), SIGUSR1) == 0);
+  CHECK (sigwaitinfo (&set, invalid) == -1 && errno == EFAULT);
+  /* Signals still work. */
+  CHECK (kill (getpid (), SIGUSR2) == 0 && signals == 1);
+}
+
+static void
+change_errno (int signal UNUSED)
+{
+  signals++;
+  errno = ECHILD;
+}
+
+FIX (sigwaitinfo_errno, 10, "sigwaitinfo() fails with EINTR whatever a handler does")
+{
+  sigset_t set = set_of (SIGUSR1, SIGUSR1);
+  CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+  set_alarm (change_errno, 0, 100, 100);
+  CHECK (sigwaitinfo (&set, NULL) == -1 && errno == EINTR && signals > 0);
+  stop_alarm ();
+}
+
 /* Wait until another signal has interrupted this handler. */
 static void
 wait_for_other (int signal UNUSED)
