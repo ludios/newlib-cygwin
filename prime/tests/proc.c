@@ -23,6 +23,15 @@ read_proc (pid_t pid, const char *name)
   return length;
 }
 
+static void
+wait_for_signals (void *arg UNUSED)
+{
+  for (;;)
+    {
+      pause ();
+    }
+}
+
 /* Cygwin keeps the names of open files in a heap of its own.  If something
    writes beyond a block there, or frees one twice, either a name is wrong, or
    this process ends. */
@@ -52,6 +61,18 @@ check_names_of_files (void)
     {
       CHECK (close (fds[i]) == 0);
     }
+}
+
+FIX (file_as_directory, 10, "/proc/PID/fd/N/x doesn't exist if N is a file")
+{
+  int fd = open ("/dev/null", O_RDWR);
+  CHECK (fd >= 0);
+  pid_t child = start_child (wait_for_signals, NULL);
+  char path[50];
+  struct stat st;
+  snprintf (path, sizeof path, "/proc/%d/fd/%d/x", child, fd);
+  CHECK (stat (path, &st) == -1 && errno == ENOTDIR);
+  check_names_of_files ();
 }
 
 enum { LONG_NAMES = 32 };

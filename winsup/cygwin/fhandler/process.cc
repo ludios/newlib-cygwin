@@ -384,8 +384,7 @@ format_process_fd (void *data, char *&destbuf)
       char *e;
       int fd;
 
-      if (destbuf)
-	cfree (destbuf);
+      cfree_and_set (destbuf);
       fd = strtol (++fdp, &e, 10);
       if (fd < 0 || e == fdp || (*e != '/' && *e != '\0'))
 	{
@@ -414,7 +413,7 @@ format_process_fd (void *data, char *&destbuf)
 	  if (!dir)
 	    {
 	      set_errno (ENOTDIR);
-	      cfree (destbuf);
+	      cfree_and_set (destbuf);
 	      return -1;
 	    }
 	  char *newbuf = (char *) cmalloc_abort (HEAP_STR, strlen (destbuf)
