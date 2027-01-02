@@ -1728,6 +1728,9 @@ pwdgrp::fetch_account_from_line (fetch_user_arg_t &arg, const char *line)
 {
   char *p, *e;
 
+  /* Commented out? */
+  if (line[strspn (line, " \t")] == '#')
+    return NULL;
   switch (arg.type)
     {
     case SID_arg:
@@ -1736,8 +1739,9 @@ pwdgrp::fetch_account_from_line (fetch_user_arg_t &arg, const char *line)
 	return NULL;
       break;
     case NAME_arg:
-      /* First field is always name. */
-      if (!strncasematch (line, arg.name, arg.len) || line[arg.len] != ':')
+      /* First field is always name, which can't contain a colon. */
+      if (!strncasematch (line, arg.name, arg.len) || line[arg.len] != ':'
+	  || strchr (arg.name, ':'))
 	return NULL;
       break;
     case ID_arg:

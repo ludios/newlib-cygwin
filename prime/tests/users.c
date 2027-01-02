@@ -1,7 +1,8 @@
 /* users.c: Do getpwnam(), getgrgid() etc. find the right users and groups?
 
    On Cygwin, they ask /etc/passwd and /etc/group first, if these exist, then
-   Windows, or cygserver, which asks Windows. */
+   Windows, or cygserver, which asks Windows.  What needs such files, or
+   cygserver, runs in a Cygwin of its own, see run_inside(). */
 
 #include "test.h"
 #include <alloca.h>
@@ -61,3 +62,134 @@ FIX (special_ids, 30, "Ids that only some users have don't crash others")
       CHECK (!group || *group->gr_name);
     }
 }
+
+#ifdef __CYGWIN__
+
+/* The exit status of a program that run_inside() has started, if all went well.
+   It isn't 0, because that is what cmd.exe returns if a signal ended it. */
+enum { PASSED = 3 };
+
+/* Define what such a program does. */
+#define INSIDE(name) \
+  static void inside_##name (void); \
+  static void __attribute__ ((constructor)) try_##name (void) \
+  { \
+    const char *inside = getenv ("INSIDE"); \
+    if (inside && strcmp (inside, #name) == 0) \
+      { \
+	inside_##name (); \
+	_exit (PASSED); \
+      } \
+  } \
+  static void inside_##name (void)
+
+/* Make a Cygwin of its own in the current directory, which is its root. */
+static void
+make_cygwin (void)
+{
+  CHECK (system ("mkdir bin etc && cp /bin/cygwin1.dll bin"
+		 " && cp /proc/$PPID/exe bin/users.exe") == 0);
+}
+
+/* Start a program there.  cmd.exe does it, because two programs with different
+   DLLs don't work together as parent and child, nor in the same console. */
+static pid_t
+start_inside (const char *command)
+{
+  pid_t pid = fork ();
+  CHECK (pid >= 0);
+  if (pid == 0)
+    {
+      CHECK (dup2 (open ("/dev/null", O_RDONLY), 0) == 0);
+      execl (getenv ("COMSPEC"), "cmd.exe", "/c", command, NULL);
+      _exit (FAILED);
+    }
+  return pid;
+}
+
+/* Call inside_NAME() there, and return its exit status. */
+static int
+status_inside (const char *name)
+{
+  int status;
+  CHECK (setenv ("INSIDE", name, 1) == 0);
+  pid_t pid = start_inside ("bin\\users.exe");
+  CHECK (waitpid (pid, &status, 0) == pid);
+  CHECK (WIFEXITED (status));
+  return WEXITSTATUS (status);
+}
+
+static void
+run_inside (const char *name)
+{
+  int status = status_inside (name);
+  if (status == SKIPPED)
+    {
+      _exit (SKIPPED);
+    }
+  CHECK (status == PASSED);
+}
+
+static void
+write_file (const char *path, const char *text)
+{
+  FILE *file = fopen (path, "w");
+  CHECK (file && fputs (text, file) >= 0 && fclose (file) == 0);
+}
+
+/* Return the SID of this user, as text. */
+static const char *
+own_sid (void)
+{
+  struct passwd *user = getpwuid (getuid ());
+  CHECK (user);
+  const char *sid = strstr (user->pw_gecos, "S-1-");
+  CHECK (sid);
+  return sid;
+}
+
+INSIDE (comments)
+{
+  struct passwd *user = getpwuid (getuid ());
+  CHECK (user && user->pw_name[0] != '#');
+  CHECK (!getpwuid (5001));
+  CHECK (!getpwnam ("#old"));
+  CHECK (!getpwnam ("  #older"));
+  CHECK (!getgrgid (7001));
+  CHECK (!getgrnam ("#old"));
+  CHECK (getpwnam ("one") && getpwuid (5003));
+  CHECK (getgrnam ("one") && getgrgid (7002));
+  CHECK (!getpwnam ("one:*"));
+
+  setpwent ();
+  CHECK ((user = getpwent ()) && strcmp (user->pw_name, "one") == 0);
+  CHECK ((user = getpwent ()) && strcmp (user->pw_name, "two") == 0);
+  CHECK (!getpwent ());
+  struct group *group;
+  setgrent ();
+  CHECK ((group = getgrent ()) && strcmp (group->gr_name, "one") == 0);
+  CHECK ((group = getgrent ()) && strcmp (group->gr_name, "two") == 0);
+  CHECK (!getgrent ());
+}
+
+FIX (comments, 30, "/etc/passwd and group can have comments and empty lines")
+{
+  char passwd[1000];
+  snprintf (passwd, sizeof passwd,
+	    "#old:*:5001:545:U-HOST\\old,%s:/home/old:/bin/sh\n"
+	    "  #older:*:5002:545::/home/older:/bin/sh\n"
+	    "one:*:5003:545::/home/one:/bin/sh\n"
+	    "\n"
+	    "# Another one\n"
+	    "two:*:5004:545::/home/two:/bin/sh\n", own_sid ());
+  make_cygwin ();
+  write_file ("etc/passwd", passwd);
+  write_file ("etc/group", "#old:S-1-5-32-546:7001:\n"
+			   "one::7002:\n"
+			   "\n"
+			   "# Another one\n"
+			   "two::7003:\n");
+  write_file ("etc/nsswitch.conf", "db_enum: files\n");
+  run_inside ("comments");
+}
+#endif

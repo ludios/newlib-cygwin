@@ -458,6 +458,7 @@ void *
 pg_ent::enumerate_file ()
 {
   void *entry;
+  char *line;
 
   if (!cnt)
     {
@@ -476,8 +477,10 @@ pg_ent::enumerate_file ()
 	}
     }
   ++cnt;
-  if ((entry = pg.add_account_post_fetch (rl.gets (), false)))
-    return entry;
+  while ((line = rl.gets ()))
+    if (line[strspn (line, " \t")] != '#'
+	&& (entry = pg.add_account_post_fetch (line, false)))
+      return entry;
   rl.close ();
   free (buf);
   buf = NULL;
