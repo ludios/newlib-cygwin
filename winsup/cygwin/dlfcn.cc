@@ -265,14 +265,11 @@ dlopen (const char *name, int flags)
       if (last_bs && !wcschr (last_bs, L'.'))
 	wcscat (last_bs, L".");
 
+      /* Both increase the reference count of Windows. */
       if (flags & RTLD_NOLOAD)
-	{
-	  GetModuleHandleExW (nodelete, wpath, (HMODULE *) &ret);
-	  if (ret)
-	    break;
-	}
-
-      ret = (void *) LoadLibraryW (wpath);
+	GetModuleHandleExW (0, wpath, (HMODULE *) &ret);
+      else
+	ret = (void *) LoadLibraryW (wpath);
       /* reference counting */
       if (ret)
 	{
