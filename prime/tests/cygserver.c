@@ -984,6 +984,8 @@ FIX (account_requests, 10, "cygserver refuses names and SIDs without an end")
   CHECK (strncmp (line, request.name, length) == 0 && strstr (line, ":18:"));
   CHECK (send_request (8, &request, start + length, line, sizeof line)
 	 == EINVAL);
+  strcpy (request.name, "-");
+  CHECK (send_request (8, &request, start + 2, line, sizeof line) == ENOENT);
   request.type = BY_SID;
   request.sid = (SID) { SID_REVISION, 1, { SECURITY_NT_AUTHORITY }, { 18 } };
   CHECK (send_request (8, &request, start + 12, line, sizeof line) == 0);

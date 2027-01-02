@@ -152,8 +152,10 @@ client_request_pwdgrp::serve (transport_layer_base *const conn,
   PSID sid = (PSID) &_parameters.in.arg.sid;
 
   debug_printf ("Request account information");
-  if (msglen () < offset + sizeof (uint32_t)
+  if (msglen () <= offset
       || msglen () > sizeof (_parameters.in)
+      || (_parameters.in.type == ID_arg
+	  && msglen () < offset + sizeof (uint32_t))
       || (_parameters.in.type == SID_arg
 	  && (!IsValidSid (sid) || GetLengthSid (sid) > msglen () - offset))
       || (_parameters.in.type == NAME_arg
