@@ -1040,7 +1040,7 @@ _sys_wcstombs (char *dst, size_t len, const wchar_t *src, size_t nwc,
       else
 	break;
     }
-  if (n && dst && len != (size_t) -1)
+  if (dst && len && len != (size_t) -1)
     {
       n = (n < len) ? n : len - 1;
       dst[n] = '\0';
@@ -1230,7 +1230,7 @@ _sys_mbstowcs (mbtowc_p f_mbtowc, wchar_t *dst, size_t dlen, const char *src,
 	}
     }
 
-  if (count && dst)
+  if (dst && dlen)
     {
       count = (count < dlen) ? count : dlen - 1;
       dst[count] = L'\0';
