@@ -32,6 +32,21 @@ wait_for_signals (void *arg UNUSED)
     }
 }
 
+/* Return whether SIGKILL ends a child within 3 s. */
+static bool
+can_be_killed (pid_t child)
+{
+  int status;
+  pid_t ended = 0;
+  CHECK (kill (child, SIGKILL) == 0);
+  for (int i = 0; i < 300 && ended == 0; i++)
+    {
+      sleep_ms (10);
+      ended = waitpid (child, &status, WNOHANG);
+    }
+  return ended == child && WIFSIGNALED (status) && WTERMSIG (status) == SIGKILL;
+}
+
 /* Cygwin keeps the names of open files in a heap of its own.  If something
    writes beyond a block there, or frees one twice, either a name is wrong, or
    this process ends. */
@@ -130,4 +145,97 @@ FIX (status_of_long_name, 20, "/proc/PID/status of a program with a long name")
     }
   open_long_names (fds);
   check_names_of_files ();
+}
+
+/* As if another thread changed the environment right now */
+static void
+have_bad_environment (void *arg UNUSED)
+{
+  static char *bad[] = { "A=B", NULL, NULL };
+  bad[1] = invalid;
+  environ = bad;
+  wait_for_signals (NULL);
+}
+
+FIX (bad_environment, 15, "/proc/PID/environ of a program with a broken one")
+{
+  pid_t child = start_child (have_bad_environment, NULL);
+  sleep_ms (200);
+  read_proc (child, "environ");
+  read_proc (child, "environ");
+  CHECK (waitpid (child, NULL, WNOHANG) == 0);
+  CHECK (can_be_killed (child));
+}
+
+#ifdef __CYGWIN__
+extern char **__argv;
+
+static void
+have_no_arguments (void *arg UNUSED)
+{
+  __argv[0] = NULL;
+  wait_for_signals (NULL);
+}
+
+FIX (null_argument, 15, "/proc/PID/cmdline if main() has deleted an argument")
+{
+  pid_t child = start_child (have_no_arguments, NULL);
+  sleep_ms (200);
+  read_proc (child, "cmdline");
+  read_proc (child, "cmdline");
+  CHECK (waitpid (child, NULL, WNOHANG) == 0);
+  CHECK (can_be_killed (child));
+}
+#endif
+
+static void
+change_variable (void *arg UNUSED)
+{
+  static char value[300000];
+  for (unsigned i = 0;; i++)
+    {
+      memset (value, 'v', sizeof value);
+      value[i * 7919 % 290000 + 5000] = 0;
+      CHECK (setenv ("CHANGING", value, 1) == 0);
+    }
+}
+
+/* What bash does */
+static void
+change_environ (void *arg UNUSED)
+{
+  enum { COUNT = 40000 };
+  char **old = NULL;
+  for (;;)
+    {
+      char **new = malloc (COUNT * sizeof *new);
+      CHECK (new);
+      for (int i = 0; i < COUNT - 1; i++)
+	{
+	  new[i] = "A=B";
+	}
+      new[COUNT - 1] = NULL;
+      environ = new;
+      free (old);
+      old = new;
+    }
+}
+
+FIX (changing_environment, 30, "/proc/PID/environ while it changes")
+{
+  static void (*const change[]) (void *) = { change_variable, change_environ };
+  for (int i = 0; i < 2; i++)
+    {
+      pid_t child = start_child (change[i], NULL);
+      int reads = 0, empty = 0;
+      sleep_ms (200);
+      for (double end = now () + 1000; now () < end; reads++)
+	{
+	  empty += read_proc (child, "environ") < 100;
+	}
+      CHECK (waitpid (child, NULL, WNOHANG) == 0);
+      CHECK (can_be_killed (child));
+      /* If all of it is replaced all the time, one can't expect anything. */
+      CHECK (reads > 0 && (empty == 0 || i == 1));
+    }
 }

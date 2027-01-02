@@ -622,6 +622,50 @@ commune_process_siginfo ()
   return res;
 }
 
+/* Copy the strings of environ, or the arguments in __argv, into one block for
+   /proc/PID/environ and cmdline.  Other threads of this process may change or
+   free them at the same time.  If that happens, try again.  Return NULL if that
+   doesn't help, or if there is nothing to copy. */
+static char *
+copy_strings (bool env, size_t &n)
+{
+  n = 0;
+  for (int tries = 0; tries < 100; ++tries)
+    {
+      char *volatile buf = NULL;
+
+      __try
+	{
+	  char **strings = env ? environ : __argv;
+	  int count = env ? INT32_MAX : __argv0_orig ? 1 : __argc_safe;
+	  size_t size = 0;
+
+	  if (!strings)
+	    return NULL;
+	  for (int i = 0; i < count && (strings[i] || !env); ++i)
+	    size += strlen (strings[i] ?: "") + 1;
+	  /* This fails if the strings don't fit into a block of the cygheap. */
+	  if (!size || !(buf = (char *) cmalloc (HEAP_COMMUNE, size)))
+	    return NULL;
+
+	  char *p = buf;
+	  for (int i = 0; p && i < count && (strings[i] || !env); ++i)
+	    p = (char *) memccpy (p, strings[i] ?: "", '\0', buf + size - p);
+	  if (p && (!env || strings == environ))
+	    {
+	      n = p - buf;
+	      return buf;
+	    }
+	}
+      __except (NO_ERROR) {}
+      __endtry
+      if (buf)
+	cfree (buf);
+      yield ();
+    }
+  return NULL;
+}
+
 DWORD
 commune_process (void *arg)
 {
@@ -642,27 +686,19 @@ commune_process (void *arg)
   switch (si._si_commune._si_code)
     {
     case PICOM_CMDLINE:
+    case PICOM_ENVIRON:
       {
-	sigproc_printf ("processing PICOM_CMDLINE");
-	unsigned n = 0;
-	int argc = __argv0_orig ? 1 : __argc_safe;
-	const char *argv[argc + 1];
-
-	for (int i = 0; i < argc; i++)
-	  {
-	    argv[i] = __argv[i] ?: "";
-	    n += strlen (argv[i]) + 1;
-	  }
-	argv[argc] = NULL;
+	bool env = si._si_commune._si_code == PICOM_ENVIRON;
+	sigproc_printf ("processing PICOM_%s", env ? "ENVIRON" : "CMDLINE");
+	size_t size;
+	char *strings = copy_strings (env, size);
+	unsigned n = size;
 	if (!WritePipeOverlapped (tothem, &n, sizeof n, &nr, 1000L))
-	  sigproc_printf ("WritePipeOverlapped sizeof argv failed, %E");
-	else for (int i = 0; i < argc; i++)
-	  if (!WritePipeOverlapped (tothem, __argv[i],
-				    strlen (__argv[i]) + 1, &nr, 1000L))
-	    {
-	      sigproc_printf ("WritePipeOverlapped arg %d failed, %E", i);
-	      break;
-	    }
+	  sigproc_printf ("WritePipeOverlapped sizeof strings failed, %E");
+	else if (n && !WritePipeOverlapped (tothem, strings, n, &nr, 1000L))
+	  sigproc_printf ("WritePipeOverlapped strings failed, %E");
+	if (strings)
+	  cfree (strings);
 	break;
       }
     case PICOM_CWD:
@@ -778,26 +814,6 @@ commune_process (void *arg)
 	  sigproc_printf ("WritePipeOverlapped fd failed, %E");
 	break;
       }
-    case PICOM_ENVIRON:
-      {
-	sigproc_printf ("processing PICOM_ENVIRON");
-	unsigned n = 0;
-	char **env = environ;
-	if (env)
-	  for (char **e = env; *e; e++)
-	    n += strlen (*e) + 1;
-	if (!WritePipeOverlapped (tothem, &n, sizeof n, &nr, 1000L))
-	  sigproc_printf ("WritePipeOverlapped sizeof argv failed, %E");
-	else if (env)
-	  for (char **e = env; *e; e++)
-	    if (!WritePipeOverlapped (tothem, *e, strlen (*e) + 1, &nr, 1000L))
-	      {
-	        sigproc_printf ("WritePipeOverlapped arg %d failed, %E",
-				e - env);
-	        break;
-	      }
-	break;
-      }
     }
   if (process_sync)
     {
@@ -889,7 +905,14 @@ _pinfo::commune_request (__uint32_t code, ...)
 	res.s = NULL;
       else
 	{
-	  res.s = (char *) cmalloc_abort (HEAP_COMMUNE, n);
+	  /* The other process may ask for more than the cygheap has.  cmalloc
+	     itself can't cope with 4 GB. */
+	  if (n > INT32_MAX
+	      || !(res.s = (char *) cmalloc (HEAP_COMMUNE, n)))
+	    {
+	      set_errno (ENOMEM);
+	      goto err;
+	    }
 	  char *p;
 	  for (p = res.s;
 	       n && ReadPipeOverlapped (fromthem, p, n, &nr, 1000L);
@@ -898,6 +921,7 @@ _pinfo::commune_request (__uint32_t code, ...)
 	  if (n)
 	    {
 	      __seterrno ();
+	      cfree (res.s);
 	      goto err;
 	    }
 	  res.n = p - res.s;
@@ -1160,17 +1184,7 @@ _pinfo::cmdline (size_t& n)
       n = cr.n;
     }
   else
-    {
-      n = 0;
-      int argc = __argv0_orig ? 1 : __argc_safe;
-
-      for (int i = 0; i < argc; ++i)
-	n += strlen (__argv[i]) + 1;
-      char *p;
-      p = s = (char *) cmalloc_abort (HEAP_COMMUNE, n);
-      for (int i = 0; i < argc; ++i)
-	p = stpcpy (p, __argv[i]) + 1;
-    }
+    s = copy_strings (false, n);
   return s;
 }
 
@@ -1178,7 +1192,7 @@ _pinfo::cmdline (size_t& n)
 char *
 _pinfo::environ (size_t& n)
 {
-  char **env = NULL;
+  char *s = NULL;
   if (!pid)
     return NULL;
   if (ISSTATE (this, PID_NOTCYGWIN))
@@ -1204,30 +1218,26 @@ _pinfo::environ (size_t& n)
       envblock = (PWCHAR) cmalloc_abort (HEAP_COMMUNE, envsize);
 
       if (ReadProcessMemory (proc, rupp.Environment, envblock, envsize, &read))
-        env = win32env_to_cygenv (envblock, false);
+	{
+	  char **env = win32env_to_cygenv (envblock, false);
 
+	  n = 0;
+	  for (char **e = env; *e; e++)
+	    n += strlen (*e) + 1;
+	  char *p = s = (char *) cmalloc_abort (HEAP_COMMUNE, n);
+	  for (char **e = env; *e; e++)
+	    p = stpcpy (p, *e) + 1;
+	}
       NtClose (proc);
     }
   else if (pid != myself->pid)
     {
       commune_result cr = commune_request (PICOM_ENVIRON);
+      s = cr.s;
       n = cr.n;
-      return cr.s;
     }
   else
-    env = ::environ;
-
-  if (env == NULL)
-    return NULL;
-
-  n = 0;
-  for (char **e = env; *e; e++)
-    n += strlen (*e) + 1;
-
-  char *p, *s;
-  p = s = (char *) cmalloc_abort (HEAP_COMMUNE, n);
-  for (char **e = env; *e; e++)
-    p = stpcpy (p, *e) + 1;
+    s = copy_strings (true, n);
   return s;
 }
 
