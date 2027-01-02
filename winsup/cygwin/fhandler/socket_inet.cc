@@ -557,7 +557,7 @@ fhandler_socket_wsock::try_connect (const struct sockaddr *addr, int len,
       res = ::connect (get_socket (), addr, len);
       err = WSAGetLastError ();
       ::getsockname (get_socket (), (struct sockaddr *) &own, &own_len);
-      if (own.sin_port)
+      if (own.sin_port && handshake)
 	handshake->client_port = own.sin_port;
       UNLOCK_EVENTS;
       WSASetLastError (err);
@@ -852,8 +852,14 @@ fhandler_socket_wsock::fixup_after_fork (HANDLE parent)
 {
   fork_fixup (parent, wsock_mtx, "wsock_mtx");
   fork_fixup (parent, wsock_evt, "wsock_evt");
-  if (user_proof)
-    fork_fixup (parent, user_proof, "user_proof");
+  /* Another thread of the parent may have just made or closed it. */
+  DWORD flags;
+  if (user_proof
+      && (close_on_exec ()
+	  ? !DuplicateHandle (parent, user_proof, GetCurrentProcess (),
+			      &user_proof, 0, FALSE, DUPLICATE_SAME_ACCESS)
+	  : !GetHandleInformation (user_proof, &flags)))
+    user_proof = NULL;
   if (handshake_hdl)
     {
       fork_fixup (parent, handshake_hdl, "handshake_hdl");
