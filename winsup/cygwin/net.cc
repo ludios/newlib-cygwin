@@ -2287,26 +2287,30 @@ cygwin_bindresvport_sa (int fd, struct sockaddr *sa)
 	 with EADDRINUSE. */
       for (int i = 0; i < NUM_PORTS; i++)
 	{
-	  while ((port = InterlockedExchange (
-			    &cygwin_shared->last_used_bindresvport, -1)) == -1)
-	    yield ();
-	  next_port = port;
-	  if (next_port == 0 || --next_port < PORT_LOW)
-	    next_port = PORT_HIGH;
-	  /* Returns 0 if no reserved port is free. */
-	  next_port = next_free_port (sa->sa_family, next_port);
-	  if (next_port)
-	    port = next_port;
-	  InterlockedExchange (&cygwin_shared->last_used_bindresvport, port);
+	  /* Try again if somebody else has chosen a port meanwhile.  Don't lock
+	     others out instead, because this process can end at any time. */
+	  do
+	    {
+	      port = cygwin_shared->last_used_bindresvport;
+	      next_port = port;
+	      if (next_port == 0 || --next_port < PORT_LOW)
+		next_port = PORT_HIGH;
+	      /* Returns 0 if no reserved port is free. */
+	      next_port = next_free_port (sa->sa_family, next_port);
+	    }
+	  while (next_port
+		 && InterlockedCompareExchange (
+		      &cygwin_shared->last_used_bindresvport, next_port, port)
+		    != port);
 	  if (next_port == 0)
 	    {
 	      set_errno (EADDRINUSE);
 	      break;
 	    }
 	  if (sa->sa_family == AF_INET6)
-	    sin6->sin6_port = htons (port);
+	    sin6->sin6_port = htons (next_port);
 	  else
-	    sin->sin_port = htons (port);
+	    sin->sin_port = htons (next_port);
 	  if (!(ret = fh->bind (sa, salen)))
 	    break;
 	  if (get_errno () != EADDRINUSE && get_errno () != EINVAL)

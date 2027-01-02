@@ -473,6 +473,87 @@ TEST (not_a_socket, 30, "calls for sockets fail with other descriptors")
     }
 }
 
+/* ---- bindresvport() ---- */
+
+/* Bind a socket to a port between 600 and 1023, and return the port. */
+static int
+bind_reserved (int fd)
+{
+  struct sockaddr_in address = { .sin_family = AF_INET };
+  if (bindresvport (fd, &address) != 0)
+    {
+      CHECK (errno == EACCES);
+      SKIP ("needs root");
+    }
+  return ntohs (address.sin_port);
+}
+
+static void *
+bind_shared (void *ports)
+{
+  for (int i = 0; i < 10; i++)
+    {
+      int fd = new_socket (SOCK_DGRAM), yes = 1;
+      set_option (fd, SO_REUSEADDR, &yes, sizeof yes);
+      ((char *) ports)[bind_reserved (fd)]++;
+    }
+  return NULL;
+}
+
+TEST (bindresvport, 30, "bindresvport() gives each thread other ports")
+{
+  /* With SO_REUSEADDR, bind() doesn't fail if they get the same one. */
+  static char ports[1024];
+  pthread_t threads[8];
+  for (int i = 0; i < 8; i++)
+    {
+      threads[i] = start_thread (bind_shared, ports);
+    }
+  for (int i = 0; i < 8; i++)
+    {
+      CHECK (pthread_join (threads[i], NULL) == 0);
+    }
+  for (int i = 0; i < 1024; i++)
+    {
+      CHECK (ports[i] <= 1);
+    }
+}
+
+static void *
+bind_forever (void *unused UNUSED)
+{
+  for (;;)
+    {
+      int fd = new_socket (SOCK_STREAM);
+      bind_reserved (fd);
+      close (fd);
+    }
+  return NULL;
+}
+
+static void
+bind_in_threads (void *unused)
+{
+  for (int i = 0; i < 7; i++)
+    {
+      start_thread (bind_forever, NULL);
+    }
+  bind_forever (unused);
+}
+
+RARE (bindresvport_killed, 30, "a process can be killed while it uses it")
+{
+  bind_reserved (new_socket (SOCK_STREAM));
+  for (int i = 0; i < 5; i++)
+    {
+      pid_t pid = start_child (bind_in_threads, NULL);
+      sleep_ms (100);
+      kill (pid, SIGKILL);
+      CHECK (waitpid (pid, NULL, 0) == pid);
+      bind_reserved (new_socket (SOCK_STREAM));
+    }
+}
+
 /* ---- shutdown() ---- */
 
 TEST (shutdown_write, 30, "after SHUT_WR, only the other direction works")
