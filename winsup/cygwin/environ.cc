@@ -876,7 +876,14 @@ win32env_to_cygenv (PWCHAR rawenv, bool posify)
      eventually want to use them).  */
   for (i = 0, w = rawenv; *w != L'\0'; w = wcschr (w, L'\0') + 1, i++)
     {
+      newp = NULL;
       sys_wcstombs_alloc_no_path (&newp, HEAP_NOTHEAP, w);
+      if (!newp)
+	{
+	  /* Skip a string without any valid character. */
+	  --i;
+	  continue;
+	}
       if (i >= envc)
         envp = (char **) realloc (envp, (4 + (envc += 100)) * sizeof (char *));
       envp[i] = newp;

@@ -4,6 +4,7 @@
 #include "test.h"
 #ifdef __CYGWIN__
 #include <malloc.h>
+#include <winternl.h>
 #endif
 
 static char contents[1 << 22];
@@ -263,6 +264,28 @@ used_memory (void)
   return info.uordblks + info.hblkhd;
 }
 
+/* Change the environment of a Windows program. */
+static void
+set_environment (pid_t pid, const void *block, size_t size)
+{
+  PROCESS_BASIC_INFORMATION info;
+  void *parameters, *copy;
+  HANDLE process = OpenProcess (PROCESS_ALL_ACCESS, FALSE, cygwin_internal
+				(CW_CYGWIN_PID_TO_WINPID, pid));
+  CHECK (process);
+  CHECK (NtQueryInformationProcess (process, ProcessBasicInformation, &info,
+				    sizeof info, NULL) == 0);
+  CHECK (ReadProcessMemory (process, &info.PebBaseAddress->ProcessParameters,
+			    &parameters, sizeof parameters, NULL));
+  CHECK (copy = VirtualAllocEx (process, NULL, size, MEM_COMMIT,
+				PAGE_READWRITE));
+  CHECK (WriteProcessMemory (process, copy, block, size, NULL));
+  /* winternl.h doesn't have this member of RTL_USER_PROCESS_PARAMETERS. */
+  CHECK (WriteProcessMemory (process, (char *) parameters + 0x80, &copy,
+			     sizeof copy, NULL));
+  CHECK (CloseHandle (process));
+}
+
 FIX (native_environment, 20, "/proc/PID/environ of a Windows program")
 {
   int input[2];
@@ -301,5 +324,10 @@ FIX (native_environment, 20, "/proc/PID/environ of a Windows program")
       CHECK (read_proc (child, "environ") == length);
     }
   CHECK (used_memory () - before < 20000);
+
+  /* A surrogate alone isn't a character. */
+  set_environment (child, L"A=B\0\xd83d\0\xd83d\0C=D\0", 13 * 2);
+  CHECK (read_proc (child, "environ") == 8);
+  CHECK (memcmp (contents, "A=B\0C=D", 8) == 0);
 }
 #endif
