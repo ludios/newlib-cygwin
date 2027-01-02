@@ -124,7 +124,8 @@ FIX (sincos, 5, "sincos() returns the same as sin() and cos()")
   CHECK (fabs (c - 0.5232147853951389) < 1e-15);
 }
 
-FIX (expm1l, 5, "expm1l() is exact close to 0")
+/* Only development versions of Cygwin 3.7 had a bug there. */
+TEST (expm1l, 5, "expm1l() doesn't lose precision close to 0")
 {
   static const struct { long double x, result; } cases[]
     = { { 0.5L, 0.648721270700128146848651L },

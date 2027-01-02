@@ -252,6 +252,7 @@ CONSOLE (FIX, keys_of_xterm, 30,
     { VK_F1, "\033OP" }, { VK_F4, "\033OS" }, { VK_F5, "\033[15~" } };
   DWORD mode;
   HANDLE keyboard = open_keyboard ();
+  CHECK (setenv ("TERM", "xterm", 1) == 0);
   make_raw ();
   CHECK (!readable (0, 0));	/* This sets the mode of the console. */
   CHECK (GetConsoleMode (keyboard, &mode));
@@ -337,7 +338,7 @@ CONSOLE (RARE, key_after_resize, 30,
       sleep_ms (30);
       press ('x', 0);
       CHECK (readable (fds[0], 2000));
-      CHECK (read (fds[0], &c, 1) == 1);
+      CHECK (read (fds[0], &c, 1) == 1 && c == 'x');
     }
 }
 
@@ -347,11 +348,12 @@ CONSOLE (FIX, each_resize_signals, 30,
   struct pollfd keyboard = { 0, POLLIN, 0 };
   struct winsize size;
   handle_signal (SIGWINCH, count_signal, SA_RESTART);
+  CHECK (ioctl (0, TIOCGWINSZ, &size) == 0);
   for (int i = 0; i < 20; i++)
     {
       int before = signals;
       double end = now () + 2000;
-      resize (i % 2 ? 100 : 80);
+      resize (size.ws_col == 80 ? 100 : 80);
       while (signals == before)
 	{
 	  CHECK (now () < end);

@@ -1025,8 +1025,9 @@ FIX (second_server, 10, "others can't get the requests to cygserver")
 {
   start_server (NULL, NULL);
   become_another_user ();
-  CHECK (CreateNamedPipeW (pipe_name (L"."), PIPE_ACCESS_DUPLEX, 0,
-			   PIPE_UNLIMITED_INSTANCES, 0, 0, 0, NULL)
+  CHECK (CreateNamedPipeW (pipe_name (L"."), PIPE_ACCESS_DUPLEX,
+			   PIPE_REJECT_REMOTE_CLIENTS,
+			   PIPE_UNLIMITED_INSTANCES, 0, 0, 1000, NULL)
 	 == INVALID_HANDLE_VALUE && GetLastError () == ERROR_ACCESS_DENIED);
   CHECK (CreateFileW (pipe_name (L"."), WRITE_DAC, 0, NULL, OPEN_EXISTING, 0,
 		      NULL) == INVALID_HANDLE_VALUE

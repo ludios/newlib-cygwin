@@ -148,17 +148,19 @@ FIX (jump_out, 20, "a signal handler can leave write() with siglongjmp()")
 
 enum { WRITERS = 4, RECORDS = 300 };
 
+/* Each one writes another letter. */
+static char writer = 'a';
+
 static void
 write_records (void *arg)
 {
   int *fd = arg;
-  static int number;
   char record[PIPE_BUF];
   srand (getpid ());
   for (int i = 0; i < RECORDS; i++)
     {
       int length = i % 2 ? PIPE_BUF : 3 + rand () % (PIPE_BUF - 3);
-      memset (record, 'a' + number, length);
+      memset (record, writer, length);
       memcpy (record, &length, 2);
       CHECK (write (*fd, record, length) == length);
     }
@@ -183,6 +185,7 @@ TEST (several_writers, 60, "data of up to PIPE_BUF bytes stays together")
   for (int i = 0; i < WRITERS; i++)
     {
       pids[i] = start_child (write_records, &fds[1]);
+      writer++;
     }
   for (int i = 0; i < WRITERS * RECORDS; i++)
     {

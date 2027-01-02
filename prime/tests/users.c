@@ -41,7 +41,7 @@ group_exists (const char *name)
 
 /* Cygwin calls the user DOMAIN+User(5) if it doesn't know their name, and
    has some special groups, some of which only exist for some users. */
-FIX (made_up_names, 30, "Made-up names of users and groups don't exist")
+FIX (made_up_names, 30, "There are no users and groups of unknown domains")
 {
   char host[256], name[300];
   CHECK (gethostname (host, sizeof host) == 0);

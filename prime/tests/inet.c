@@ -546,7 +546,7 @@ bind_shared (void *ports)
     {
       int fd = new_socket (SOCK_DGRAM), yes = 1;
       set_option (fd, SO_REUSEADDR, &yes, sizeof yes);
-      ((char *) ports)[bind_reserved (fd)]++;
+      __sync_fetch_and_add ((char *) ports + bind_reserved (fd), 1);
     }
   return NULL;
 }

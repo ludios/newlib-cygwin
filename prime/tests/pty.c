@@ -940,7 +940,7 @@ FIX (use_during_write, 10,
      "the terminal is usable while another process waits in write()")
 {
   struct termios t;
-  struct winsize size = { .ws_row = 33, .ws_col = 44 };
+  struct winsize size = { .ws_row = 33, .ws_col = 44 }, result;
   open_stopped_pty ();
   pid_t pid = start_child (write_x, NULL);
   sleep_ms (200);
@@ -948,8 +948,8 @@ FIX (use_during_write, 10,
   CHECK (tcgetattr (slave, &t) == 0);
   CHECK (tcsetattr (slave, TCSANOW, &t) == 0);
   CHECK (ioctl (slave, TIOCSWINSZ, &size) == 0);
-  CHECK (ioctl (slave, TIOCGWINSZ, &size) == 0);
-  CHECK (size.ws_row == 33 && size.ws_col == 44);
+  CHECK (ioctl (slave, TIOCGWINSZ, &result) == 0);
+  CHECK (result.ws_row == 33 && result.ws_col == 44);
   start_output ();
   check_read (master, "x");
   CHECK (succeeds (pid));

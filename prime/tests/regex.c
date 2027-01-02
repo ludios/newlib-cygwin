@@ -59,9 +59,9 @@ FIX (brackets_inverted, 5, "[^é] and [^\\x01-\\x7f] match all but these")
   CHECK (finds ("[^\x01-\x7f]", EXTENDED, "abcé", "3-5"));
 }
 
-FIX (dotless_i, 5, "REG_ICASE works with letters whose other case is ASCII")
+RARE (dotless_i, 5, "REG_ICASE works with letters whose other case is ASCII")
 {
-  /* This used to free memory twice, which didn't crash each time. */
+  /* This used to free memory twice. */
   for (int i = 0; i < 20; i++)
     {
       CHECK (finds ("ışık", ICASE, "ışık", "0-7"));
