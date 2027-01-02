@@ -454,8 +454,17 @@ addmissing (aclent_t *tgt, int tcnt)
 int
 delallacl (aclent_t *tgt, int tcnt, action_t action)
 {
-  int t;
+  int t, mask, group;
 
+  /* Without the mask, the group must not get more permissions than with it. */
+  if (action & DeleteExt)
+    for (t = 0; t <= ACL_DEFAULT; t += ACL_DEFAULT)
+      {
+	mask = searchace (tgt, tcnt, t | CLASS_OBJ, -1);
+	group = searchace (tgt, tcnt, t | GROUP_OBJ, -1);
+	if (mask >= 0 && group >= 0)
+	  tgt[group].a_perm &= tgt[mask].a_perm;
+      }
   for (t = 0; t < tcnt; ++t)
     /* -b (DeleteExt):    Remove all extended ACL entries.
        -k (DeleteDef):    Remove all default ACL entries.

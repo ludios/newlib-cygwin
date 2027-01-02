@@ -557,4 +557,18 @@ FIX (setfacl_replaces, 30, "setfacl -x and -m can replace an entry")
   CHECK (entry_of ("file", GROUP, GUESTS) == 4);
   CHECK (entry_of ("file", OTHER_OBJ, -1) == 0);
 }
+
+FIX (setfacl_deletes_mask, 30, "setfacl -b gives the group no new permissions")
+{
+  make_file ("file", 0670);
+  run ("setfacl -m g:546:rwx file && chmod 600 file && setfacl -b file");
+  CHECK (entry_of ("file", GROUP, GUESTS) == -1);
+  CHECK (mode_of ("file") == 0600);
+
+  CHECK (mkdir ("directory", 0700) == 0);
+  run ("setfacl -m d:g::rwx,d:g:546:rwx,d:m::r-x directory");
+  run ("setfacl -b directory");
+  CHECK (entry_of ("directory", DEF_GROUP, GUESTS) == -1);
+  CHECK (entry_of ("directory", DEF_GROUP_OBJ, -1) == 5);
+}
 #endif
