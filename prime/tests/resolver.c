@@ -7,6 +7,51 @@
 #include <arpa/nameser.h>
 #include <resolv.h>
 
+/* The name that all queries are about.  The records of an answer begin at
+   RECORDS_AT, behind the question. */
+#define NAME "www.old.test"
+#define RECORDS_AT 30
+
+/* ---- Queries ---- */
+
+static uint16_t
+new_id (void)
+{
+  unsigned char query[512];
+  CHECK (res_mkquery (ns_o_query, NAME, ns_c_in, ns_t_a, NULL, 0, NULL, query,
+		      sizeof query) == RECORDS_AT);
+  return query[0] << 8 | query[1];
+}
+
+static void
+write_id (void *fd)
+{
+  uint16_t id = new_id ();
+  CHECK (write (*(int *) fd, &id, sizeof id) == sizeof id);
+}
+
+FIX (random_ids, 10, "the ids of queries are random")
+{
+  uint16_t ids[3];
+  int fds[2];
+
+  /* The first query of each program */
+  CHECK (pipe (fds) == 0);
+  for (int i = 0; i < 3; i++)
+    {
+      CHECK (succeeds (start_child (write_id, &fds[1])));
+      CHECK (read (fds[0], &ids[i], sizeof ids[i]) == sizeof ids[i]);
+    }
+  CHECK (ids[0] != ids[1] || ids[0] != ids[2]);
+
+  for (int i = 0; i < 3; i++)
+    {
+      CHECK (res_init () == 0);
+      ids[i] = new_id ();
+    }
+  CHECK (ids[0] != ids[1] || ids[0] != ids[2]);
+}
+
 #ifdef __CYGWIN__
 /* By default, the resolver asks Windows, which knows localhost itself. */
 

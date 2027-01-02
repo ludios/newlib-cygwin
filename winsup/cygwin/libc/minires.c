@@ -293,10 +293,7 @@ int res_ninit(res_state statp)
   statp->use_os = 1;            /* use os_query if available and allowed by get_resolv */
   statp->mypid = -1;
   statp->sockfd = -1;
-  /* Use the pid and the ppid for random seed, from the point of view of an outsider.
-     Mix the upper and lower bits as they are not used equally */
-  i = getpid();
-  statp->id = (ushort) (getppid() ^ (i << 8) ^ (i >> 8));
+  statp->id = arc4random();
   for (i = 0; i < (int) DIM(statp->dnsrch); i++)  statp->dnsrch[i] = 0;
 
   /* resolv.conf (dns servers & search list)*/
@@ -641,8 +638,6 @@ int res_nmkquery (res_state statp,
 		  unsigned char * buf, int buflen)
 {
   int i, len;
-  const char * ptr;
-  unsigned int id4;
 
   if (op == QUERY) {
     /* Write the name and verify buffer length */
@@ -654,7 +649,9 @@ int res_nmkquery (res_state statp,
       return -1;
     }
 
-    /* Fill the header */
+    /* Fill the header. The id must be random, because whoever can guess it
+       can forge answers. */
+    statp->id = arc4random();
     PUTSHORT(statp->id, buf);
     PUTSHORT(RD, buf);
     PUTSHORT(1, buf); /* Number of questions */
@@ -665,17 +662,6 @@ int res_nmkquery (res_state statp,
     buf += len;
     PUTSHORT(qtype, buf);
     PUTSHORT(qclass, buf);
-
-    /* Update id. The current query adds entropy to the next query id */
-    for (id4 = qtype, i = 0, ptr = dnameptr; *ptr; ptr++, i += 3)
-      id4 ^= *ptr << (i & 0xF);
-    i = 1 + statp->id % 15; /* Between 1 and 16 */
-    /* id dependent rotation, also brings MSW to LSW */
-    id4 = (id4 << i) ^ (id4 >> (16 - i)) ^ (id4 >> (32 - i));
-    if ((short) id4)
-      statp->id ^= (short) id4;
-    else
-      statp->id++; /* Force change */
 
     return len + (HFIXEDSZ + QFIXEDSZ); /* packet size */
   }
