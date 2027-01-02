@@ -577,7 +577,7 @@ __semctl(struct thread *td, struct __semctl_args *uap)
 	struct semid_ds sbuf;
 	struct semid_ds *semaptr;
 	struct mtx *sema_mtxp;
-	u_short usval, count;
+	u_short count;
 
 	DPRINTF(("call to semctl(%d, %d, %d, 0x%x)\n",
 	    semid, semnum, cmd, arg));
@@ -817,13 +817,13 @@ raced:
 		if ((error = ipcperm(td, &semaptr->sem_perm, IPC_W)))
 			goto done2;
 		for (i = 0; i < semaptr->sem_nsems; i++) {
-			usval = array[i];
-			if (usval > seminfo.semvmx) {
+			if (array[i] > seminfo.semvmx) {
 				error = ERANGE;
-				break;
+				goto done2;
 			}
-			semaptr->sem_base[i].semval = usval;
 		}
+		for (i = 0; i < semaptr->sem_nsems; i++)
+			semaptr->sem_base[i].semval = array[i];
 		SEMUNDO_LOCK();
 		semundo_clear(semid, -1, td);
 		SEMUNDO_UNLOCK();

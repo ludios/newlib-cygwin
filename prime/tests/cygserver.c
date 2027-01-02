@@ -350,6 +350,17 @@ use_semaphores (void *end)
     }
 }
 
+FIX (set_too_much, 10, "semctl(SETALL) changes nothing if a value is too large")
+{
+  unsigned short values[2] = { 1, 2 }, large[2] = { 3, 40000 };
+  start_server (NULL, NULL);
+  int id = make_semaphores (2);
+  CHECK (semctl (id, 0, SETALL, (union semun) { .array = values }) == 0);
+  CHECK (semctl (id, 0, SETALL, (union semun) { .array = large }) == -1);
+  CHECK (errno == ERANGE);
+  CHECK (semctl (id, 0, GETVAL) == 1 && semctl (id, 1, GETVAL) == 2);
+}
+
 RARE (remove_semaphores, 20, "removing semaphores doesn't change others")
 {
   pid_t pid[6];
