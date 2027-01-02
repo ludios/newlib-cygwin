@@ -1,4 +1,5 @@
-/* users.c: Do getpwnam(), getgrgid() etc. find the right users and groups?
+/* users.c: Do getpwnam(), getgrgid() etc. find the right users and groups, and
+   does getusershell() find the right shells?
 
    On Cygwin, they ask /etc/passwd and /etc/group first, if these exist, then
    Windows, or cygserver, which asks Windows.  What needs such files, or
@@ -291,5 +292,37 @@ FIX (long_names, 60, "cygserver isn't asked for names that are too long")
     }
   CHECK (status == PASSED);
   run_inside ("long_names");
+}
+
+INSIDE (shells)
+{
+  static const char *const shells[] = { "/bin/sh", "/bin/a", "/bin/b",
+					"/bin/c" };
+  for (int i = 0; i < 2; i++)
+    {
+      for (size_t j = 0; j < sizeof shells / sizeof *shells; j++)
+	{
+	  const char *shell = getusershell ();
+	  CHECK (shell && strcmp (shell, shells[j]) == 0);
+	}
+      CHECK (!getusershell ());
+      CHECK (!getusershell ());
+      setusershell ();
+    }
+  endusershell ();
+}
+
+FIX (shells, 30, "getusershell() ignores comments in /etc/shells")
+{
+  make_cygwin ();
+  write_file ("etc/shells", "# Shells that users may have:\n"
+			    "/bin/sh\n"
+			    "# /bin/zsh\n"
+			    "\n"
+			    "  /bin/a  # and a comment\n"
+			    "/bin/b#another\n"
+			    "nothing\n"
+			    "/bin/c");
+  run_inside ("shells");
 }
 #endif

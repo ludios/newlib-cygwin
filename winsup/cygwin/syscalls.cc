@@ -4393,19 +4393,25 @@ getusershell ()
 	return strcpy (buf, def_shells[shell_index++]);
       return NULL;
     }
-  /* Skip white space characters. */
-  while ((ch = getc (shell_fp)) != EOF && isspace (ch))
-    ;
-  /* Get each non-whitespace character as part of the shell path as long as
-     it fits in buf. */
-  for (buf_idx = 0;
-       ch != EOF && !isspace (ch) && buf_idx < (PATH_MAX - 1);
-       buf_idx++, ch = getc (shell_fp))
-    buf[buf_idx] = ch;
-  /* Skip any trailing non-whitespace character not fitting in buf.  If the
-     path is longer than PATH_MAX, it's invalid anyway. */
-  while (ch != EOF && !isspace (ch))
-    ch = getc (shell_fp);
+  do
+    {
+      /* As in glibc, a line has at most one shell, which begins with the first
+	 slash.  A hash sign starts a comment. */
+      while ((ch = getc (shell_fp)) != EOF
+	     && ch != '/' && ch != '#' && ch != '\n')
+	;
+      /* Get each character up to white space or a comment as part of the shell
+	 path as long as it fits in buf. */
+      for (buf_idx = 0;
+	   ch != EOF && !isspace (ch) && ch != '#' && buf_idx < (PATH_MAX - 1);
+	   buf_idx++, ch = getc (shell_fp))
+	buf[buf_idx] = ch;
+      /* Skip the rest of the line.  If the path is longer than PATH_MAX, it's
+	 invalid anyway. */
+      while (ch != EOF && ch != '\n')
+	ch = getc (shell_fp);
+    }
+  while (!buf_idx && ch != EOF);
   if (buf_idx)
     {
       buf[buf_idx] = '\0';
