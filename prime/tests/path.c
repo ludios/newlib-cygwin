@@ -454,12 +454,14 @@ FIX (old_link, 10, "an old symlink file doesn't need a NUL after its target")
     }
 }
 
+/* A path that Cygwin doesn't support, for strings in C */
+#define BAD_PATH "\\\\?\\Volume{01234567-89ab-cdef-0123-456789abcdef}\\x"
+
 FIX (bad_windows_path, 10, "realpath() of a path that Cygwin doesn't support")
 {
   char buffer[PATH_MAX];
   CHECK (access ("/etc/fstab", F_OK) == 0);
-  CHECK (realpath ("\\\\?\\Volume{01234567-89ab-cdef-0123-456789abcdef}\\x",
-		   buffer) == NULL);
+  CHECK (realpath (BAD_PATH, buffer) == NULL);
 }
 
 /* Convert a list of paths with buffers of all sizes that are too small, then
@@ -492,6 +494,16 @@ FIX (path_list_size, 10, "cygwin_conv_path_list() respects the buffer's size")
   convert_list (CCP_WIN_A_TO_POSIX, "C:\\Windows;C:\\b;D:\\", 1);
 }
 
+FIX (bad_path_in_list, 10, "cygwin_conv_path_list() fails for a bad path")
+{
+  char buffer[1000];
+  CHECK (cygwin_conv_path (CCP_WIN_A_TO_POSIX, BAD_PATH, buffer, sizeof buffer)
+	 == -1 && errno == EINVAL);
+  CHECK (cygwin_conv_path_list (CCP_WIN_A_TO_POSIX, "C:\\a;" BAD_PATH ";C:\\b",
+				buffer, sizeof buffer)
+	 == -1 && errno == EINVAL);
+}
+
 TEST (long_list, 20, "cygpath converts long lists of paths")
 {
   enum { COUNT = 1500 };
@@ -506,22 +518,26 @@ TEST (long_list, 20, "cygpath converts long lists of paths")
   CHECK (strlen (output) == strcspn (output, ";") + 1 + (COUNT - 1) * 12);
 }
 
+/* Start a program as a Windows program does, and check what it prints, usually
+   its PATH. */
 static void
-check_path (const wchar_t *path, const char *expected)
+check_output (const wchar_t *path, const wchar_t *program,
+	      const wchar_t *arguments, const char *expected)
 {
   STARTUPINFOW start = { .cb = sizeof start, .dwFlags = STARTF_USESTDHANDLES };
   PROCESS_INFORMATION process;
-  wchar_t command[] = L"printenv PATH";
+  wchar_t command[200];
   char output[1000];
   size_t length = 0;
   ssize_t count;
   int fds[2];
+  wcscpy (command, arguments);
   CHECK (pipe (fds) == 0);
   CHECK (SetEnvironmentVariableW (L"PATH", path));
   start.hStdInput = GetStdHandle (STD_INPUT_HANDLE);
   start.hStdOutput = start.hStdError = (HANDLE) _get_osfhandle (fds[1]);
-  CHECK (CreateProcessW (windows_path ("/usr/bin/printenv.exe"), command, NULL,
-			 NULL, TRUE, 0, NULL, NULL, &start, &process));
+  CHECK (CreateProcessW (program, command, NULL, NULL, TRUE, 0, NULL, NULL,
+			 &start, &process));
   close (fds[1]);
   while ((count = read (fds[0], output + length, sizeof output - 1 - length))
 	 > 0)
@@ -536,6 +552,13 @@ check_path (const wchar_t *path, const char *expected)
       CHECK (!"the right PATH");
     }
   close (fds[0]);
+}
+
+static void
+check_path (const wchar_t *path, const char *expected)
+{
+  check_output (path, windows_path ("/usr/bin/printenv.exe"), L"printenv PATH",
+		expected);
 }
 
 FIX (quotes_in_path, 20, "quotes in the Windows PATH neither cut nor add paths")
@@ -553,4 +576,13 @@ FIX (quotes_in_path, 20, "quotes in the Windows PATH neither cut nor add paths")
 	      "/cygdrive/c/Windows:/cygdrive/c/Program Files:/cygdrive/c/b");
   check_path (L"C:\\Windows;C:\\b\"", "/cygdrive/c/Windows:/cygdrive/c/b");
 }
+
+FIX (bad_path_in_path, 20, "Windows programs still get all of a bad PATH")
+{
+  check_output (L"C:\\Windows;;" BAD_PATH L";C:\\b",
+		windows_path ("/usr/bin/sh.exe"),
+		L"sh -c \"/cygdrive/c/Windows/System32/cmd /c echo %PATH%\"",
+		"C:\\Windows;;" BAD_PATH ";C:\\b\r");
+}
+
 #endif

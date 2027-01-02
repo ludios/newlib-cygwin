@@ -1734,7 +1734,7 @@ conv_path_list (const char *src, char *dst, size_t size,
     }
   while (*src++);
 
-  if (saw_empty)
+  if (saw_empty && !err)
     err = EIDRM;
 
   if (d < dst)
@@ -4115,7 +4115,7 @@ cygwin_conv_path (cygwin_conv_path_t what, const void *from, void *to,
 						   how | __CCP_APP_SLASH);
 	  if (error)
 	    {
-	      set_errno (p.error);
+	      set_errno (error);
 	      __leave;
 	    }
 	  lsiz = strlen (buf) + 1;
