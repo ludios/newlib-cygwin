@@ -564,6 +564,77 @@ TEST (wakes_up, 60, "who waits for a lock gets it however it ends")
     }
 }
 
+/* End a process so that it can't do anything about its locks. */
+static void
+terminate (pid_t pid)
+{
+#ifdef __CYGWIN__
+  HANDLE h = OpenProcess (PROCESS_TERMINATE, FALSE,
+			  cygwin_internal (CW_CYGWIN_PID_TO_WINPID, pid));
+  CHECK (TerminateProcess (h, 1) && CloseHandle (h));
+#else
+  CHECK (kill (pid, SIGKILL) == 0);
+#endif
+  CHECK (!succeeds (pid));
+}
+
+/* This also happens to the locks of Windows programs, for example. */
+FIX (abandoned, 60, "two processes that wait get an abandoned lock")
+{
+  for (int kind = 0; kind < KINDS; kind++)
+    {
+      struct process owner = start_process (), waiting[2];
+      int fd[2];
+      CHECK (tell (owner, LOCK, tell (owner, OPEN, 0, 0, 0), kind, EXCLUSIVE));
+      for (int i = 0; i < 2; i++)
+	{
+	  waiting[i] = start_process ();
+	  fd[i] = tell (waiting[i], OPEN, 0, 0, 0);
+	  ask (waiting[i], WAIT_FOR_LOCK, fd[i], kind, EXCLUSIVE);
+	}
+      CHECK (!readable (waiting[0].results, 200));
+      CHECK (!readable (waiting[1].results, 0));
+      terminate (owner.pid);
+      struct pollfd both[] = { { waiting[0].results, POLLIN, 0 },
+			       { waiting[1].results, POLLIN, 0 } };
+      CHECK_CASE (kinds[kind], poll (both, 2, 5000) == 1);
+      int first = both[0].revents == 0;
+      CHECK (get_answer (waiting[first]));
+      CHECK (tell (waiting[first], LOCK, fd[first], kind, NONE));
+      CHECK (get_answer (waiting[!first]));
+      end_process (waiting[0]);
+      end_process (waiting[1]);
+    }
+}
+
+static void
+wait_for_byte (void *start)
+{
+  CHECK (lock_range (open_file (), POSIX, SHARED, true, *(int *) start, 1));
+}
+
+/* The process changes a part of its lock in all ways that it can overlap. */
+TEST (part_is_free, 60, "who waits for a part of a lock gets it, too")
+{
+  static const int cases[][5] = {
+    /* start and size of the lock, and of the change, and the wanted byte */
+    { 0, 100, 0, 100, 60 }, { 0, 100, 0, 50, 10 }, { 0, 100, 50, 50, 60 },
+    { 0, 100, 25, 50, 60 }, { 0, 100, 50, 100, 60 }, { 50, 100, 0, 100, 60 },
+    { 25, 50, 0, 100, 60 } };
+  for (size_t i = 0; i < 2 * COUNT_OF (cases); i++)
+    {
+      const int *c = cases[i / 2];
+      int fd = open_file (), byte = c[4];
+      CHECK (lock_range (fd, POSIX, EXCLUSIVE, false, c[0], c[1]));
+      pid_t pid = start_child (wait_for_byte, &byte);
+      sleep_ms (50);
+      CHECK (waitpid (pid, NULL, WNOHANG) == 0);
+      CHECK (lock_range (fd, POSIX, i % 2 ? SHARED : NONE, false, c[2], c[3]));
+      CHECK (succeeds (pid));
+      CHECK (close (fd) == 0);
+    }
+}
+
 static void *
 lock_and_close (void *kind)
 {
@@ -686,6 +757,42 @@ TEST (signals_while_waiting, 60, "signals interrupt the wait, or it goes on")
       CHECK (held (kind) == EXCLUSIVE);
       CHECK (lock (fd, kind, NONE));
     }
+}
+
+/* Cygwin thought that the child waits for the lock that both have. */
+FIX (wait_with_child, 60, "F_OFD_SETLKW can wait if the process has a child")
+{
+  int kind = OFD, fd = open_file ();
+  CHECK (lock_range (fd, OFD, EXCLUSIVE, false, LOCKED + 1, 1));
+  struct process child = start_process ();
+  start_observer ();
+  CHECK (tell (observer, LOCK, observer_fd, OFD, EXCLUSIVE));
+  pid_t pid = start_child (unlock_later, &kind);
+  CHECK (lock_range (fd, OFD, EXCLUSIVE, true, 0, LOCKED));
+  CHECK (get_answer (observer) && succeeds (pid));
+  end_process (child);
+}
+
+static void
+leave_lock_to_child (void *arg UNUSED)
+{
+  CHECK (lock (open_file (), OFD, EXCLUSIVE));
+  pid_t pid = fork ();
+  CHECK (pid >= 0);
+  if (pid == 0)
+    {
+      sleep_ms (800);
+    }
+}
+
+FIX (idle_wait, 60, "waiting for the lock of an ended process needs no CPU")
+{
+  CHECK (succeeds (start_child (leave_lock_to_child, NULL)));
+  int fd = open_file ();
+  double begin = cpu_ms ();
+  CHECK (!lock (fd, POSIX, EXCLUSIVE));
+  CHECK (lock_range (fd, POSIX, EXCLUSIVE, true, 0, LOCKED));
+  CHECK (cpu_ms () - begin < 200);
 }
 
 static void *

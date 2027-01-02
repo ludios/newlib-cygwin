@@ -136,6 +136,10 @@ static NO_COPY muto lockf_guard;
 				 | SYNCHRONIZE \
 				 | READ_CONTROL)
 
+#define FLOCK_WAKE_ACCESS	(EVENT_MODIFY_STATE \
+				 | SYNCHRONIZE \
+				 | READ_CONTROL)
+
 /* This function takes the own process security descriptor DACL and adds
    SYNCHRONIZE permissions for everyone.  This allows all processes
    to wait for this process to die when blocking in a F_SETLKW on a lock
@@ -217,7 +221,7 @@ struct lockfattr_t
 {
   OBJECT_ATTRIBUTES attr;
   UNICODE_STRING uname;
-  WCHAR name[LOCK_OBJ_NAME_LEN + 1];
+  WCHAR name[LOCK_OBJ_NAME_LEN + 2];	/* One more for get_wake_obj */
 };
 
 /* Per lock class. */
@@ -234,7 +238,7 @@ class lockf_t
     DWORD	    lf_wid;   /* Win PID of the resource holding the lock */
     uint16_t	    lf_ver;   /* Version number of the lock.  If a released
 				 lock event yet exists because another process
-				 is still waiting for it, we use the version
+				 still has a handle to it, we use the version
 				 field to distinguish old from new locks. */
     class lockf_t **lf_head;  /* Back pointer to the head of the lockf_t list */
     class inode_t  *lf_inode; /* Back pointer to the inode_t */
@@ -274,6 +278,8 @@ class lockf_t
     bool open_lock_obj ();
     void close_lock_obj () { NtClose (lf_obj); lf_obj = NULL; }
     void del_lock_obj (HANDLE fhdl, bool signal = false);
+    HANDLE get_wake_obj (bool create);
+    bool has_waiters ();
 };
 
 /* Max. number of lockf_t structs in the __i_all buffer so that an inode_t
@@ -785,7 +791,7 @@ lockf_t::create_lock_obj ()
 	  if (status != STATUS_OBJECT_NAME_COLLISION)
 	    api_fatal ("NtCreateEvent(lock): %y", status);
 	  /* If we get a STATUS_OBJECT_NAME_COLLISION, the event still exists
-	     because some other process is waiting for it in lf_setlock.
+	     because some other process, which shared the lock, has it open.
 	     If so, check the event's signal state.  If we can't open it, it
 	     has been closed in the meantime, so just try again.  If we can
 	     open it and the object is not signalled, it's surely a bug in the
@@ -869,9 +875,48 @@ lockf_t::open_lock_obj ()
   return lf_obj != NULL;
 }
 
+/* Open the event which wakes up the threads waiting for this lock, or return
+   NULL if nobody does.  Only waiting threads have it open, and create it.
+
+   They must not have the lock event object itself open.  If the last owner of
+   a lock ends without signalling that, e.g. a Windows program which has
+   inherited it, the object just vanishes.  Two waiting threads would keep it
+   alive for each other. */
+HANDLE
+lockf_t::get_wake_obj (bool create)
+{
+  lockfattr_t attr;
+  void *sd_buf = alloca (SD_MIN_SIZE);
+  HANDLE wake = NULL;
+  NTSTATUS status;
+
+  create_lock_obj_attr (&attr, create ? OBJ_OPENIF : 0, sd_buf);
+  attr.name[LOCK_OBJ_NAME_LEN] = L'w';
+  attr.uname.Length += sizeof (WCHAR);
+  attr.uname.MaximumLength += sizeof (WCHAR);
+  attr.attr.SecurityDescriptor = _everyone_sd (sd_buf, FLOCK_WAKE_ACCESS);
+  if (create)
+    status = NtCreateEvent (&wake, FLOCK_WAKE_ACCESS, &attr.attr,
+			    NotificationEvent, FALSE);
+  else
+    status = NtOpenEvent (&wake, FLOCK_WAKE_ACCESS, &attr.attr);
+  if (!NT_SUCCESS (status) && create)
+    debug_printf ("NtCreateEvent(wake): %y", status);
+  return NT_SUCCESS (status) ? wake : NULL;
+}
+
+bool
+lockf_t::has_waiters ()
+{
+  HANDLE wake = get_wake_obj (false);
+  if (wake)
+    NtClose (wake);
+  return wake != NULL;
+}
+
 /* Delete a lock event handle.  The important thing here is to signal it
-   before closing the handle.  This way all threads waiting for this lock
-   can wake up. */
+   before closing the handle, and to wake up all threads waiting for this
+   lock. */
 void
 lockf_t::del_lock_obj (HANDLE fhdl, bool signal)
 {
@@ -890,6 +935,12 @@ lockf_t::del_lock_obj (HANDLE fhdl, bool signal)
 	  NTSTATUS status = NtSetEvent (lf_obj, NULL);
 	  if (!NT_SUCCESS (status))
 	    system_printf ("NtSetEvent, %y", status);
+	  HANDLE wake = get_wake_obj (false);
+	  if (wake)
+	    {
+	      NtSetEvent (wake, NULL);
+	      NtClose (wake);
+	    }
 	  /* For OFD and BSD locks, notify the parent process. */
 	  if (lf_flags & (F_OFD | F_FLOCK))
 	    {
@@ -1252,15 +1303,12 @@ lf_setlock (lockf_t *lock, inode_t *node, lockf_t **clean, HANDLE fhdl)
    */
   while ((block = lf_getblock(lock, node)))
     {
-      HANDLE obj = block->lf_obj;
-      block->lf_obj = NULL;
-
       /*
        * Free the structure and return if nonblocking.
        */
       if ((lock->lf_flags & F_WAIT) == 0)
 	{
-	  NtClose (obj);
+	  block->close_lock_obj ();
 	  lock->lf_next = *clean;
 	  *clean = lock;
 	  return EAGAIN;
@@ -1275,17 +1323,15 @@ lf_setlock (lockf_t *lock, inode_t *node, lockf_t **clean, HANDLE fhdl)
        * involve us. MAXDEPTH is set just to make sure we
        * do not go off into neverland.
        */
-      /* FIXME: We check the handle count of all the lock event objects
-		this process holds.  If it's > 1, another process is
-		waiting for one of our locks.  This method isn't overly
-		intelligent.  If it turns out to be too dumb, we might
-		have to remove it or to find another method. */
+      /* FIXME: We check if another process is waiting for one of our
+		locks.  This method isn't overly intelligent.  If it turns
+		out to be too dumb, we might have to remove it or to find
+		another method. */
       if (lock->lf_flags & (F_OFD | F_POSIX))
 	for (lockf_t *lk = node->i_lockf; lk; lk = lk->lf_next)
-	  if ((lk->lf_flags & (F_OFD | F_POSIX))
-	      && get_obj_handle_count (lk->lf_obj) > 1)
+	  if ((lk->lf_flags & (F_OFD | F_POSIX)) && lk->has_waiters ())
 	    {
-	      NtClose (obj);
+	      block->close_lock_obj ();
 	      return EDEADLK;
 	    }
 
@@ -1301,8 +1347,30 @@ lf_setlock (lockf_t *lock, inode_t *node, lockf_t **clean, HANDLE fhdl)
 	  lock->lf_type = F_WRLCK;
 	}
 
-      /* Copy Windows PID to local var so we don't access the all locks
-	 list outside of locking. */
+      HANDLE obj = block->get_wake_obj (true);
+      if (obj)
+	ResetEvent (obj);
+      /* If the lock has been released before the event was there, nobody
+	 signals it. */
+      bool released = IsEventSignalled (block->lf_obj);
+      block->close_lock_obj ();
+      if (!obj)
+	{
+	  lock->lf_next = *clean;
+	  *clean = lock;
+	  return ENOLCK;
+	}
+      if (released)
+	{
+	  /* Our reset may have hidden the signal from other threads. */
+	  SetEvent (obj);
+	  NtClose (obj);
+	  continue;
+	}
+
+      /* Copy these to local vars so we don't access the all locks list
+	 outside of locking. */
+      bool posix_block = block->lf_flags & F_POSIX;
       DWORD lf_wid = block->lf_wid;
 
       /*
@@ -1317,21 +1385,13 @@ lf_setlock (lockf_t *lock, inode_t *node, lockf_t **clean, HANDLE fhdl)
       HANDLE w4[4] = { obj, NULL, NULL, NULL };
       DWORD wait_count = 1;
 
-      DWORD timeout;
+      DWORD timeout = 100L;
       HANDLE proc = NULL;
-      if (lock->lf_flags & F_POSIX)
+      if (posix_block && (proc = OpenProcess (SYNCHRONIZE, FALSE, lf_wid)))
 	{
-	  proc = OpenProcess (SYNCHRONIZE, FALSE, lf_wid);
-	  if (!proc)
-	    timeout = 0L;
-	  else
-	    {
-	      w4[wait_count++] = proc;
-	      timeout = INFINITE;
-	    }
+	  w4[wait_count++] = proc;
+	  timeout = INFINITE;
 	}
-      else
-	timeout = 100L;
 
       DWORD WAIT_SIGNAL_ARRIVED = WAIT_OBJECT_0 + wait_count;
       wait_signal_arrived here (w4[wait_count++]);
@@ -1345,13 +1405,14 @@ lf_setlock (lockf_t *lock, inode_t *node, lockf_t **clean, HANDLE fhdl)
 	}
 
       /* Wait for the blocking object and, for POSIX locks, its holding process.
-	 Unfortunately, since BSD flock locks are not attached to a specific
-	 process, we can't recognize an abandoned lock by sync'ing with the
-	 creator process.  We have to make sure the event object is in a
-	 signalled state, or that it has gone away.  The latter we can only
-	 recognize by retrying to fetch the block list, so we must not wait
-	 infinitely.  For POSIX locks, if the process has already exited,
-	 just check if a signal or a thread cancel request arrived. */
+	 Unfortunately, since OFD and BSD flock locks are not attached to a
+	 specific process, we can't recognize an abandoned lock by sync'ing
+	 with the creator process.  We have to make sure the event object is
+	 in a signalled state, or that it has gone away.  The latter we can
+	 only recognize by retrying to fetch the block list, so we must not
+	 wait infinitely.  The same goes for a POSIX lock if the process has
+	 exited, but a Windows program, which it has started, still has the
+	 event object. */
       SetThreadPriority (GetCurrentThread (), priority);
       DWORD ret = WaitForMultipleObjects (wait_count, w4, FALSE, timeout);
       SetThreadPriority (GetCurrentThread (), old_prio);
@@ -1457,6 +1518,8 @@ lf_setlock (lockf_t *lock, inode_t *node, lockf_t **clean, HANDLE fhdl)
 	case 2: /* overlap contains lock */
 	  /*
 	   * Check for common starting point and different types.
+	   * Cygwin: Call lf_wakelock before changing the overlap, as
+	   * the name of its event depends on its values.
 	   */
 	  if (overlap->lf_type == lock->lf_type)
 	    {
@@ -1469,6 +1532,7 @@ lf_setlock (lockf_t *lock, inode_t *node, lockf_t **clean, HANDLE fhdl)
 	    lock_cnt++;
 	  if (lock_cnt > MAX_LOCKF_CNT - room_for_clearlock)
 	    return ENOLCK;
+	  lf_wakelock (overlap, fhdl);
 	  if (overlap->lf_start == lock->lf_start)
 	    {
 	      *prev = lock;
@@ -1477,7 +1541,6 @@ lf_setlock (lockf_t *lock, inode_t *node, lockf_t **clean, HANDLE fhdl)
 	    }
 	  else
 	    lf_split (overlap, lock, clean);
-	  lf_wakelock (overlap, fhdl);
 	  overlap->create_lock_obj ();
 	  lock->create_lock_obj ();
 	  if (lock->lf_next && !lock->lf_next->lf_obj)
@@ -1516,11 +1579,11 @@ lf_setlock (lockf_t *lock, inode_t *node, lockf_t **clean, HANDLE fhdl)
 	   */
 	  if (lock_cnt > MAX_LOCKF_CNT - room_for_clearlock)
 	    return ENOLCK;
+	  lf_wakelock (overlap, fhdl);
 	  lock->lf_next = overlap->lf_next;
 	  overlap->lf_next = lock;
 	  overlap->lf_end = lock->lf_start - 1;
 	  prev = &lock->lf_next;
-	  lf_wakelock (overlap, fhdl);
 	  overlap->create_lock_obj ();
 	  lock->create_lock_obj ();
 	  needtolink = 0;
@@ -1538,8 +1601,8 @@ lf_setlock (lockf_t *lock, inode_t *node, lockf_t **clean, HANDLE fhdl)
 	      lock->lf_next = overlap;
 	      lock->create_lock_obj ();
 	    }
-	  overlap->lf_start = lock->lf_end + 1;
 	  lf_wakelock (overlap, fhdl);
+	  overlap->lf_start = lock->lf_end + 1;
 	  overlap->create_lock_obj ();
 	  break;
 	}
