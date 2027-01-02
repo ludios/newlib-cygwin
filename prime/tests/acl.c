@@ -303,6 +303,11 @@ change_acl (uid_t uid)
     }
 }
 
+FIX (entries, 60, "An entry for a user decides alone what they may do")
+{
+  change_acl (GUEST);
+}
+
 FIX (entry_of_owner, 60, "Another entry for the owner doesn't matter")
 {
   change_acl (getuid ());
@@ -359,6 +364,11 @@ create_files (uid_t user)
 	}
       CHECK (chdir ("..") == 0 && rmdir ("directory") == 0);
     }
+}
+
+FIX (default_entries, 60, "An entry for a user in a default ACL works, too")
+{
+  create_files (GUEST);
 }
 
 FIX (default_entry_of_owner, 60, "So does one for the owner of the directory")

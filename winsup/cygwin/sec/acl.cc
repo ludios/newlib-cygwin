@@ -36,9 +36,15 @@ details. */
        USER_OBJ deny ACE   == ~USER_OBJ & (GROUP_OBJ | OTHER_OBJ)
 
    - USER deny.  If a user has more permissions than CLASS_OBJ, or if the
-     user has less permissions than OTHER_OBJ, deny the excess permissions.
+     user has less permissions than OTHER_OBJ or than the groups, of which they
+     may be a member, deny the excess permissions.
 
-       USER deny ACE       == (USER & ~CLASS_OBJ) | (~USER & OTHER_OBJ)
+       USER deny ACE       == (USER & ~CLASS_OBJ)
+			      | (~USER & ((GROUPS & CLASS_OBJ) | OTHER_OBJ))
+
+     GROUPS are the permissions of GROUP_OBJ and all GROUP entries, except for
+     SYSTEM and the Administrators group.  An administrator who isn't
+     restricted by UAC keeps what these may do, similar to root.
 
    - USER_OBJ  allow ACE
    - USER      allow ACEs
@@ -145,7 +151,7 @@ set_posix_access (mode_t attr, uid_t uid, gid_t gid,
   cygpsid *aclsid;
   PACL acl;
   size_t acl_len = sizeof (ACL);
-  mode_t user_obj, group_obj, other_obj, owner_too, deny;
+  mode_t user_obj, group_obj, other_obj, groups, owner_too, deny;
   mode_t class_obj = 0;
   DWORD access;
   int idx, start_idx, tmp_idx;
@@ -400,12 +406,17 @@ set_posix_access (mode_t attr, uid_t uid, gid_t gid,
       if (!def && owner_eq_group)
 	  aclbufp[0].a_perm |= group_obj & class_obj;
 
-      /* Collect what the owner can get from an additional USER entry. */
-      owner_too = 0;
+      /* Collect what users can get from their groups, and the owner from an
+	 additional USER entry. */
+      groups = owner_too = 0;
       for (tmp_idx = idx;
 	   tmp_idx < nentries && (aclbufp[tmp_idx].a_type & ACL_DEFAULT) == def;
 	   ++tmp_idx)
-	if (aclbufp[tmp_idx].a_type & USER && aclsid[tmp_idx] == owner)
+	if (aclbufp[tmp_idx].a_type & (GROUP_OBJ | GROUP)
+	    && aclsid[tmp_idx] != well_known_system_sid
+	    && aclsid[tmp_idx] != well_known_admins_sid)
+	  groups |= aclbufp[tmp_idx].a_perm & class_obj;
+	else if (aclbufp[tmp_idx].a_type & USER && aclsid[tmp_idx] == owner)
 	  owner_too = aclbufp[tmp_idx].a_perm;
 
       /* This loop has two runs, the first w/ check_types == (USER_OBJ | USER),
@@ -437,7 +448,7 @@ set_posix_access (mode_t attr, uid_t uid, gid_t gid,
 		deny = ~aclbufp[idx].a_perm & (class_obj | other_obj | owner_too);
 	      else if (aclbufp[idx].a_type & USER)
 		deny = (aclbufp[idx].a_perm & ~class_obj)
-		       | (~aclbufp[idx].a_perm & other_obj);
+		       | (~aclbufp[idx].a_perm & (groups | other_obj));
 	      /* Accommodate Windows: Only generate deny masks for SYSTEM
 		 and the Administrators group in terms of the execute bit,
 		 if they are not the primary group. */
