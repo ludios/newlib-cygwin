@@ -1836,22 +1836,14 @@ pwdgrp::construct_sid_from_name (cygsid &sid, wchar_t *name, wchar_t *sep)
   if (sep && wcscmp (name, L"AzureAD\\Group") == 0)
     {
       get_azure_grp_sid ();
-      if (PSID (logon_sid) != NO_SID)
-	{
-	  sid = azure_grp_sid;
-	  return true;
-	}
-      return false;
+      sid = azure_grp_sid;
+      return sid != NO_SID;
     }
   if (sep && wcscmp (name, L"IIS APPPOOL\\Group") == 0)
     {
       get_iis_apppool_grp_sid ();
-      if (PSID (logon_sid) != NO_SID)
-	{
-	  sid = iis_apppool_grp_sid;
-	  return true;
-	}
-      return false;
+      sid = iis_apppool_grp_sid;
+      return sid != NO_SID;
     }
   if (!sep && wcscmp (name, L"CurrentSession") == 0)
     {
@@ -1890,13 +1882,12 @@ pwdgrp::construct_sid_from_name (cygsid &sid, wchar_t *name, wchar_t *sep)
 	}
       return false;
     }
-  /* At this point we have to check if the domain name is one of the
-     known domains, and if the account name is one of "User(DWORD)"
-     or "Group(DWORD)". */
+  /* At this point we have to check if the domain name is the primary or a
+     trusted domain, and if the account name is one of "User(DWORD)" or
+     "Group(DWORD)".  Accounts of this machine never get such names. */
   if (sep)
     {
       wchar_t *numstr = NULL;
-      bool have_domain = false;
 
       if (wcsncmp (sep + 1, L"User(", 5) == 0)
 	numstr = sep + 1 + 5;
@@ -1908,37 +1899,22 @@ pwdgrp::construct_sid_from_name (cygsid &sid, wchar_t *name, wchar_t *sep)
       if (wcscmp (endptr, L")") != 0)
 	return false;
 
-      if (wcsncasecmp (name, cygheap->dom.account_flat_name (), sep - name)
-	  == 0)
-	{
-	  sid = cygheap->dom.account_sid ();
-	  have_domain = true;
-	}
-      else if (wcsncasecmp (name, cygheap->dom.primary_flat_name (), sep - name)
-	       == 0)
-	{
-	  sid = cygheap->dom.primary_sid ();
-	  have_domain = true;
-	}
+      *sep = L'\0';
+      if (wcscasecmp (name, cygheap->dom.primary_flat_name ()) == 0)
+	sid = cygheap->dom.primary_sid ();
       else
 	{
 	  PDS_DOMAIN_TRUSTSW td = NULL;
 
 	  for (ULONG idx = 0; (td = cygheap->dom.trusted_domain (idx)); ++idx)
-	    {
-	      if (wcsncasecmp (name, td->NetbiosDomainName, sep - name) == 0)
-		{
-		  sid = td->DomainSid;
-		  have_domain = true;
-		  break;
-		}
-	    }
+	    if (wcscasecmp (name, td->NetbiosDomainName) == 0)
+	      break;
+	  sid = td ? td->DomainSid : NO_SID;
 	}
-      if (have_domain)
-	{
-	  sid.append (rid);
-	  return true;
-	}
+      *sep = L'\\';
+      /* This fails if we don't know the domain, or if it's a workgroup, which
+	 has no SID. */
+      return sid.append (rid);
     }
   return false;
 }
@@ -2183,7 +2159,8 @@ pwdgrp::fetch_account_from_windows (fetch_user_arg_t &arg, bool ugid_caching, cy
 	  get_logon_sid ();
 	  /* LookupAccountSidW will fail. */
 	  sid = csid = logon_sid;
-	  sid_sub_auth_rid (sid) = 0;
+	  if (sid != NO_SID)
+	    sid_sub_auth_rid (sid) = 0;
 	  break;
 	}
       else if (arg.id == 0xfff)
@@ -2324,6 +2301,9 @@ pwdgrp::fetch_account_from_windows (fetch_user_arg_t &arg, bool ugid_caching, cy
 	}
       break;
     }
+  /* The user token has no group with this special id. */
+  if (sid == NO_SID)
+    return NULL;
   if (ret)
     {
       /* Builtin account?  SYSTEM, for instance, is returned as SidTypeUser,
