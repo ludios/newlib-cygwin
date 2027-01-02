@@ -5300,9 +5300,8 @@ fhandler_pty_common::resume_from_temporarily_attach (attach_state state)
 int
 fhandler_pty_common::tcdrain ()
 {
-  DWORD n;
-  while (bytes_available (n) && n > 0)
-    cygwait (10);
+  /* All output is in the pipe already.  Like Linux, don't wait until the
+     terminal has read it. */
   return 0;
 }
 

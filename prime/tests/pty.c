@@ -1167,6 +1167,19 @@ FIX (nonblocking_paste, 20,
   CHECK (!readable (slave, 100));
 }
 
+static void
+drain (void *unused UNUSED)
+{
+  CHECK (tcdrain (slave) == 0);
+}
+
+FIX (drain_with_input, 10, "tcdrain() doesn't wait until input has been read")
+{
+  open_pty ();
+  type ("typed\n");
+  CHECK (readable (slave, 5000));
+  CHECK (succeeds (start_child (drain, NULL)));
+}
 
 FIX (line_of_copies, 10, "the copies of a master edit the same line")
 {
