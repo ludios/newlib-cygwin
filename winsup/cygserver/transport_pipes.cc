@@ -90,6 +90,10 @@ transport_layer_pipes::~transport_layer_pipes ()
 static HANDLE listen_pipe;
 static HANDLE connect_pipe;
 
+/* A client that comes through the network, e.g. with \\localhost\pipe\..., can
+   choose what GetNamedPipeClientProcessId returns. */
+#define PIPE_MODE (PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS)
+
 int
 transport_layer_pipes::listen ()
 {
@@ -108,7 +112,7 @@ transport_layer_pipes::listen ()
   listen_pipe =
     CreateNamedPipeW (_pipe_name,
 		      PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
-		      PIPE_TYPE_BYTE | PIPE_WAIT, PIPE_UNLIMITED_INSTANCES,
+		      PIPE_MODE, PIPE_UNLIMITED_INSTANCES,
 		      0, 0, 1000, &sec_all_nih);
   if (listen_pipe != INVALID_HANDLE_VALUE)
     {
@@ -142,7 +146,7 @@ transport_layer_pipes::accept (bool *const recoverable)
 
   const HANDLE accept_pipe =
     CreateNamedPipeW (_pipe_name, PIPE_ACCESS_DUPLEX,
-		      PIPE_TYPE_BYTE | PIPE_WAIT, PIPE_UNLIMITED_INSTANCES,
+		      PIPE_MODE, PIPE_UNLIMITED_INSTANCES,
 		      0, 0, 1000, &sec_all_nih);
 
   if (accept_pipe == INVALID_HANDLE_VALUE)

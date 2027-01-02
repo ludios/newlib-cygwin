@@ -982,6 +982,24 @@ FIX (other_process, 10, "cygserver doesn't read the memory of other processes")
   CHECK (msgsnd (id, &secret, 100, 0) == 0);
 }
 
+FIX (remote_client, 10, "cygserver refuses requests from the network")
+{
+  /* They can claim to come from any process.  First try if there are any. */
+  HANDLE pipe = CreateNamedPipeW (pipe_name (L"."), PIPE_ACCESS_DUPLEX, 0, 1,
+				  0, 0, 0, NULL);
+  CHECK (pipe != INVALID_HANDLE_VALUE);
+  HANDLE client = connect_to_server (L"localhost");
+  if (client == INVALID_HANDLE_VALUE)
+    {
+      SKIP ("This computer doesn't share pipes");
+    }
+  CloseHandle (client);
+  CloseHandle (pipe);
+  start_server (NULL, NULL);
+  CHECK (connect_to_server (L"localhost") == INVALID_HANDLE_VALUE
+	 && GetLastError () == ERROR_ACCESS_DENIED);
+}
+
 FIX (shutdown_request, 20, "only some users can shut cygserver down")
 {
   struct { size_t size; int code_or_error; } header = { 0, 2 };
