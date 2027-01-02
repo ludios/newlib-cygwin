@@ -36,6 +36,9 @@ static struct
   int process_logmask;
 } syslog_globals = { NULL, 0, 0, LOG_UPTO (LOG_DEBUG) };
 
+/* Held while a thread uses or changes process_ident. */
+static NO_COPY SRWLOCK ident_lock = SRWLOCK_INIT;
+
 /* openlog: save the passed args. Don't open the system log or /dev/log yet.  */
 extern "C" void
 openlog (const char *ident, int logopt, int facility)
@@ -53,10 +56,11 @@ openlog (const char *ident, int logopt, int facility)
 			  "syslog_globals.process_ident");
 	else
 	  {
+	    AcquireSRWLockExclusive (&ident_lock);
 	    wchar_t *old_ident = syslog_globals.process_ident;
 	    syslog_globals.process_ident = new_ident;
-	    if (old_ident)
-	      free (old_ident);
+	    ReleaseSRWLockExclusive (&ident_lock);
+	    free (old_ident);
 	  }
       }
     syslog_globals.process_logopt = logopt;
@@ -283,8 +287,10 @@ vsyslog (int priority, const char *message, va_list ap)
 
   /* Deal with ident_string */
   int ret = 0;
+  AcquireSRWLockShared (&ident_lock);
   if (syslog_globals.process_ident != NULL)
     ret = fprintf (fp, "%ls: ", syslog_globals.process_ident);
+  ReleaseSRWLockShared (&ident_lock);
   if (ret >= 0 && (syslog_globals.process_logopt & LOG_PID))
     ret = fprintf (fp, "PID %u: ", getpid ());
 
@@ -316,8 +322,10 @@ vsyslog (int priority, const char *message, va_list ap)
       /* If syslogd isn't present, open the event log and send the message */
       HANDLE hEventSrc;
 
+      AcquireSRWLockShared (&ident_lock);
       hEventSrc = RegisterEventSourceW (NULL, syslog_globals.process_ident
 					      ?: CYGWIN_LOG_NAME);
+      ReleaseSRWLockShared (&ident_lock);
       if (!hEventSrc)
 	debug_printf ("RegisterEventSourceW, %E");
       else

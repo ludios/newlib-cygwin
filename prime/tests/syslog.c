@@ -157,6 +157,39 @@ FIX (restart, 20, "a restart of syslogd doesn't end the program with SIGPIPE")
   remove_log ();
 }
 
+static void *
+open_forever (void *name)
+{
+  for (;;)
+    {
+      openlog ("a", 0, LOG_USER);
+      openlog (name, 0, LOG_USER);
+    }
+  return NULL;
+}
+
+RARE (two_names, 20, "syslog() copes with openlog() in another thread")
+{
+  char name[3000];
+  int fd = start_syslogd (SOCK_DGRAM);
+  memset (name, 'n', sizeof name - 1);
+  name[sizeof name - 1] = 0;
+  start_thread (open_forever, name);
+  for (double end = now () + 2000; now () < end;)
+    {
+      char message[4000];
+      syslog (LOG_INFO, "hello");
+      CHECK (readable (fd, 10000));
+      ssize_t received = recv (fd, message, sizeof message, 0);
+      CHECK (received > 0);
+      size_t length = strnlen (message, received);
+      CHECK (length == strlen ("<14>hello")
+	     || length == strlen ("<14>a: hello")
+	     || length == strlen ("<14>: hello") + strlen (name));
+    }
+  remove_log ();
+}
+
 static void
 close_all (int first)
 {
