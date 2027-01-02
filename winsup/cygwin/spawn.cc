@@ -280,9 +280,18 @@ child_info_spawn NO_COPY ch_spawn;
 static void
 pass_on_signal ()
 {
-  int sig = _my_tls.current_sig;
-  if (!sig)
+  if (!_my_tls.current_sig)
     return;
+
+  siginfo_t si = _my_tls.infodata;
+  /* Its si_tid points to a timer of this process. */
+  if (si.si_code == SI_TIMER)
+    si.si_code = SI_KERNEL;
+
+  /* The new process stops itself.  The signal thread must not see that this
+     one is stopped after it can arm another signal, such as SIGCONT, which
+     would wait for this thread. */
+  InterlockedAnd ((LONG *) &myself->process_state, ~PID_STOPPED);
 
   /* If the new process doesn't know signals, this one goes on handling them.
      Otherwise, it's about to end.  Don't lock _my_tls then, because the signal
@@ -297,11 +306,8 @@ pass_on_signal ()
       _my_tls.unlock ();
     }
 
-  /* The new process stops itself. */
-  InterlockedAnd ((LONG *) &myself->process_state, ~PID_STOPPED);
-
   /* On a busy machine, it might not accept signals yet. */
-  for (int i = 0; i < 50 && sig_send (myself, sig) && get_errno () == EAGAIN;
+  for (int i = 0; i < 50 && sig_send (myself, si) && get_errno () == EAGAIN;
        i++)
     if (WaitForSingleObject (ch_spawn, 0) != WAIT_TIMEOUT)
       break;
