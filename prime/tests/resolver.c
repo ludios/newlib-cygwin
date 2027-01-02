@@ -369,6 +369,46 @@ FIX (other_records, 10, "gethostbyname2() ignores DNAME, TXT, etc.")
   check_host ();
 }
 
+/* Let gethostbyname2() read an answer that isn't valid, and remove its
+   records. */
+static void
+check_malformed (void)
+{
+  CHECK (!gethostbyname2 (NAME, AF_INET) && h_errno == TRY_AGAIN);
+  dns.count = dns.size = 0;
+}
+
+FIX (malformed, 10, "gethostbyname2() notices malformed answers")
+{
+  start_dns ();
+
+  /* The name of the first record points to itself. */
+  add_address (RECORDS_AT, 1);
+  check_malformed ();
+
+  /* The last record is missing, and something else follows. */
+  add_address (NAME_AT, 1);
+  memset (dns.records + dns.size, 'P', 16);
+  dns.size += 16;
+  dns.count++;
+  check_malformed ();
+
+  /* The message ends after 0 to 15 of the 16 bytes of the last record. */
+  for (int missing = 1; missing <= 16; missing++)
+    {
+      add_address (NAME_AT, 1);
+      add_address (NAME_AT, 2);
+      dns.size -= missing;
+      check_malformed ();
+    }
+
+  /* The name is in the record itself, where gethostbyname2() stores something
+     else before it copies the name. */
+  add_address (RECORDS_AT + 6, 1);
+  memcpy (dns.records + 6, "\1x", 3);
+  check_malformed ();
+}
+
 /* ---- Windows' resolver ---- */
 
 /* By default, the resolver asks Windows, which knows localhost itself. */

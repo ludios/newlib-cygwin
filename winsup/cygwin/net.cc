@@ -1049,7 +1049,7 @@ gethostby_helper (const char *name, const int af, const int type,
       set_errno (old_errno);
       return NULL;
     }
-  unsigned char *eomsg = msg + anlen - 1;
+  unsigned char *eomsg = msg + anlen;
 
   /* We scan the answer records to determine the required memory size.
      They can be corrupted and we don't fully trust that the message
@@ -1078,8 +1078,12 @@ gethostby_helper (const char *name, const int af, const int type,
 
   record * anptr = NULL, * prevptr = NULL, * curptr;
   int i, alias_count = 0, string_size = 0, address_count = 0;
-  int namelen1 = 0, address_len = 0, antype, anclass, ansize;
-  unsigned complen;
+  int namelen1 = 0, address_len = 0, antype, anclass, ansize, complen;
+
+  /* No DNS message is larger, but what cygwin_query makes of the results of
+     Windows could be, and next_o couldn't store the offsets then. */
+  if (anlen > 65535)
+    goto corrupted;
 
   /* Get the count of answers */
   ancount = ntohs (((HEADER *) msg)->ancount);
@@ -1098,15 +1102,19 @@ gethostby_helper (const char *name, const int af, const int type,
 	goto corrupted;
 
       curptr = (record *) (ptr + complen);
+      if (curptr->data > eomsg)
+	goto corrupted;
       antype = ntohs (curptr->type);
       anclass = ntohs (curptr->complen);
       ansize = ntohs (curptr->size);
+      if (ansize > eomsg - curptr->data)
+	goto corrupted;
       /* Class must be internet */
       if (anclass != ns_c_in)
 	continue;
 
       curptr->complen = complen;
-      if ((namelen1 = dn_length1 (msg, eomsg, curptr-> name())) <= 0)
+      if ((namelen1 = dn_length1 (msg, eomsg, curptr-> name())) < 0)
 	goto corrupted;
 
       if (antype == ns_t_cname)
@@ -1181,7 +1189,9 @@ gethostby_helper (const char *name, const int af, const int type,
       antype = curptr->type;
       if (antype == ns_t_cname)
 	{
-	  dn_expand (msg, eomsg, curptr->name (), string_ptr, curptr->namelen1);
+	  if (dn_expand (msg, eomsg, curptr->name (), string_ptr,
+			 curptr->namelen1) < 0)
+	    goto corrupted;
 	  ret->h_aliases[alias_count++] = string_ptr;
 	  string_ptr += curptr->namelen1;
 	}
@@ -1189,8 +1199,9 @@ gethostby_helper (const char *name, const int af, const int type,
 	{
 	  if (address_count == 0)
 	    {
-	      dn_expand (msg, eomsg, curptr->name (), string_ptr,
-			 curptr->namelen1);
+	      if (dn_expand (msg, eomsg, curptr->name (), string_ptr,
+			     curptr->namelen1) < 0)
+		goto corrupted;
 	      ret->h_name = string_ptr;
 	      string_ptr += curptr->namelen1;
 	    }
