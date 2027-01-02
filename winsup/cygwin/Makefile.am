@@ -416,8 +416,9 @@ libdll_a_SOURCES= \
 # generated sources
 #
 
-shared_info_magic.h: scripts/cygmagic local_includes/shared_info.h
-	$(AM_V_GEN)$(srcdir)/scripts/cygmagic $@ "$(CC) $(INCLUDES) $(CPPFLAGS) -E -x c++" $(word 2,$^) SHARED_MAGIC 'class shared_info' USER_MAGIC 'class user_info'
+# SHARED_MAGIC has to cover the classes that shared_info consists of, too
+shared_info_magic.h: scripts/cygmagic local_includes/shared_info.h local_includes/tty.h local_includes/mtinfo.h local_includes/loadavg.h include/sys/termios.h
+	$(AM_V_GEN)$(srcdir)/scripts/cygmagic $@ "$(CC) $(INCLUDES) $(CPPFLAGS) -E -x c++" $(word 2,$^) SHARED_MAGIC '\(class\|struct\) \(shared_info\|tty\|mtinfo\|loadavginfo\|termios\|winsize\)' USER_MAGIC 'class user_info'
 
 child_info_magic.h: scripts/cygmagic local_includes/child_info.h
 	$(AM_V_GEN)$(srcdir)/scripts/cygmagic $@ "$(CC) $(INCLUDES) $(CPPFLAGS) -E -x c++" $(word 2,$^) CHILD_INFO_MAGIC 'class child_info'

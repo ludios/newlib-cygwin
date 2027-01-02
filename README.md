@@ -199,7 +199,7 @@ This needs Docker, and nothing else. It takes a few minutes the first time, and 
 
 The script finds your Cygwin by itself, whether it is in `C:\cygwin64`, `C:\cygwin`, or elsewhere. If it doesn't, give it the directory: `install.cmd D:\cygwin64`. It keeps the files that it replaces, and puts them back by itself if Cygwin programs don't start with the new DLL.
 
-Step 3 can wait, e.g. until you have saved your work, because the programs go on with the old files, which the script only renames. New terminals and programs work at once. But most of the old programs can't start others anymore: a shell can't run commands then, and `sshd` can't accept connections. So if you are connected through `sshd`, let the programs run, and restart Windows when you are ready: if the script ends `sshd`, nothing starts it again.
+Step 3 can wait, e.g. until you have saved your work, because the programs go on with the old files, which the script only renames. New terminals and programs work at once, but after some updates, they can't attach to a `tmux` from before. And most of the old programs can't start others anymore: a shell can't run commands then, and `sshd` can't accept connections. So if you are connected through `sshd`, let the programs run, and restart Windows when you are ready: if the script ends `sshd`, nothing starts it again.
 
 To check that the fixes work on your Windows, run `test/run-all` from `dist/` in a Cygwin terminal. It takes about 6 minutes. The most important part is `test/pty`, which takes about a minute. The other tests need a Windows VM: `./test-dll -h` tells about them. On Windows versions before 10 1809, some of the tests with Windows programs fail, and before 10 1803, the two of the speed of output, too.
 

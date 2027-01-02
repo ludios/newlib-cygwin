@@ -33,7 +33,7 @@ public:
 /* Data accessible to all tasks */
 
 
-#define CURR_SHARED_MAGIC 0x205f4579U
+#define CURR_SHARED_MAGIC 0x4803efecU
 
 #define USER_VERSION   1
 
