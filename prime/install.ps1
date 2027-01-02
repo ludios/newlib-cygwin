@@ -101,29 +101,28 @@ function Remove-Unused([string] $root) {
         Remove-Item -ErrorAction SilentlyContinue
 }
 
-# Puts our version of each of $all in place of the installed one, which gets the
-# name .Old. Programs that use that one go on with it.
-function Install-Ours($all) {
-    foreach ($file in $all) {
+# Puts our version of each of $files in place of the installed one, which becomes
+# the backup. Programs that use that one go on with it.
+function Install-Ours($files) {
+    foreach ($file in $files) {
         Write-Host "Installing $($file.Ours) as $($file.Installed)"
         $new = Get-UnusedName $file.Installed
         [IO.File]::Copy($file.Ours, $new)
         # This also copies the permissions of the installed file: Windows doesn't
         # load a DLL that isn't executable.
-        [IO.File]::Replace($new, $file.Installed, $file.Old)
+        [IO.File]::Replace($new, $file.Installed, $file.Backup)
     }
 }
 
-# Puts back each of $all whose previous version is at .$property. That one isn't
-# copied, because programs that still use it can only call fork() if they find
-# the same file.
-function Restore-Files($all, [string] $property) {
-    foreach ($file in $all | Where-Object { Test-Path $_.$property }) {
+# Puts back the backup of each of $files that has one. It isn't copied, because
+# programs that still use it can only call fork() if they find the same file.
+function Restore-Files($files) {
+    foreach ($file in $files | Where-Object { Test-Path $_.Backup }) {
         Write-Host "Putting back $($file.Installed)"
         $unused = Get-UnusedName $file.Installed
         Rename-File $file.Installed $unused
         try {
-            [IO.File]::Move($file.$property, $file.Installed)
+            [IO.File]::Move($file.Backup, $file.Installed)
         } catch {
             Rename-File $unused $file.Installed
             throw
@@ -139,8 +138,6 @@ function Show-OldPrograms($programs) {
         Write-Host 'These programs were running already, so they may still use the files from before:'
         foreach ($program in $programs) {
             Write-Host "  $($program.ProcessName) (process $($program.Id))"
-            # While we have a handle, no other program can get this number.
-            $program.Handle | Out-Null
         }
         Write-Host 'You can go on using them, e.g. to save your work. But most of them can''t start'
         Write-Host 'other programs until you restart them. New terminals work.'
@@ -152,15 +149,16 @@ function Show-OldPrograms($programs) {
     }
 }
 
-# Returns the version that uname.exe in $bin prints. Throws if it doesn't run.
+# Returns the version that uname.exe in $bin prints. Throws if it doesn't.
 function Get-RunningVersion([string] $bin) {
     # Otherwise, a warning on stderr would count as an error.
     $ErrorActionPreference = 'Continue'
     $output = @(& "$bin\uname.exe" -srv 2>&1 | ForEach-Object { "$_" })
-    if ($LASTEXITCODE -ne 0) {
-        throw "Cygwin programs do not start with the new DLL. $output"
+    $version = $output -cmatch '^CYGWIN_NT'
+    if ($LASTEXITCODE -ne 0 -or -not $version) {
+        throw "Cygwin programs do not start with this DLL. $output"
     }
-    $output -cmatch '^CYGWIN_NT'
+    $version
 }
 
 # Installs our $Files in $root, or with $undo, puts back those that the last
@@ -172,8 +170,8 @@ function Install-Files([string] $root, [bool] $undo) {
         $ours      = "$PSScriptRoot\$(Split-Path -Leaf $file)"
         [pscustomobject] @{
             Installed = $installed
-            Old       = Get-UnusedName $installed
             Backup    = $backup
+            OldBackup = Get-UnusedName $installed
             Ours      = $ours
             New       = if ($undo) { $backup } else { $ours }
         }
@@ -198,34 +196,39 @@ function Install-Files([string] $root, [bool] $undo) {
 
     if (-not $undo) {
         Assert-Replaceable $dll.Installed $dll.Ours
-    } elseif (-not (Test-Same $dll.Installed $dll.Ours)) {
+    } elseif ((Test-Path $dll.Backup) -and -not (Test-Same $dll.Installed $dll.Ours)) {
         Write-Host "$($dll.Installed) isn't the DLL in $PSScriptRoot. Maybe Cygwin's setup has updated it."
         if ((Read-Host 'Type y and press Enter to put back the previous one anyway') -ne 'y') {
             return
         }
     }
+    # While we have the handle of a program, no other one can get its number.
     $programs = @(Get-Process | Where-Object {
-        $_.Modules.FileName | Where-Object { $_ -in $present.Installed } })
+        $_.Modules.FileName | Where-Object { $_ -in $changed.Installed }
+    } | Where-Object { try { $_.Handle } catch {} })
+    $moved = @()
     try {
         if ($undo) {
-            Restore-Files $present 'Backup'
+            Restore-Files $changed
         } else {
-            Install-Ours $present
+            # Move all backups away, so that undoing only undoes this installation.
+            foreach ($file in $all) {
+                Rename-File $file.Backup $file.OldBackup
+                $moved += $file
+            }
+            Install-Ours $changed
         }
         $version = Get-RunningVersion "$root\bin"
     } catch {
         if ($undo) {
             throw "$_ Try again, or reinstall the package `"cygwin`" with Cygwin's setup."
         }
-        Restore-Files $present 'Old'
-        throw "$_ So the previous files are back."
-    }
-    if (-not $undo) {
-        # Replace all backups, so that they are from the same installation.
-        foreach ($file in $all) {
-            Rename-File $file.Backup (Get-UnusedName $file.Installed)
-            Rename-File $file.Old $file.Backup
+        Restore-Files $moved
+        foreach ($file in $moved) {
+            Rename-File $file.OldBackup $file.Backup
         }
+        Remove-Unused $root
+        throw "$_ So the previous files are back."
     }
     Write-Host "Done. This Cygwin is now: $version" -ForegroundColor Green
     Show-OldPrograms $programs
@@ -245,11 +248,8 @@ function Main {
         exit
     }
 
-    try {
-        Install-Files $Root $Undo
-    } finally {
-        Remove-Unused $Root
-    }
+    Install-Files $Root $Undo
+    Remove-Unused $Root
 }
 
 try {
