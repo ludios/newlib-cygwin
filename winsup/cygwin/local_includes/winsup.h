@@ -133,9 +133,6 @@ extern int cygserver_running;
 
 #define set_api_fatal_return(n) do {extern int __api_fatal_exit_val; __api_fatal_exit_val = (n);} while (0)
 
-#undef issep
-#define issep(ch) (strchr (" \t\n\r", (ch)) != NULL)
-
 /* Treats "X:" as absolute path.
    FIXME: We should drop the notion that "X:" is a valid absolute path.
    Only "X:/" and "X:\\" should be (see isabspath_strict below).  The

@@ -152,123 +152,132 @@ isquote (char c)
   return ch == '"' || ch == '\'';
 }
 
-/* Step over a run of characters delimited by quotes */
-static /*__inline*/ char *
-quoted (char *cmd, int winshell)
-{
-  char *p;
-  char quote = *cmd;
-
-  if (!winshell)
-    {
-      char *p;
-      memmove (cmd, cmd + 1, strlen (cmd));
-      if (*(p = strchrnul (cmd, quote)))
-	memmove (p, p + 1, strlen (p));
-      return p;
-    }
-
-  const char *s = quote == '\'' ? "'" : "\\\"";
-  /* This must have been run from a Windows shell, so preserve
-     quotes for globify to play with later. */
-  while (*cmd && *++cmd)
-    if ((p = strpbrk (cmd, s)) == NULL)
-      {
-	cmd = strchr (cmd, '\0');	// no closing quote
-	break;
-      }
-    else if (*p == '\\')
-      cmd = ++p;
-    else if (quote == '"' && p[1] == '"')
-      {
-	*p = '\\';
-	cmd = ++p;			// a quoted quote
-      }
-    else
-      {
-	cmd = p + 1;		// point to after end
-	break;
-      }
-  return cmd;
-}
-
-/* Perform a glob on word if it contains wildcard characters.
-   Also quote every character between quotes to force glob to
-   treat the characters literally. */
-
 /* Either X:[...] or \\server\[...] */
 #define is_dos_path(s) (isdrive(s) \
 			|| ((s)[0] == '\\' \
 			    && (s)[1] == '\\' \
-			    && isalpha ((s)[2]) \
+			    && (isalnum ((s)[2]) || (s)[2] == '?' \
+				|| (s)[2] == '.') \
 			    && strchr ((s) + 3, '\\')))
 
-static int
-globify (char *word, char **&argv, int &argc, int &argvlen)
+/* Append the character at S to ARG, and to PATTERN if that isn't NULL.  A
+   backslash before it tells glob() that it isn't special. */
+static inline void
+add_char (char *&arg, char *&pattern, const char *s, size_t len, bool quoted)
 {
-  if (*word != '~' && strpbrk (word, "?*[\"\'(){}") == NULL)
-    return 0;
+  if (pattern)
+    {
+      if (quoted)
+	*pattern++ = '\\';
+      pattern = (char *) mempcpy (pattern, s, len);
+    }
+  memmove (arg, s, len);
+  arg += len;
+}
 
-  int n = 0;
-  char *p, *s;
-  int dos_spec = is_dos_path (word);
-  if (!dos_spec && isquote (*word) && word[1] && word[2])
-    dos_spec = is_dos_path (word + 1);
+/* Read the argument at CMD, and return what follows it.  Without its quotes,
+   it replaces what was at CMD.
 
-  /* We'll need more space if there are quoting characters in
-     word.  If that is the case, doubling the size of the
-     string should provide more than enough space. */
-  if (strpbrk (word, "'\""))
-    n = strlen (word);
-  char pattern[strlen (word) + ((dos_spec + 1) * n) + 1];
+   Windows programs write command lines for Microsoft's C library, so these are
+   its rules:  One of SEPS ends the argument, except between double quotes.
+   Two double quotes in there stand for one.  If ESCAPES is set, of n
+   backslashes before a double quote, n / 2 remain, and if n is odd, the quote
+   is an ordinary character.
 
-  /* Fill pattern with characters from word, quoting any
-     characters found within quotes. */
-  for (p = pattern, s = word; *s != '\000'; s++, p++)
-    if (!isquote (*s))
+   If PATTERN isn't NULL, a user of cmd.exe might have typed the command line.
+   Then single quotes are quotes, too.  If there are wildcards outside of
+   quotes, PATTERN gets the argument for glob(), otherwise an empty string. */
+static char *
+read_arg (char *cmd, const char *seps, bool escapes, char *pattern)
+{
+  char *arg = cmd;
+  char *p = pattern;
+  char quote = '\0';
+  bool typed = pattern;
+  bool wild = *cmd == '~';
+  bool dos_spec = is_dos_path (isquote (*cmd) ? cmd + 1 : cmd);
+
+  /* As in "find . \( -name a -o -name b \)", which only a shell needs */
+  if (typed && cmd[0] == '\\' && (cmd[1] == '(' || cmd[1] == ')')
+      && (!cmd[2] || strchr (seps, cmd[2])))
+    cmd++;
+
+  while (*cmd && (quote || !strchr (seps, *cmd)))
+    if (*cmd == '\\' && quote != '\'')
       {
-	if (dos_spec && *s == '\\')
-	  *p++ = '\\';
-	*p = *s;
+	size_t n = strspn (cmd, "\\");
+	char next = cmd[n];
+
+	if (escapes && next == '"')
+	  {
+	    cmd += (n + 1) / 2;
+	    for (size_t i = (n + 1) / 2; i > 0; i--)
+	      add_char (arg, p, cmd++, 1, true);
+	    /* Nobody types that outside of quotes, but programs write it for
+	       each double quote.  They want the rest to be literal, too. */
+	    if (n % 2 && !quote)
+	      typed = false;
+	  }
+	else
+	  {
+	    /* Before these, a backslash is special for glob(), too. */
+	    bool literal = quote || dos_spec || !next
+			   || !strchr ("?*[]{},!-", next);
+	    while (n-- > 0)
+	      add_char (arg, p, cmd++, 1, literal);
+	  }
+      }
+    else if (*cmd == '"' && quote != '\'')
+      {
+	if (quote && cmd[1] == '"')
+	  add_char (arg, p, cmd++, 1, true);
+	else
+	  quote ^= '"';
+	cmd++;
+      }
+    else if (*cmd == '\'' && typed && quote != '"'
+	     && (quote || strchr (cmd + 1, '\'')))
+      {
+	quote ^= '\'';
+	cmd++;
       }
     else
       {
-	char quote = *s;
-	while (*++s && *s != quote)
-	  {
-	    mbstate_t mbs = { 0 };
-	    if (dos_spec || *s != '\\')
-	      /* nothing */;
-	    else if (s[1] == quote || s[1] == '\\')
-	      s++;
-	    *p++ = '\\';
-	    size_t cnt = isascii (*s) ? 1 : mbrtowi (NULL, s, MB_CUR_MAX, &mbs);
-	    if (cnt <= 1 || cnt == (size_t)-1)
-	      *p++ = *s;
-	    else
-	      {
-		--s;
-		while (cnt-- > 0)
-		  *p++ = *++s;
-	      }
-	  }
-	if (*s == quote)
-	  p--;
-	if (*s == '\0')
-	    break;
+	mbstate_t mbs = { 0 };
+	size_t len = isascii (*cmd) ? 1 : mbrtowi (NULL, cmd, MB_CUR_MAX, &mbs);
+	if (len == 0 || len > (size_t) MB_CUR_MAX)
+	  len = 1;		/* not a valid character */
+	if (!quote && strchr ("?*[{}", *cmd))
+	  wild = true;
+	/* Between single quotes, two backslashes stand for one. */
+	if (cmd[0] == '\\' && cmd[1] == '\\' && !dos_spec)
+	  cmd++;
+	add_char (arg, p, cmd, len, quote);
+	cmd += len;
       }
 
-  *p = '\0';
+  if (pattern)
+    *(typed && wild ? p : pattern) = '\0';
+  if (*cmd)
+    cmd++;
+  *arg = '\0';
+  return cmd;
+}
 
+/* Perform a glob on PATTERN. */
+static int
+globify (const char *pattern, char **&argv, int &argc, int &argvlen)
+{
   glob_t gl;
   gl.gl_offs = 0;
 
-  /* Attempt to match the argument.  Return just word (minus quoting) if no match. */
+  /* Attempt to match the argument.  This returns the pattern (minus quoting) if
+     there is no match. */
   if (glob (pattern, GLOB_TILDE | GLOB_NOCHECK | GLOB_BRACE | GLOB_QUOTE, NULL, &gl) || !gl.gl_pathc)
     return 0;
 
   /* Allocate enough space in argv for the matched filenames. */
-  n = argc;
+  int n = argc;
   if ((argc += gl.gl_pathc) > argvlen)
     {
       argvlen = argc + 10;
@@ -292,56 +301,53 @@ globify (char *word, char **&argv, int &argc, int &argvlen)
 /* Build argv, argc from string passed from Windows.  */
 
 static void
-build_argv (char *cmd, char **&argv, int &argc, int winshell)
+build_argv (char *cmd, char **&argv, int &argc, bool winshell)
 {
   int argvlen = 0;
   int nesting = 0;		// monitor "nesting" from insert_file
+  char *file_end = NULL;	// where the command line goes on after a file
+  size_t cmd_len = 0;		// length of the command line from there on
+  char *pattern = winshell ? (char *) malloc (2 * strlen (cmd) + 1) : NULL;
+  /* strace and profiler set CYGWIN=noglob, and have their own way of quoting:
+     Backslashes are never special, and @file means just that. */
+  bool straced = !winshell && being_debugged ();
 
   argc = 0;
-  argvlen = 0;
   argv = NULL;
 
   /* Scan command line until there is nothing left. */
-  while (*cmd)
+  while (1)
     {
-      /* Ignore spaces */
-      if (issep (*cmd))
-	{
-	  cmd++;
-	  continue;
-	}
+      /* Ignore spaces.  Newlines only separate arguments in files. */
+      const char *seps = cmd < file_end ? " \t\n\r" : " \t";
+      cmd += strspn (cmd, seps);
+      if (!*cmd)
+	break;
 
-      /* Found the beginning of an argument. */
+      /* Found the beginning of an argument.  In the very first one, only double
+	 quotes are special. */
       char *word = cmd;
-      char *sawquote = NULL;
-      while (*cmd)
-	{
-	  if (*cmd != '"' && (!winshell || *cmd != '\''))
-	    cmd++;		// Skip over this character
-	  else
-	    /* Skip over characters until the closing quote */
-	    {
-	      sawquote = cmd;
-	      /* Handle quoting.  Only strip off quotes if the parent is
-		 a Cygwin process, or if the word starts with a '@'.
-		 In this case, the insert_file function needs an unquoted
-		 DOS filename and globbing isn't performed anyway. */
-	      cmd = quoted (cmd, winshell && argc > 0 && *word != '@');
-	    }
-	  if (issep (*cmd))	// End of argument if space
-	    break;
-	}
-      if (*cmd)
-	*cmd++ = '\0';		// Terminate `word'
+      bool at_file = argc && *cmd == '@' && !straced;
+      cmd = read_arg (cmd, seps, argc && !straced, argc ? pattern : NULL);
 
       /* Possibly look for @file construction assuming that this isn't
 	 the very first argument and the @ wasn't quoted */
-      if (argc && sawquote != word && *word == '@')
+      if (at_file)
 	{
-	  if (++nesting > MAX_AT_FILE_LEVEL)
-	    api_fatal ("Too many levels of nesting for %s", word);
+	  if (word >= file_end)
+	    {
+	      nesting = 0;
+	      cmd_len = strlen (cmd);
+	    }
 	  if (insert_file (word, cmd))
+	    {
+	      if (++nesting > MAX_AT_FILE_LEVEL)
+		api_fatal ("Too many levels of nesting for %s", word);
+	      file_end = strchr (cmd, '\0') - cmd_len;
+	      if (pattern)
+		pattern = (char *) realloc (pattern, 2 * strlen (cmd) + 1);
 	      continue;			// There's new stuff in cmd now
+	    }
 	}
 
       /* See if we need to allocate more space for argv */
@@ -352,13 +358,15 @@ build_argv (char *cmd, char **&argv, int &argc, int winshell)
 	}
 
       /* Add word to argv file after (optional) wildcard expansion. */
-      if (!winshell || !argc || !globify (word, argv, argc, argvlen))
+      if (!argc || !pattern || !*pattern
+	  || !globify (pattern, argv, argc, argvlen))
 	{
 	  debug_printf ("argv[%d] = '%s'", argc, word);
 	  argv[argc++] = word;
 	}
     }
 
+  free (pattern);
   if (argv)
     argv[argc] = NULL;
 
