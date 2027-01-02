@@ -25,17 +25,6 @@
 
 		BUG /foo\>$/ on "foo": no match, expected 0-3
 
-## `\<`, `\>` and \b treat Cyrillic and many other letters as no word characters
-
-- Line 925, medium, ran on Windows.
-- Problem: ISWORD() in regex2.h casts the character to unsigned char, so walk() tests only the low 8 bits of a wide character: U+043C becomes '<'. In UTF-8, backref() tests single bytes instead of characters (ISBOW, ISEOW, \b and \B). ISWORD() was right until commit 24f34edc2a5d replaced Cygwin's version with FreeBSD's; the BUGS section of regex.3 admits that word boundaries don't work properly in multibyte locales.
-- Example: In en_US.UTF-8, regexec() of `/\<мир/` on "мир": REG_NOMATCH, expected 0-6. `/\<b/` on "жb" matches 2-3, expected no match. `/(.)\1\>/` on "éé": REG_NOMATCH, expected 0-4.
-- Fix: In regex2.h, let ISWORD() use iswalnum((wint_t)(c)) again, but treat BADCHAR as no word character. In backref(), decode the characters before and after sp first.
-- Run: `./run regex-engine/iswalnum.c`
-- Printed:
-
-		BUG /\<мир/ on "мир": no match, expected 0-6
-
 ## REG_ICASE is ignored when a back reference is compared
 
 - Line 763, medium, ran on Windows.

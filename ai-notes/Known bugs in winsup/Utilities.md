@@ -36,13 +36,11 @@
 
 [Programs and details](../../prime/bugs/utils-strace/bugs.md)
 
-- 243 (high): strace removes all double quotes from the arguments of the program it starts. Fix: In winsup/cygwin/dcrt0.cc, let the !winshell branch of quoted() keep one quote when the closing quote is followed by another one, and go on looking for the closing quote. Tried with a changed DLL: all the tested arguments then arrived unchanged. [quotes.sh]
 - 311 (high): strace -p can't be interrupted with Ctrl+C, and killing it kills the traced process. Fix: In attach_process(), after DebugActiveProcess() has succeeded (before it, the call has no effect), call DebugSetProcessKillOnExit (FALSE) and SetConsoleCtrlHandler (NULL, FALSE). Tried with a changed strace.exe (strace-fix.patch): Ctrl+C then ends strace, and the process survives. Also in utils/profiler.cc. [detach.sh]
 - 262 (medium): Ctrl+C has no effect on a Cygwin program that strace runs in a terminal. Fix: In winsup/cygwin/pinfo.cc:114, only set PID_DEBUGGED if `being_debugged () && !strace.active ()`. With a DLL changed like that, Ctrl+C ended the sleep, and a shell's trap for INT ran. [ctrlc.sh]
 - 768 (medium): strace returns the raw exit code of whichever process ended last. Fix: Set res only if ev.dwProcessId == child_pid. Before ExitProcess(), turn a code below 0x10000 whose low byte is 0 and whose high byte is N into 128 + N. Also in utils/profiler.cc. [status.sh]
 - 821 (medium): strace -T always fails with "failed to toggle tracing". Fix: Pass pid instead of child_pid. In the DLL, let `__SIGSTRACE` (sigproc.cc:1548) clear `strace._active` if it is set, and otherwise call strace.activate(). [toggle.sh]
 - 616 (medium): strace -t prints the time since the program's start, not the time of day. Fix: At the first message of a child, set child->start_time to the local time as a FILETIME, minus usecs * 10. [timestamp.sh]
-- 235 (medium): strace replaces an argument @FILE with the contents of the file. Fix: Also quote arguments that begin with '@'. build_argv() doesn't expand those. Also in utils/profiler.cc. [atfile.sh]
 - 369 (medium): strace replaces characters outside of the ANSI codepage with ? in arguments and file names. Fix: Take the arguments from CommandLineToArgvW (GetCommandLineW ()), keep them as UTF-8, and use CreateProcessW() and `_wfopen()`. A manifest that sets activeCodePage to UTF-8 would also do on current Windows. Also in utils/profiler.cc. [ansi.sh]
 - 369 (medium): strace doesn't find programs like python3.12, and runs others than PATH says. Fix: If the name has no slash, look for NAME and NAME.exe in the directories of PATH first, and pass the full path to CreateProcess() as the name of the program. Also in utils/profiler.cc. [path.sh]
 - 242 (medium): strace merges or changes arguments of native programs that have backslashes before quotes. Fix: Double the backslashes before a quote and at the end of a quoted argument, but only if the program is a native one, because Cygwin's build_argv() takes backslashes literally under CYGWIN=noglob. Also in utils/profiler.cc. [native.sh]
@@ -146,7 +144,6 @@
 
 [Programs and details](../../prime/bugs/utils-setfacl/bugs.md)
 
-- 347 (high): setfacl recomputes the access mask when only default entries change, and vice versa. Fix: Let check_got_mask() also note whether the input has access entries and default entries. Recompute each mask only if the input has an entry of its kind. [other-mask.sh]
 - 516 (high): setfacl -m with a directory's first default entry sets a too small default mask. Fix: Call addmissing() before recompute_mask(), in the default case and in the Set case. [default-mask.sh]
 - 234 (medium): setfacl -m and -x change another user's entry if the uid is 2^31 or more. Fix: Make the parameter id of searchace() a uid_t, and compare it with (uid_t) -1 instead of id < 0, as searchace() in winsup/cygwin/sec/acl.cc does. [high-uid.sh]
 - 57 (medium): setfacl -f refuses octal permissions such as u::7. Fix: At the start of getperm(), cut the string at the first blank, tab, newline, carriage return or #: in[strcspn (in, " \t\n\r#")] = '\0'. [file-digits.sh]

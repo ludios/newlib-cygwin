@@ -19,7 +19,6 @@
 - 1421 (low): munlock() fails with EACCES if a page of the range isn't locked. Fix: On STATUS_NOT_LOCKED, unlock the range page by page, ignore that status for each page, and return 0. [munlock.c]
 - 1295 (low): mprotect() of pages beyond the end of a file returns -1 without setting errno. Fix: Set ret = true before the continue for attached records. [mprotecterr.c]
 - 1310 (low): mprotect() returns 0 although it failed for one of several mappings. Fix: Leave both loops after a failure. [mprotecterr.c]
-- 1292 (low): mprotect() succeeds for pages that munmap() has removed, and makes them accessible again. Fix: Before changing a record's pages, check them in page_map, and fail with ENOMEM if one isn't set. [mprotecterr.c]
 - 1339 (low): mprotect() of 0 bytes fails with EINVAL. Fix: Return 0 if len is 0, after checking the alignment of the address. [mprotecterr.c]
 - 1641 (low): mmap() fails with EAGAIN or EINVAL instead of ENOMEM when there is not enough memory. Fix: Without MAP_FIXED, set ENOMEM whenever the anonymous allocation fails; mmap() has checked the other arguments before. [mmaperr.c]
 - 927 (low): mmap() with descriptor -1 succeeds without MAP_ANONYMOUS instead of failing with EBADF. Fix: Remove the two special cases for fd == -1, so that the check for a valid descriptor sets EBADF. [mmaperr.c]
@@ -48,9 +47,7 @@
 
 - 337 (medium): dlsym() with a handle, also from dlopen(NULL), ignores the libraries that the module depends on. Fix: Treat the handle of the program (GetModuleHandle (NULL)) like RTLD_DEFAULT; Tried part out, and it works. For other handles, also search the DLLs in the import table of the module, as populate_deps() in dll_init.cc finds them. [dlsym_deps.c]
 - 255 (medium): dlopen("./NAME") loads a library from another directory if ./NAME doesn't exist. Fix: If have_dir is true and finder.find() fails, set errno to ENOENT and give up instead of using the fallback. (Tried.) [slash_search.c]
-- 296 (low): RTLD_NODELETE of a Windows DLL is forgotten after fork(). Fix: After dlls.alloc (..., DLL_NATIVE), set count of the returned record to INT_MIN if nodelete is set. (Tried.) [nodelete_native.c]
 - 53 (low): dlopen() of a name longer than about 65,480 characters ends the process. Fix: At the start of dlopen(), fail with ENAMETOOLONG if strlen (name) >= PATH_MAX. (Tried.) [long_name.c]
 - 257 (low): dlerror() says "No error" or something unrelated after dlopen() or dlsym() failed. Fix: Call set_errno (real_filename.error) before the break in dlopen(). For symbols that aren't found, let dlsym() pass its own text, such as "undefined symbol: NAME", to set_dl_error(), which ignores its argument now. [dlerror_text.c]
-- 286 (low): dlopen() and dlclose() in several threads lose a reference count, so dlclose() fails. Fix: Hold dlls.guard (true) around dlls.find() and the change of the count in both functions, but not around LoadLibraryW() and FreeLibrary(). Tried out: 0 of 39940 calls failed. [count_race.c]
 - 413 (low): In a child of fork() that used /var/run/cygfork, dladdr() returns the path of the hardlink. Fix: If dlls.find (hModule, true) has a record, convert its ntname with dlls.form_shortname() instead of calling GetModuleFileNameW(). (Tried.) [dladdr_fork.c]
 - 219 (low): dlopen("/libNAME.so") doesn't look for /cygNAME.dll in the root directory. Fix: If dirlen is 0, call finder.add_searchdir ("/.", 2) instead. (Tried.) [root_dir.c]

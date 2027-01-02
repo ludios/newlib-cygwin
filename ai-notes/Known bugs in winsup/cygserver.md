@@ -27,6 +27,5 @@
 
 - 1286 (medium): exec() after semop() with SEM_UNDO gives the semaphore back while the program still runs. Fix: When a Windows process ends, check whether its Cygwin PID lives on with another Windows PID. If so, set un_proc to the new one and watch that process (ipcexit_hookthread() in bsd_helper.cc) instead of applying the undo. [exec.c]
 - 893 (medium): semget() with IPC_CREAT | IPC_EXCL fails with EINVAL or EACCES instead of EEXIST. Fix: Move the check for IPC_CREAT and IPC_EXCL before ipcperm() and the check of nsems. [excl.c]
-- 829 (low): semctl(SETALL) that fails with ERANGE has changed some semaphores. Fix: Check all values in a loop of its own first, and goto done2 with ERANGE if one is too large. [setall.c]
 - 796 (low): semctl() with SETVAL or SETALL doesn't update sem_ctime. Fix: Add semaptr->sem_ctime = time (NULL) to SETVAL and SETALL after the values are set. [ctime.c]
 - Listed elsewhere: 655 (cygserver/sysv_msg.cc:459, perm.c), 1024 (cygserver/sysv_msg.cc:818, efault.c).

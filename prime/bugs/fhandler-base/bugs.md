@@ -147,17 +147,6 @@
 
 		BUG write () of an invalid address to a file: -1, Permission denied; expected -1, Bad address
 
-## write() of 2 GB or more in text mode returns 0 and writes nothing
-
-- Line 977, low, ran on Windows.
-- Problem: The text-mode part of write() stores the length in an int. From 2 GB on, that is negative, so the loop never runs and write() returns 0 without an error. A program that tries again with the rest of the data loops forever.
-- Example: write (fd, buf, 2UL << 30) after setmode (fd, O_TEXT) returns 0. It should write at least a part.
-- Fix: Make left_in_data ssize_t. (Tried.)
-- Run: `./run fhandler-base/text_2g.c`
-- Printed:
-
-		BUG write () of 2 GB in text mode to a nonblocking pipe: 0, No error; expected what fits
-
 ## read() in text mode mishandles the byte it read ahead after a '\r'
 
 - Line 919, low, ran on Windows.

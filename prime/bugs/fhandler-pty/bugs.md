@@ -2,39 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## write() of over 128 KB of lines to a master with echo hangs forever
-
-- Line 777, high, ran on Windows.
-- Problem: master::write() writes the echo of each character into a blocking pipe of 128 KB, which only read() of the same master empties. If one write() produces more echo than that, it waits for itself, with input_mutex held. O_NONBLOCK doesn't help, and SIGKILL doesn't end the process.
-- Example: On a new pty (canonical mode, echo), with a program that reads the slave: fcntl (master, F_SETFL, O_RDWR | O_NONBLOCK); write (master, lines, 200000). Actual: never returns. Expected: a short count or EAGAIN; Linux returns.
-- Fix: Before line_edit(), limit the number of bytes to what fits into the echo pipe (space_in_pipe (echo_w)), and return a short count or EAGAIN, or drop the echo that doesn't fit, as Linux does.
-- Run: `T=60 ./run fhandler-pty/echo-full.c`
-- Printed:
-
-		BUG: write() of 200000 bytes with O_NONBLOCK hangs (expected: returns), and SIGKILL doesn't end it
-
-## Lines written to a master are lost when 128 KB of input are waiting
-
-- Line 859, high, ran on Windows.
-- Problem: The pipe to the slave never blocks: if it is full, WriteFile() succeeds with 0 bytes written. accept_input() doesn't notice, goes on with the next line, and then puts back the wrong bytes, as if only the end were missing. What is put back is only sent at the next write() to the master.
-- Example: In canonical mode without echo, write 135093 bytes of numbered lines to the master until all are taken, then read the slave, e.g. a large paste into `cat > file`. Actual: write() takes everything, but only 131069 bytes arrive, and they are right only up to byte 130953. Expected: all lines, or a short count or EAGAIN from write().
-- Fix: In accept_input(), stop at the first line that wasn't written completely and put back exactly the rest. In master::write(), don't take more than fits in canonical mode either, and send the rest when the slave has read, as is done for raw mode.
-- Run: `T=60 ./run fhandler-pty/lost-lines.c`
-- Printed:
-
-		BUG: write() took 135093 of 135093 bytes, read() returned 131069, which are right up to byte 130953
-
-## tcdrain() on a terminal hangs until all typed input has been read
-
-- Line 5149, high, ran on Windows.
-- Problem: fhandler_pty_common::tcdrain() waits until get_handle() has no data. For a slave, that handle is its own input, not its output. So a program that calls tcdrain() while there is type-ahead waits for input that only it would read.
-- Example: Type a line before the program reads, then tcdrain (0). Actual: hangs as long as nobody reads the line. Expected: returns at once, because all output has been taken. tcdrain() of a master with unread output hangs, too; Linux returns.
-- Fix: Return 0 at once for ptys, as Linux does: what has been written is in the pipe already.
-- Run: `T=30 ./run fhandler-pty/tcdrain.c`
-- Printed:
-
-		BUG: tcdrain() of a slave with type-ahead hangs (expected: returns)
-
 ## Ctrl+D typed after a line that isn't read yet is lost; read() hangs
 
 - Line 840, high, ran on Windows.
@@ -45,17 +12,6 @@
 - Printed:
 
 		BUG: 1st read() of the slave: 4 (expected: 4), 2nd: waits (expected: 0, the end of file)
-
-## After dup() and close() of a master, its threads use the deleted fhandler
-
-- Line 4692, medium, ran on Windows.
-- Problem: The control thread and the forwarding thread keep a pointer to the fhandler of the first descriptor (p->master = this; also line 4704). If the program duplicates the master and closes the first descriptor, that object is deleted, but the threads go on using and changing it. The memory soon belongs to another fhandler.
-- Example: d = dup (m); close (m); open another pty m2/s2; write (m2, "abc", 3); tcflush (s, TCIFLUSH) on the first pty; write (m2, "def\n", 4); read s2. Actual: "def", because the flush deleted what was typed on the other terminal. Expected: "abcdef". tcflush() of the first pty also no longer deletes its own half-typed line.
-- Fix: Give the threads a pointer to the archetype, which lives as long as any descriptor is open, and keep the half-typed line (readahead) there, too.
-- Run: `T=30 ./run fhandler-pty/dup-other.c`
-- Printed:
-
-		BUG: the 2nd terminal reads "def" (expected: "abcdef")
 
 ## exec() of a Windows program after setsid() fails with EFAULT
 
@@ -266,16 +222,16 @@
 
 		BUG: TIOCGWINSZ in the background stops the process (expected: returns 0)
 
-## Duplicated master descriptors don't share the half-typed line and the packet mode
+## Duplicated master descriptors don't share the packet mode
 
 - Line 3068, low, ran on Windows.
-- Problem: The line being typed (readahead) and pktmode are members of each descriptor's fhandler instead of the terminal. After dup(), each descriptor has its own. What was written through one is missing from the line that is finished through the other, and TIOCPKT only works for the descriptor it was called with.
-- Example: d = dup (m); write (m, "abc", 3); write (d, "def\n", 4); read the slave. Actual: "def". Expected: "abcdef". ioctl (d, TIOCPKT, &one), then read (m): the first byte is data, not 0.
-- Fix: Keep the readahead buffer and pktmode of a master in its archetype, or in the shared tty for pktmode.
+- Problem: pktmode is a member of each descriptor's fhandler instead of the terminal. So after dup(), TIOCPKT only works for the descriptor it was called with.
+- Example: d = dup (m); ioctl (d, TIOCPKT, &one), then read (m). Actual: the first byte is data. Expected: 0.
+- Fix: Keep pktmode of a master in its archetype, as line() does with the line that is being edited, or in the shared tty.
 - Run: `T=30 ./run fhandler-pty/dup.c`
 - Printed:
 
-		BUG: the slave reads "def" (expected: "abcdef"), first byte in packet mode: 90 (expected: 0)
+		BUG: the first byte in packet mode is 90 (expected: 0)
 
 ## A terminal process with its own console ends up in its parent's console
 

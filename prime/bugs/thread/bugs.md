@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## pthread_mutex_timedlock() timing out during an unlock lets two threads own the mutex
-
-- Line 1848, high, ran on Windows.
-- Problem: unlock() decrements lock_counter, sees a waiter and sets the event. If that waiter has just timed out, lock() only decrements lock_counter again and returns ETIMEDOUT, so the event stays set although the mutex is free. At the next contention the waiter gets through at once, and two threads are inside; after that, lock_counter can stay off by one.
-- Example: Thread A unlocks a mutex in the same timer tick in which thread B's pthread_mutex_timedlock() times out. Then A locks it again, and B's pthread_mutex_lock() returns while A still has it, instead of waiting.
-- Fix: After a timeout, give up only with a compare-and-exchange from n to n - 1 while lock_counter > 1. If it is 1, the owner has already unlocked the mutex for this thread, so wait for the event and take the mutex. (Tried in a changed DLL: no failure in 1258 rounds.)
-- Run: `./run thread/timedlock.c`
-- Printed:
-
-		BUG: after 2 rounds and 2 timeouts, two threads had the mutex at the same time 1 times, expected 0
-
 ## Two threads' first use of a PTHREAD_RWLOCK_INITIALIZER lock creates two locks
 
 - Line 2444, high, ran on Windows.

@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## setfacl recomputes the access mask when only default entries change, and vice versa
-
-- Line 347, high, ran on Windows.
-- Problem: recompute_mask() recomputes both masks whenever they exist, without looking at which kind of entry the command changes. So adding or deleting a default entry resets the mask of the directory itself, which can undo an earlier chmod g-w or m::r-x. Changing an access entry resets the default mask in the same way. Linux only recomputes the mask of the ACL that was changed.
-- Example: A directory has u:Guest:rwx and mask::r-x, e.g. after chmod g-w. Then setfacl -m d:u:Administrator:r-- DIR changes the directory's own mask to rwx, so that Guest may write. Expected: mask::r-x stays.
-- Fix: Let check_got_mask() also note whether the input has access entries and default entries. Recompute each mask only if the input has an entry of its kind.
-- Run: `./run utils-setfacl/other-mask.sh`
-- Printed:
-
-		BUG: setfacl -m d:u:Administrator:r-- changes mask::r-x of the directory itself to mask::rwx, so Guest may write, expected mask::r-x
-
 ## setfacl -m with a directory's first default entry sets a too small default mask
 
 - Line 516, high, ran on Windows.

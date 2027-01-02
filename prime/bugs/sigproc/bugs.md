@@ -13,17 +13,6 @@
 
 		BUG: round 71355: 3 s after pthread_kill(), the handler hasn't run, as waitpid() is still waiting
 
-## A signal pending for one thread swallows the same signal for other threads
-
-- Line 1444, high, ran on Windows.
-- Problem: pending_signals::add() drops a standard signal if one with the same number is already in the queue, without comparing the target threads (sigtls). On Linux, each thread and the process have pending signals of their own. So pthread_kill() and kill() return 0, but the signal is lost.
-- Example: Thread A blocks SIGUSR1 and gets one with pthread_kill(). After that, pthread_kill (B, SIGUSR1) and kill (getpid (), SIGUSR1) never run the handler, although B and the main thread don't block it.
-- Fix: Only drop the packet if q->sigtls == pack.sigtls, too. Tried, and the program prints ok.
-- Run: `./run sigproc/threadpending.c`
-- Printed:
-
-		BUG: pthread_kill() to a thread that doesn't block SIGUSR1 returns 0, handler ran 0 times within 2 s (expected 1)
-
 ## With 1024 blocked signals pending, a process uses 100% CPU and ignores SIGKILL
 
 - Line 1493, medium, ran on Windows.

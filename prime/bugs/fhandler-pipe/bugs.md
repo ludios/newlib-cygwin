@@ -46,17 +46,6 @@
 
 		BUG Killed: kill() = 0, process still runs after 3 s
 
-## read() and nonblocking write() on a pipe go wrong with lengths of 4 GiB
-
-- Line 327, medium, ran on Windows.
-- Problem: The length is cast to ULONG, so 4 GiB (or whatever is left, if that is a multiple of it) becomes 0. raw_read() then reads 0 bytes again and again at 100 % CPU, and not even SIGKILL ends it. In raw_write() (line 567), nothing is written at first, but the 40 bytes in io.Information, which are left over from NtQueryInformationFile(), count as written, so the data goes out from offset 40 on.
-- Example: write (fd, buf, 1UL << 32) on an empty nonblocking pipe: returned 65576, but the pipe got 65536 bytes, which begin with buf[40]. read (fd, buf, 1UL << 32) from a pipe with 3 bytes never returns (read_4gib.c). Expected: the true count, and 3.
-- Fix: Limit len1 to 0x7ffff000 before the cast, in both functions, as Linux limits each read() and write().
-- Run: `T=40 ./run fhandler-pipe/write_4gib.c; T=40 ./run fhandler-pipe/read_4gib.c`
-- Printed:
-
-		BUG nonblocking write() returned 65576, but the pipe got 65536 bytes, of which 0 are right; BUG read() didn't return within 6 s, not even after SIGALRM; expected 3
-
 ## read() hangs on another process's pipe opened through /proc/PID/fd/N
 
 - Line 189, medium, ran on Windows.

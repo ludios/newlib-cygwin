@@ -31,11 +31,7 @@
 
 [Programs and details](../../prime/bugs/fhandler-pty/bugs.md)
 
-- 777 (high): write() of over 128 KB of lines to a master with echo hangs forever. Fix: Before line_edit(), limit the number of bytes to what fits into the echo pipe (space_in_pipe (echo_w)), and return a short count or EAGAIN, or drop the echo that doesn't fit, as Linux does. [echo-full.c]
-- 859 (high): Lines written to a master are lost when 128 KB of input are waiting. Fix: In accept_input(), stop at the first line that wasn't written completely and put back exactly the rest. In master::write(), don't take more than fits in canonical mode either, and send the rest when the slave has read, as is done for raw mode. [lost-lines.c]
-- 5149 (high): tcdrain() on a terminal hangs until all typed input has been read. Fix: Return 0 at once for ptys, as Linux does: what has been written is in the pipe already. [tcdrain.c]
 - 840 (high): Ctrl+D typed after a line that isn't read yet is lost; read() hangs. Fix: Queue the EOF in order with the data, e.g. as a message of 0 bytes in the pipe, which transfers messages anyway, and let read() return 0 when it takes that message. [eof.c]
-- 4692 (medium): After dup() and close() of a master, its threads use the deleted fhandler. Fix: Give the threads a pointer to the archetype, which lives as long as any descriptor is open, and keep the half-typed line (readahead) there, too. [dup-other.c]
 - 5170 (medium): exec() of a Windows program after setsid() fails with EFAULT. Fix: Check cygheap->ctty for NULL before using it in replace_nat_handles(). [setsid.c]
 - 2619 (medium): Slave can't be opened after the process that opened the master exits or execs. Fix: When the owner closes the master or execs, and other handles of it remain, let another process that has it open (at the latest when it reads or writes, or in fixup_after_exec()) become master_pid and start the two threads. [opener.c]
 - 4888 (medium): Type-ahead before or during a Windows program ends in "TP_NUM_C_BUFS too small". Fix: Call tp.c_get() for mbbuf once, before the loops. [transfer.c]
@@ -55,7 +51,7 @@
 - 1770 (medium): tcflush() hangs after tcflow (TCIOFF). Fix: Only wait for input_stopped if ptr isn't NULL, i.e. not in tcflush(). The same goes for the EAGAIN with O_NONBLOCK in line 1762. [tcioff.c]
 - 2316 (medium): chmod() and chown() of a terminal fail with ENOENT until somebody opens it. Fix: Treat a missing "inuse" event as all right, and skip it in fch_set_sd(). open() should then create it with the permissions of input_available_event instead of always 0620. [chmod.c]
 - 2114 (medium): With stty tostop, TIOCGWINSZ and FIONREAD stop a background process. Fix: Remove this block, and use bg_check (-SIGTTOU) only for the ioctls that change the terminal, such as TCXONC, TCFLSH and TIOCSPGRP. [tostop.c]
-- 3068 (low): Duplicated master descriptors don't share the half-typed line and the packet mode. Fix: Keep the readahead buffer and pktmode of a master in its archetype, or in the shared tty for pktmode. [dup.c]
+- 3068 (low): Duplicated master descriptors don't share the packet mode. Fix: Keep pktmode of a master in its archetype, as line() does with the line that is being edited, or in the shared tty. [dup.c]
 - 5113 (low): A terminal process with its own console ends up in its parent's console. Fix: Take over upstream's commit c49a076dbcae, which goes back to a process in the own console. It has a side effect, see [Known bugs in winsup](../Known%20bugs%20in%20winsup.md). (Fixed upstream.) [console.c]
 - 2148 (low): FIONREAD counts only the first line or key, and no echo. Fix: For FIONREAD, use the total number of bytes from PeekNamedPipe() (navail), and for the master add that of echo_r. [fionread.c]
 - 941 (low): read() on a master can say EIO although the last output is still there. Fix: If hit_eof() is true, call bytes_available() for both pipes once more, and only return EIO if they are still empty. [eio.c]

@@ -24,17 +24,6 @@
 
 		BUG: dlopen ("./cygz.dll") in an empty directory returned 0x3fd9a0000 (/usr/bin/cygz.dll), expected NULL
 
-## RTLD_NODELETE of a Windows DLL is forgotten after fork()
-
-- Line 296, low, ran on Windows.
-- Problem: When dlopen() makes the record of a DLL that isn't a Cygwin DLL, it ignores RTLD_NODELETE, so the count is 1 and not INT_MIN. The child therefore doesn't pin the DLL again, and its dlclose() unloads it, while function pointers may still point into it. In the parent, a second dlclose() after two calls of dlopen() is fine, but only because the second dlopen() sets INT_MIN.
-- Example: dlopen ("/cygdrive/c/Windows/System32/version.dll", RTLD_LAZY | RTLD_NODELETE), fork(), and dlclose() in the child: the DLL is gone. Expected: it stays loaded, as in the parent.
-- Fix: After dlls.alloc (..., DLL_NATIVE), set count of the returned record to INT_MIN if nodelete is set. (Tried.)
-- Run: `./run dlfcn/nodelete_native.c`
-- Printed:
-
-		BUG: in the child, after dlclose() = 0, version.dll is unloaded, expected loaded
-
 ## dlopen() of a name longer than about 65,480 characters ends the process
 
 - Line 53, low, ran on Windows.
@@ -56,17 +45,6 @@
 - Printed:
 
 		BUG: after dlsym (RTLD_DEFAULT, "no_such_symbol"), dlerror() returned "No error"
-
-## dlopen() and dlclose() in several threads lose a reference count, so dlclose() fails
-
-- Line 286, low, ran on Windows.
-- Problem: dlopen() and dlclose() search the list of DLLs and change d->count without dlls.guard() or atomic operations. If two threads change the count of the same DLL at once, one change is lost. Then a later dlclose() fails with ENOENT, and the DLL is never unloaded.
-- Example: 12 threads call dlopen ("/usr/bin/cygz.dll", RTLD_LAZY) and dlclose() in a loop: one of about 10000 calls of dlclose() returns -1. Expected: none.
-- Fix: Hold dlls.guard (true) around dlls.find() and the change of the count in both functions, but not around LoadLibraryW() and FreeLibrary(). Tried out: 0 of 39940 calls failed.
-- Run: `T=60 ./run dlfcn/count_race.c`
-- Printed:
-
-		BUG: 1 of 7120 calls of dlclose() failed, expected 0
 
 ## In a child of fork() that used /var/run/cygfork, dladdr() returns the path of the hardlink
 

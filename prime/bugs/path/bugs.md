@@ -156,17 +156,6 @@
 
 		BUG: realpath ("//localhost/C$/b/path/test/s/link/../tmp") = NULL, No such file or directory, expected /tmp
 
-## cygwin_conv_path (CCP_WIN_A_TO_POSIX) fails with errno 0
-
-- Line 4055, low, ran on Windows.
-- Problem: If conv_to_posix_path() fails, this case sets errno to p.error, which nobody has set, so it is 0, instead of to the local variable error. CCP_WIN_W_TO_POSIX does it right.
-- Example: cygwin_conv_path (CCP_WIN_A_TO_POSIX, `"\\\\?\\Volume{...}\\x"`, buf, size). Actual: -1 with errno 0. Expected: -1 with EINVAL.
-- Fix: Write set_errno (error) instead of set_errno (p.error).
-- Run: `./run path/small.c 12`
-- Printed:
-
-		BUG: cygwin_conv_path (CCP_WIN_A_TO_POSIX, "\\\\?\\Volume{...}\\x") = -1, errno 0, expected EINVAL
-
 ## cygpath -w x:y prints X:y, a path on drive X:, for the file x:y
 
 - Line 440, low, ran on Windows.

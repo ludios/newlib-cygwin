@@ -2,18 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## mtx_timedlock() that times out while the owner unlocks lets two threads hold the mutex
-
-- Line 87, high, ran on Windows. The list has it at winsup/cygwin/thread.cc:1848, because [that file](../thread/bugs.md) has the same bug.
-- Problem: The cause is in pthread_mutex::lock() in winsup/cygwin/thread.cc. If the wait times out, but the owner unlocks before the waiter has taken back its count in lock_counter, unlock() still sees a waiter and sets the event, and then the waiter leaves without consuming it. The event stays set on a free mutex, so the next thread that has to wait gets the mutex at once, although another thread holds it.
-- Example: Three threads call mtx_timedlock() on one mutex with timeouts of 0 to 3 ms, hold it for 0 to 3 ms, and unlock it. Actual: within about a second, several threads are in the critical section at once. Expected: never more than one, as on Linux, and as with a DLL that has the fix (0 times in 15 s).
-- Fix: In pthread_mutex::lock() in thread.cc, after a timeout, decrement lock_counter with InterlockedCompareExchange() only while it is greater than 1. If it is 1, the owner has just unlocked the mutex and the event is or will be set for this thread, so wait for the event without a timeout, take the mutex and return 0.
-- Also in: thread.cc
-- Run: `T=60 ./run libc-mtx/timedrace.c`
-- Printed:
-
-		BUG: 72 times, a thread got the mutex while another one had it, expected 0 (800 locks, 83 timeouts, 1.1 s)
-
 ## mtx_init() leaks its mutex attribute object, 32 bytes per call
 
 - Line 65, medium, ran on Windows.

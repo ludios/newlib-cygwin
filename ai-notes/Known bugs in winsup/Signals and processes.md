@@ -47,7 +47,6 @@
 - 56 (medium): signal (sig, SIG_IGN) doesn't discard a pending signal. Fix: Call sig_clear (sig, true) in signal(), too, and in both functions for every signal whose default action is to ignore it, if the action becomes SIG_DFL. [signal_ign_pending.c]
 - 411 (medium): abort() leaves all other signals blocked if the SIGABRT handler uses longjmp(). Fix: Start from `_my_tls.sigmask` instead of sigfillset(), and only remove SIGABRT. [abort_mask.c]
 - 226 (medium): sigprocmask (how, &m, &m) uses the old mask as the new one. Fix: Copy `*set` to a local variable before writing `*oldset`. [sigprocmask_same.c]
-- 643 (medium): sigwaitinfo() with an invalid info pointer hangs, and the process can't be killed. Fix: Copy infodata to a local variable under the lock, and to `*info` after unlocking. [sigwaitinfo_efault.c]
 - 769 (medium): After SS_DISABLE, sigaltstack() doesn't report SS_DISABLE, so restoring that state fails with ENOMEM. Fix: Set me.altstack.ss_flags to SS_DISABLE there, as `_cygtls::init_thread()` does. [sigaltstack_misc.c]
 - 458 (low): sigaction() adds the signal itself to the sa_mask that it returns later. Fix: Leave sa_mask as it is, and add the signal to deltamask in `_cygtls::interrupt_setup()` (exceptions.cc) if SA_NODEFER isn't set. Swap lines 475 and 476. [sigaction_old.c]
 - 760 (low): sigaltstack() in a handler on the alternate stack succeeds instead of failing with EPERM. Fix: Compare the address of a local variable with the stack before changing it, as is done for oss. [sigaltstack_misc.c]
@@ -56,14 +55,13 @@
 - 577 (low): sigpause() (XSI version) with an invalid signal waits instead of failing with EINVAL. Fix: Return -1 if sigdelset() fails. [sigpause_invalid.c]
 - 92 (low): clock_nanosleep() accepts clocks that don't exist, and then uses an uninitialized time. Fix: Return EINVAL if get_clock (clk_id) is NULL. [clock_invalid.c]
 - 343 (low): kill (INT_MIN, sig) signals every process, and killpg (-pid, sig) signals the process pid. Fix: Return ESRCH for INT_MIN in kill0(), and EINVAL for a negative group in killpg(). [kill_group.c]
-- Listed elsewhere: 136 (exceptions.cc:880, pause_stop.c), 460 (posix_timer.cc:171, coalesced.c), 275 (sigproc.cc:677, killperm.c), 748 (sigproc.cc:1493, queuefull.c), 558 (exceptions.cc:1417, sigsusp_mask.c), 640 (posix_timer.cc:544, deletepending.c).
+- Listed elsewhere: 136 (exceptions.cc:880, pause_stop.c), 275 (sigproc.cc:677, killperm.c), 748 (sigproc.cc:1493, queuefull.c), 558 (exceptions.cc:1417, sigsusp_mask.c).
 
 ## winsup/cygwin/sigproc.cc
 
 [Programs and details](../../prime/bugs/sigproc/bugs.md)
 
 - 308 (high): waitpid() misses a signal that arrives just before it waits; even SIGKILL fails then. Fix: In PROC_WAIT, set clearing = `!!_my_tls.current_sig` instead of false, after linking the waiter and under the lock. Tried: 3 runs of 20 s were ok, and also the run with the Sleep(). [waitrace.c]
-- 1444 (high): A signal pending for one thread swallows the same signal for other threads. Fix: Only drop the packet if q->sigtls == pack.sigtls, too. Tried, and the program prints ok. [threadpending.c]
 - 1493 (medium): With 1024 blocked signals pending, a process uses 100% CPU and ignores SIGKILL. Fix: Always read the pipe, keep some slots of sigs[] for standard signals and SIGKILL, and drop what doesn't fit. Let sig_send() return -1 with EAGAIN if the queue or the pipe is full. Also reported for signal.cc:748. [queuefull.c]
 - 338 (medium): waitpid() hangs with WCONTINUED, and with WUNTRACED if SA_NOCLDSTOP is set. Fix: In proc_waiter() (pinfo.cc), replace the two `continue` for stopped and continued children by something that also runs proc_subproc (PROC_CLEARWAIT, 0), and send SIGCHLD with CLD_CONTINUED unless SA_NOCLDSTOP is set. Also reported for pinfo.cc:1294. [waitcont.c]
 - 1576 (medium): sigpending() and poll() on a signalfd don't work with real-time signals. Fix: Make `bit` a sigset_t in both cases, and in sig_send() return `pending` directly instead of assigning it to the int rc. [rtpending.c]
@@ -133,17 +131,9 @@
 
 [Programs and details](../../prime/bugs/posix_timer/bugs.md)
 
-- 171 (high): Interval timer silently stops forever once one of its queued signals is discarded. Fix: In sigproc.cc, call disarm_overrun_event() of the timer whenever pending_signals::add() or pending_signals::clear() discards a packet with SI_TIMER. Together with sending the signal outside of srwlock (see the deadlock below), this made both programs print ok with a changed DLL. Also reported for signal.cc:460. [coalesced.c]
-- 544 (high): Signal still pending after timer_delete() makes the DLL use the freed timer. Fix: Keep a list of the living timers under a global lock, and let the three callers of disarm_overrun_event() look up si_tid in it first, holding the lock during the call. Or remove the timer's packets from the signal queue and from each thread's infodata in timer_delete(). Also reported for signal.cc:640. [deletepending.c]
-- 50 (high): SIGEV_THREAD timer keeps a pointer to the program's attributes; later timer_delete() hangs. Fix: Copy the attributes into the timer_tracker in timer_create(), with the detach state set to PTHREAD_CREATE_DETACHED. If pthread_create() fails, disarm the overrun count and go on like after a successful call, instead of returning with the lock held. [attr.c]
-- 106 (medium): timer_delete() while a SIGEV_THREAD thread starts: thread uses the freed timer and crashes. Fix: Pass the thread its own copy of the function and the value, and let the timer live until the thread has called disarm_overrun_event(), e.g. with a reference count in timer_tracker. [notifydelete.c]
 - 35 (medium): timer_settime() hangs if two threads re-arm the same timer at the same time. Fix: Hold a second SRWLOCK during the whole of settime(), and in the destructor, so that only one thread at a time cancels and re-arms. With such a DLL, 2 * 338970 calls went through without a hang. [tworearm.c]
-- 182 (medium): Deadlock of signal thread and timer thread; not even SIGKILL ends the process. Fix: In thread_func(), do the bookkeeping for one-shot timers first, release srwlock, and only then call sig_send(). With such a DLL, the program did all 500000 calls. [ignlock.c]
 - 254 (medium): timer_gettime() and getitimer() return negative remaining times. Fix: If the remaining time of an armed timer isn't positive, return the smallest time (1 ns, or 1 us for getitimer()), as Linux does. Also in timerfd.cc. [negative.c]
 - 347 (medium): Timers with a huge time, such as LONG_MAX seconds, expire at once. Fix: Limit tv_sec of both times before the conversion, to a value that leaves room for adding the current time and FACTOR. Release srwlock on the error paths of settime(), too. Also in timerfd.cc. [never.c]
-- 43 (medium): timer_gettime() returns garbage for a timer that was never armed. Fix: Clear time_spec in the constructor. [fresh.c]
-- 200 (medium): Each expiration of a SIGEV_THREAD timer without attributes leaks 80 bytes. Fix: Call pthread_attr_destroy (&default_attr) after pthread_create(). Or create the detached attributes only once, in timer_create(). [leak.c]
-- 182 (medium): Timer armed before exec kills the new program if a Windows program started the process. Fix: In thread_func(), don't notify if have_execed is set, unless the timer is itimer_tracker. For that one, whose alarm should survive exec, don't send SI_TIMER with a pointer, but e.g. SI_KERNEL. [execstub.c]
 - 290 (low): Invalid pointer in timer_gettime() or timer_settime() leaves the timer locked; wrong errno. Fix: Fill a local itimerspec under the lock, and copy it to the program's memory after releasing the lock. Copy the new value before taking the lock, and set ret to -EFAULT in settime()'s `__except`. [efault.c]
 - 437 (low): timer_create() accepts invalid clocks, signals and notification types. Fix: Fail with EINVAL if get_clock (clock_id) is NULL, if sigev_notify is none of the three values, or if it is SIGEV_SIGNAL and sigev_signo isn't between 1 and `_NSIG` - 1. [create.c]
 - 405 (low): With more than about 60 armed timers, each timer_settime() leaks a thread handle. Fix: In cygthread::simplestub(), if the function has called auto_release() (func is NULL), close h and free the cygthread before the thread ends. [handles.c]

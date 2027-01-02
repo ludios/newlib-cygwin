@@ -48,29 +48,3 @@ next_message (int fd)
     p[n] = 0;
   return p;
 }
-
-/* Runs f in a child process and returns its wait status.  */
-static int
-in_child (void (*f) (int), int arg)
-{
-  pid_t pid = fork ();
-  if (!pid)
-    {
-      f (arg);
-      _exit (0);
-    }
-  int st;
-  waitpid (pid, &st, 0);
-  return st;
-}
-
-static const char *
-status_text (int st)
-{
-  static char buf[100];
-  if (WIFSIGNALED (st))
-    snprintf (buf, sizeof buf, "was killed by signal %d (%s)", WTERMSIG (st), strsignal (WTERMSIG (st)));
-  else
-    snprintf (buf, sizeof buf, "ended with status %d", WEXITSTATUS (st));
-  return buf;
-}

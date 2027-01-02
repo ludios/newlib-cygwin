@@ -35,17 +35,6 @@
 
 		ipcperm() says: if (mode & IPC_M) return (p->uid != perm->cuid && p->uid != perm->uid) ? EACCES : 0; semctl() returns that unchanged, and the DLL puts it into errno.
 
-## semctl(SETALL) that fails with ERANGE has changed some semaphores
-
-- Line 829, low, ran on Windows.
-- Problem: SETALL checks each value just before it stores it. If a later one is larger than SEMVMX, the earlier ones are already set, and the undo entries of all processes for this set are deleted, although semctl() fails. Linux checks all values first and then changes nothing.
-- Example: A set with the values 1 2 3, then SETALL of 7 8 40000: it returns ERANGE, but GETALL returns 7 8 3, expected 1 2 3.
-- Fix: Check all values in a loop of its own first, and goto done2 with ERANGE if one is too large.
-- Run: `./run cygserver-sysv_sem/setall.c`
-- Printed:
-
-		BUG: SETALL of 7 8 40000: -1 (Numerical result out of range), then the values are 7 8 3, expected -1 (Numerical result out of range) and 1 2 3
-
 ## semctl() with SETVAL or SETALL doesn't update sem_ctime
 
 - Line 796, low, ran on Windows.

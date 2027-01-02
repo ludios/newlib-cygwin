@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## strace removes all double quotes from the arguments of the program it starts
-
-- Line 243, high, ran on Windows.
-- Problem: make_command_line() writes a quote inside a quoted argument as two quotes. strace also sets CYGWIN=noglob, and in that mode quoted() in winsup/cygwin/dcrt0.cc (the `if (!winshell)` branch) simply removes pairs of quotes and doesn't know "". So the traced Cygwin program silently gets other arguments than without strace.
-- Example: strace -o /dev/null printf '%s' '{"a": "b c"}' prints {a: b c}, expected {"a": "b c"}. Also, strace bash -c 'echo "a b"' prints "a b" with one space.
-- Fix: In winsup/cygwin/dcrt0.cc, let the !winshell branch of quoted() keep one quote when the closing quote is followed by another one, and go on looking for the closing quote. Tried with a changed DLL: all the tested arguments then arrived unchanged.
-- Run: `./run utils-strace/quotes.sh`
-- Printed:
-
-		BUG: strace printf %s '{"a": "b  c"}' printed {a: b  c}, expected {"a": "b  c"}
-
 ## strace -p can't be interrupted with Ctrl+C, and killing it kills the traced process
 
 - Line 311, high, ran on Windows.
@@ -69,18 +58,6 @@
 - Printed:
 
 		BUG: strace -t printed 00:00:00, expected about 13:02:05
-
-## strace replaces an argument @FILE with the contents of the file
-
-- Line 235, medium, ran on Windows.
-- Problem: make_command_line() only quotes arguments with white space or quotes. Cygwin's build_argv() replaces an unquoted @FILE on a command line from a Windows program with the words in that file, if it exists. So the traced program gets other arguments than without strace.
-- Example: echo one two > atfile; strace printf '[%s]' @atfile prints [one][two], expected [@atfile]. In the same way, strace curl -d @data.json URL would get the contents as arguments.
-- Fix: Also quote arguments that begin with '@'. build_argv() doesn't expand those.
-- Also in: utils/profiler.cc
-- Run: `./run utils-strace/atfile.sh`
-- Printed:
-
-		BUG: strace printf '[%s]' @atfile printed [one][two], expected [@atfile]
 
 ## strace replaces characters outside of the ANSI codepage with ? in arguments and file names
 

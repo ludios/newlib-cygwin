@@ -6,7 +6,6 @@
 
 [Programs and details](../../prime/bugs/thread/bugs.md)
 
-- 1848 (high): pthread_mutex_timedlock() timing out during an unlock lets two threads own the mutex. Fix: After a timeout, give up only with a compare-and-exchange from n to n - 1 while lock_counter > 1. If it is 1, the owner has already unlocked the mutex for this thread, so wait for the event and take the mutex. (Tried in a changed DLL: no failure in 1258 rounds.) Also reported for libc/mtx.c:87. [timedlock.c]
 - 2444 (high): Two threads' first use of a PTHREAD_RWLOCK_INITIALIZER lock creates two locks. Fix: When called for a static initializer, check is_initializer (rwlock) again after taking rwlock_initialization_lock, and do nothing if it isn't one anymore. (Tried in a changed DLL: 0 of 5000.) [rwinit.c]
 - 2885 (high): sem_timedwait() returns the error number instead of -1 and doesn't set errno. Fix: In semaphore::clockwait(), replace `return err` by set_errno (err) and return -1, and do the same with EINVAL after the `__except`. (The first part was tried in a changed DLL and works.) [semtimed.c]
 - 561 (high): Process crashes and loses buffered output if the last thread to end is detached. Fix: Delete the object only after the decrement of threadcount has shown that other threads remain, and then set `_my_tls.tid` to the null pthread. (Tried.) [detachexit.c]
@@ -48,7 +47,7 @@
 
 - 65 (medium): mtx_init() leaks its mutex attribute object, 32 bytes per call. Fix: Call pthread_mutexattr_destroy(&attr) after pthread_mutex_init(), also if settype or init failed. FreeBSD's current lib/libstdthreads/mtx.c does exactly this. [attrleak.c]
 - 43 (low): mtx_destroy() of a mutex that is still locked silently leaks it and its handle. Fix: Maybe none, as C doesn't allow it. Don't unlock the mutex if pthread_mutex_destroy() returns EBUSY, because another thread may own it. [destroylocked.c]
-- Listed elsewhere: 87 (thread.cc:1848, timedlock.c), 87 (thread.cc:2385, farfuture.c).
+- Listed elsewhere: 87 (thread.cc:2385, farfuture.c).
 
 ## winsup/cygwin/posix_ipc.cc
 
@@ -90,16 +89,12 @@
 
 - 453 (high): Queued AIOs are finished twice: double notifications, results reported before the data is there. Fix: Keep the return value of asyncread()/asyncwrite() in a local variable in aioworker(), and if it isn't -1, just continue: aiowaiter() finishes every AIO that was started. With this change in the DLL, twice.c, stale.c and lost.c printed ok. [twice.c]
 - 781 (high): aio_suspend() and lio_listio(LIO_WAIT) don't wait for the AIOs. Fix: Drop the aio_liocb condition, and wait for an event or condition variable that is signalled whenever an AIO is finished or cancelled, interruptible by signals, instead of sigtimedwait(). lio_listio() must then also handle the return value -1, which it would use as an index (996). [suspend.c]
-- 236 (high): A finished struct aiocb is still used: crash or hang if freed, EAGAIN if reused. Fix: In aiowaiter() and aioworker(), copy aio_sigevent and aio_liocb and release the slot first, then set aio_rbytes and, as the last access, aio_errno, and only then notify with the copies. [uaf.c]
 - 498 (high): aio_read() on a pipe or socket counts as finished while it still waits for data. Fix: Keep the error of asyncread()/asyncwrite() in a local variable, and leave aio_errno at EINPROGRESS until the synchronous read() or write() is done. [pipe.c]
 - 685 (high): SIGEV_THREAD never calls the function if sigev_signo is 0. Fix: Only do this if sigev_notify is SIGEV_SIGNAL (which is 0, so a zeroed sigevent still doesn't signal). Tried in a changed DLL: thread0.c printed ok. [thread0.c]
-- 197 (high): aio_read() or aio_write() after lio_listio() changes freed memory through an old aio_liocb. Fix: Let aio_read() and aio_write() set aio_liocb to NULL, and lio_listio() call an internal function that takes the list as an argument. [liststale.c]
-- 933 (high): lio_listio(LIO_NOWAIT) keeps a pointer to the caller's sigevent, which may be gone later. Fix: Store a copy of `*sig` in the allocated block. struct `__liocb` is in the public aio.h, but only the DLL allocates it, so it can grow. [listsig.c]
 - 600 (high): aio_cancel() returns AIO_ALLDONE for AIOs in progress, and for a closed descriptor. Fix: Check the descriptor first. After the loop, return AIO_NOTCANCELED if a slot in evt_aiocbs belongs to a matching AIO that isn't done; a worker must mark what it has taken from the queue, too. [cancel2.c]
 - 558 (medium): aio_cancel() crashes if the process hasn't used another aio function before. Fix: If aioinitialized isn't negative, call aioinit(), or return AIO_ALLDONE after checking the descriptor. [cancel.c]
 - 238 (medium): aio_read() at the end of a file fails with ENODATA instead of returning 0. Fix: Treat STATUS_END_OF_FILE in aiowaiter() as success with 0 bytes, as fhandler_disk_file::pread() does. Tried in a changed DLL: eof.c printed ok. [eof.c]
 - 710 (medium): An AIO that fails to start stays in progress forever, and 8 of them block all AIO. Fix: In asyncread() and asyncwrite(), release the slot if pread()/pwrite() fails without having set the event, and in the default: branches of aio_read() and aio_write() (900) store the error in aio_errno. [slotleak.c]
-- 958 (medium): lio_listio(LIO_NOWAIT) never notifies if one of its AIOs fails or is cancelled. Fix: Move the code that decrements lio_count and notifies at 0 into a function, and also call it for failed, skipped and cancelled AIOs. Start with a count of nent + 1, and drop the extra one at the end of lio_listio(). [listfail.c]
 - 641 (medium): aio_fsync() ignores earlier aio_write()s, never notifies, and can leave an old error. Fix: Queue it as an operation of its own, which a worker runs once all earlier AIOs of the descriptor are done, and finish it like the others: set aio_rbytes and aio_errno, then notify. [fsync.c]
 - 426 (medium): Several aio_write()s to one pipe or socket can arrive in the wrong order. Fix: Let a worker skip queued AIOs whose descriptor another worker is using for a synchronous read() or write(), so that there is one at a time per descriptor, in the order of the queue. [order.c]
 - 999 (medium): lio_listio(LIO_WAIT) returns 0 although one of the AIOs failed. Fix: After waiting, return -1 with EIO if aio_error() of any AIO in the list isn't 0. This needs the fixes for aiosuspend() and for AIOs that fail to start. [waiterr.c]

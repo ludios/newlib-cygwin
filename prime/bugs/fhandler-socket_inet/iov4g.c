@@ -1,4 +1,4 @@
-/* readv() and writev() on a socket with a buffer of exactly 4 GiB */
+/* recvmsg() on a socket with a buffer of exactly 4 GiB */
 #include "net.h"
 #include <sys/mman.h>
 int main (void)
@@ -12,10 +12,8 @@ int main (void)
   tcp_pair (p);
   send (p[0], "hello", 5, 0);
   struct iovec io = { b, size };
+  struct msghdr msg = { .msg_iov = &io, .msg_iovlen = 1 };
   alarm (20);
-  ssize_t n = readv (p[1], &io, 1);
-  printf ("%s: readv() = %zd, expected 5 (0 means EOF) %s\n", n == 5 ? "ok" : "BUG", n, n < 0 ? strerror (errno) : "");
-  fcntl (p[0], F_SETFL, O_NONBLOCK);
-  n = writev (p[0], &io, 1);
-  printf ("%s: writev() = %zd, expected > 0 %s\n", n > 0 ? "ok" : "BUG", n, n < 0 ? strerror (errno) : "");
+  ssize_t n = recvmsg (p[1], &msg, 0);
+  printf ("%s: recvmsg() = %zd, expected 5 (0 means EOF) %s\n", n == 5 ? "ok" : "BUG", n, n < 0 ? strerror (errno) : "");
 }

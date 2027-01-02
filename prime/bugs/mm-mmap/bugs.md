@@ -145,17 +145,6 @@
 
 		BUG: mprotect() of a read-only file and anonymous memory = 0, then writing to the file's page gets signal 11, expected -1
 
-## mprotect() succeeds for pages that munmap() has removed, and makes them accessible again
-
-- Line 1292, low, ran on Windows.
-- Problem: match() only compares addresses and ignores page_map, which knows the pages that were unmapped. So mprotect() works on them as if they were still mapped. Linux fails with ENOMEM.
-- Example: p = mmap(2 pages, anonymous); munmap(p + page, page); mprotect(p + page, page, PROT_READ|PROT_WRITE) = 0, and writing there works, expected -1 ENOMEM and SIGSEGV.
-- Fix: Before changing a record's pages, check them in page_map, and fail with ENOMEM if one isn't set.
-- Run: `./run mm-mmap/mprotecterr.c`
-- Printed:
-
-		BUG: mprotect() after munmap() = 0, then writing gets signal 0, expected -1 and 11
-
 ## mprotect() of 0 bytes fails with EINVAL
 
 - Line 1339, low, ran on Windows.

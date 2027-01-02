@@ -24,17 +24,6 @@
 
 		BUG: aio_suspend() without a timeout = 0, then aio_error() = 119 (Operation now in progress), expected 0 / BUG: lio_listio (LIO_WAIT) = 0, then aio_error() = 119 (Operation now in progress), expected 0 / suspendlio.c: BUG: aio_suspend() still waits after 10 s: Alarm clock
 
-## A finished struct aiocb is still used: crash or hang if freed, EAGAIN if reused
-
-- Line 236, high, ran on Windows.
-- Problem: aiowaiter() sets aio_errno to the result first, and only then notifies, reads aio_sigevent and aio_liocb, and releases the slot. A program that sees aio_error() = 0 or gets the signal may already free or reuse the memory. Then the thread reads garbage and can fault in a loop, so no AIO ever finishes again, or a new aio_read() with the same struct aiocb fails with EAGAIN because the slot still belongs to the old one.
-- Example: A SIGEV_SIGNAL handler that calls aio_return() and then overwrites the struct aiocb: the process hangs (gdb: the thread "aio" faults in aionotify(), aio.cc:178). A handler that starts the next aio_read() with the same struct aiocb, or a loop that polls aio_error() (rearm.c): EAGAIN, expected success.
-- Fix: In aiowaiter() and aioworker(), copy aio_sigevent and aio_liocb and release the slot first, then set aio_rbytes and, as the last access, aio_errno, and only then notify with the copies.
-- Run: `./run aio/uaf.c`
-- Printed:
-
-		BUG: child hangs (rearm.c: BUG: in the handler: 200 signals, aio_read() failed 10708 times, last errno 11 (Resource temporarily unavailable), expected 0 failures / BUG: after polling: aio_read() failed with EAGAIN 782 times of 20000, expected 0)
-
 ## aio_read() on a pipe or socket counts as finished while it still waits for data
 
 - Line 498, high, ran on Windows.
@@ -56,28 +45,6 @@
 - Printed:
 
 		BUG: SIGEV_THREAD with sigev_signo = 0: aio_error() = 0, aio_return() = 100, function called with 0, expected 7
-
-## aio_read() or aio_write() after lio_listio() changes freed memory through an old aio_liocb
-
-- Line 197, high, ran on Windows.
-- Problem: When a list is done, its struct `__liocb` is freed, but only the struct aiocb that finished last gets aio_liocb = NULL. aio_read() and aio_write() don't reset aio_liocb. So if the program uses one of the others again, aionotify() decrements a counter in freed memory, and if it finds a 1 there, it uses the block as a list and frees it again. For the same reason, a struct aiocb that wasn't zeroed before makes aiowaiter() crash (garbage.c), unlike with glibc.
-- Example: lio_listio (LIO_NOWAIT) with two reads and a sigevent, wait for its signal, malloc() some 16-byte blocks, then aio_read() with each of the two struct aiocbs: an int in one of the blocks changes from 1000 to 999, expected no change.
-- Fix: Let aio_read() and aio_write() set aio_liocb to NULL, and lio_listio() call an internal function that takes the list as an argument.
-- Run: `./run aio/liststale.c`
-- Printed:
-
-		BUG: aio_read() changed my malloc()ed memory: 999, expected 1000 (garbage.c: BUG: child: status 0xb, expected 0)
-
-## lio_listio(LIO_NOWAIT) keeps a pointer to the caller's sigevent, which may be gone later
-
-- Line 933, high, ran on Windows.
-- Problem: The list stores the pointer sig, and aionotify() reads it after the last AIO is done. Programs often have that struct sigevent on the stack of a function that has returned by then. So the notification gets lost, or a wrong signal is sent, or a wrong function address is called. glibc copies the struct.
-- Example: A function with a local struct sigevent (SIGUSR1, value 42) calls lio_listio (LIO_NOWAIT, ...) for a read from a pipe, and returns; other functions run; then the data arrives: no signal, expected SIGUSR1 with the value 42.
-- Fix: Store a copy of `*sig` in the allocated block. struct `__liocb` is in the public aio.h, but only the DLL allocates it, so it can grow.
-- Run: `./run aio/listsig.c`
-- Printed:
-
-		BUG: buffer "hello", signal of the list delivered the value 0, expected 42
 
 ## aio_cancel() returns AIO_ALLDONE for AIOs in progress, and for a closed descriptor
 
@@ -122,17 +89,6 @@
 - Printed:
 
 		BUG: good aio_read() after 8 bad ones = 0, aio_error() after up to 3 s = 119 (Operation now in progress), expected 0
-
-## lio_listio(LIO_NOWAIT) never notifies if one of its AIOs fails or is cancelled
-
-- Line 958, medium, ran on Windows.
-- Problem: lio_count only goes down when an AIO ends normally. If aio_read() or aio_write() fails in lio_listio(), or aio_cancel() (567) cancels one of the AIOs, the count never reaches 0. So the signal or thread of the list never comes, and a program that waits for it hangs. A list with only LIO_NOPs fails with EAGAIN instead of notifying; if a LIO_NOP comes last and the others are already done, the notification is lost, too.
-- Example: lio_listio (LIO_NOWAIT, {read from a closed descriptor, good read}, 2, &sig): no signal, expected one. The same if aio_cancel() cancels one of 24 reads from pipes, and the other 23 finish (cancellist.c).
-- Fix: Move the code that decrements lio_count and notifies at 0 into a function, and also call it for failed, skipped and cancelled AIOs. Start with a count of nent + 1, and drop the extra one at the end of lio_listio().
-- Run: `./run aio/listfail.c`
-- Printed:
-
-		BUG: closed descriptor, read: lio_listio() = 0, errno 0, aio_error() 119 and 0, 0 signals after up to 2 s, expected 1 (cancellist.c: BUG: aio_cancel() = 1, aio_error() = 140 (Operation canceled), 0 AIOs in progress, 0 signals of the list, expected 1)
 
 ## aio_fsync() ignores earlier aio_write()s, never notifies, and can leave an old error
 

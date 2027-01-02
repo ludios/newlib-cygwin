@@ -48,18 +48,6 @@
 
 		BUG: nanosleep (9223372036854775807 s) returned 0, errno 0 (-) after 0.0 s, expected EINTR after 1 s
 
-## sigaction() with SIG_IGN stops a periodic timer's signals for good
-
-- Line 460, medium, ran on Windows. The list has it at winsup/cygwin/posix_timer.cc:171, because [that file](../posix_timer/bugs.md) has the same bug.
-- Problem: sig_clear() removes a pending signal of a timer from the queue, but doesn't call disarm_overrun_event() for its timer. So the timer believes that its signal is still queued, and never sends one again until the next timer_settime().
-- Example: A timer with an interval of 50 ms sends SIGUSR1, which is blocked. Then sigaction() with SIG_IGN, sigaction() with a handler, unblock. Actual: no signal in 2 s. Expected: the signals go on, as on Linux.
-- Fix: In pending_signals::clear (int, bool) in sigproc.cc, call disarm_overrun_event() of the timer for each removed signal with si_code SI_TIMER.
-- Also in: sigproc.cc
-- Run: `./run signal/timer_ignored.c`
-- Printed:
-
-		BUG: 0 signals in about 2 s from a timer with an interval of 50 ms, expected about 40
-
 ## When a group leader exits, only the first of its stopped children gets SIGCONT
 
 - Line 271, medium, ran on Windows.
@@ -184,17 +172,6 @@
 
 		BUG: after sigprocmask (SIG_SETMASK, &m, &m), SIGUSR1 is not blocked, expected blocked
 
-## sigwaitinfo() with an invalid info pointer hangs, and the process can't be killed
-
-- Line 643, medium, ran on Windows.
-- Problem: The siginfo_t is copied to the program while `_my_tls.lock()` is held. If the pointer is invalid, the `__except` block returns EFAULT without unlocking. Then the thread waits forever for its own lock when it leaves the function, and the signal thread does the same, so not even SIGKILL works.
-- Example: sigwaitinfo (&set, (siginfo_t `*)` 8) with a pending signal. Actual: it hangs and can't be killed. Expected: -1 with EFAULT.
-- Fix: Copy infodata to a local variable under the lock, and to `*info` after unlocking.
-- Run: `./run signal/sigwaitinfo_efault.c`
-- Printed:
-
-		BUG: sigwaitinfo() with an invalid info pointer hangs, expected EFAULT
-
 ## After SS_DISABLE, sigaltstack() doesn't report SS_DISABLE, so restoring that state fails with ENOMEM
 
 - Line 769, medium, ran on Windows.
@@ -205,18 +182,6 @@
 - Printed:
 
 		BUG: restoring it returned -1 (Cannot allocate memory), the stack is still in use, expected 0 and not in use
-
-## Taking the pending signal of a deleted timer writes to freed memory
-
-- Line 640, low, ran on Windows. The list has it at winsup/cygwin/posix_timer.cc:544, because [that file](../posix_timer/bugs.md) has the same bug.
-- Problem: The pending signal contains a pointer to the timer_tracker, and timer_delete() frees that without removing the signal. sigwait_common() and `_cygtls::call_signal_handler()` (exceptions.cc, line 1844) then lock and change the freed memory. If something else has got it, that data is damaged, or the lock in it never becomes free.
-- Example: Block SIGUSR1, let a timer expire, timer_delete(), then sigwaitinfo(). Actual: 8 bytes of the freed block change after it was allocated again from the process heap. Expected: none.
-- Fix: Let timer_delete() in posix_timer.cc remove the timer's pending signals from the queue before it frees the timer.
-- Also in: exceptions.cc
-- Run: `./run signal/timer_deleted.c`
-- Printed:
-
-		BUG: sigwaitinfo() returned 30 and changed 8 of 144 bytes of the freed memory (after 144 allocations), expected 0
 
 ## sigaction() adds the signal itself to the sa_mask that it returns later
 

@@ -2,50 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## Interval timer silently stops forever once one of its queued signals is discarded
-
-- Line 171, high, ran on Windows.
-- Problem: After sending a signal, the timer thread only counts overruns until disarm_overrun_event() runs, which happens when that signal gets delivered. But pending_signals::add() in sigproc.cc (line 1444) drops the signal if the same signal number is already pending, without SA_SIGINFO, and sigaction() with SIG_IGN removes pending ones (pending_signals::clear(), line 454). Nobody calls disarm_overrun_event() then, so overrun_count stays armed and the timer never sends a signal again.
-- Example: If kill(getpid(), SIGALRM) is pending when a setitimer() timer of 50 ms expires, the timer sends 0 signals afterwards instead of 20 per second. The same happens if the signal is set to SIG_IGN with sigaction() for a moment while one of the timer is pending (sigign.c).
-- Fix: In sigproc.cc, call disarm_overrun_event() of the timer whenever pending_signals::add() or pending_signals::clear() discards a packet with SI_TIMER. Together with sending the signal outside of srwlock (see the deadlock below), this made both programs print ok with a changed DLL.
-- Run: `./run posix_timer/coalesced.c`
-- Printed:
-
-		BUG: kill() while blocked: then 0 signals of the 50 ms timer in 1 s, expected about 20
-
-## Signal still pending after timer_delete() makes the DLL use the freed timer
-
-- Line 544, high, ran on Windows.
-- Problem: A queued timer signal carries a pointer to its timer_tracker. timer_delete() frees that memory with HeapFree() but leaves the signal in the queue. When the signal is delivered later, call_signal_handler(), sigwait_common() or sigpacket::process() calls disarm_overrun_event() on the freed memory, which takes a lock there and writes to it.
-- Example: Block SIGUSR1, let a 10 ms interval timer expire, timer_delete(), then unblock SIGUSR1. If the process heap has reused the block, 8 or 12 bytes of it get overwritten, or the process crashes with SIGSEGV or hangs, depending on the contents. Expected: nothing of this.
-- Fix: Keep a list of the living timers under a global lock, and let the three callers of disarm_overrun_event() look up si_tid in it first, holding the lock during the call. Or remove the timer's packets from the signal queue and from each thread's infodata in timer_delete().
-- Run: `./run posix_timer/deletepending.c`
-- Printed:
-
-		byte 136 of the block changed from 0x00 to 0xff / BUG: the child ended with status 0xb, expected 0 / BUG: the child hangs, expected that it ends
-
-## SIGEV_THREAD timer keeps a pointer to the program's attributes; later timer_delete() hangs
-
-- Line 50, high, ran on Windows.
-- Problem: timer_create() copies struct sigevent, but only the pointer sigev_notify_attributes, and uses it at each expiration. If the program has destroyed the attributes, or they were on a stack frame that is gone, pthread_create() fails, and line 208 returns without releasing srwlock and without auto_release(). So the function is never called, and every later call for this timer hangs. glibc copies the attributes and forces PTHREAD_CREATE_DETACHED; here, attributes that only set a stack size give joinable threads, and each expiration leaks 3 handles (joinable.c).
-- Example: pthread_attr_init(&attr); timer_create() with SIGEV_THREAD and &attr; pthread_attr_destroy(&attr); timer_settime() with 50 ms; then timer_delete(). Actual: 0 calls of the function, and timer_delete() never returns. Expected: about 20 calls per second, and timer_delete() returns.
-- Fix: Copy the attributes into the timer_tracker in timer_create(), with the detach state set to PTHREAD_CREATE_DETACHED. If pthread_create() fails, disarm the overrun count and go on like after a successful call, instead of returning with the lock held.
-- Run: `./run posix_timer/attr.c`
-- Printed:
-
-		BUG: 0 expirations of the 50 ms timer in 1 s, expected about 20 (res 0) / BUG: timer_delete() hangs, expected that it returns
-
-## timer_delete() while a SIGEV_THREAD thread starts: thread uses the freed timer and crashes
-
-- Line 106, medium, ran on Windows.
-- Problem: The notification thread gets a pointer to the timer_tracker and reads the function and the value from it, and takes its lock, when it starts running. The timer thread doesn't wait for that, so timer_delete() can free the timer before.
-- Example: In a loop: create a SIGEV_THREAD timer that expires at once, wait for up to about 50 us, timer_delete(). Actual: SIGSEGV in ntdll's lock functions as soon as the memory gets reused. Without any HeapAlloc() in the program (nd2.c), 2 of 10 runs with 1000 rounds still ended abnormally. Expected: no crash.
-- Fix: Pass the thread its own copy of the function and the value, and let the timer live until the thread has called disarm_overrun_event(), e.g. with a reference count in timer_tracker.
-- Run: `T=60 ./run posix_timer/notifydelete.c`
-- Printed:
-
-		BUG: the child ended with status 0xb, expected 0
-
 ## timer_settime() hangs if two threads re-arm the same timer at the same time
 
 - Line 35, medium, ran on Windows.
@@ -56,17 +12,6 @@
 - Printed:
 
 		BUG: after 72 and 71 calls, a timer_settime() hangs for 3 s, expected that it returns
-
-## Deadlock of signal thread and timer thread; not even SIGKILL ends the process
-
-- Line 182, medium, ran on Windows.
-- Problem: The timer thread calls sig_send() while it holds srwlock, and sig_send() waits for the mutex of the main thread's `_cygtls` in find_tls(). If the signal is ignored, sigpacket::process() holds that mutex and calls disarm_overrun_event(), which waits for srwlock. Normally no second signal is sent before the first one is processed, but re-arming resets overrun_count while a signal is still on its way.
-- Example: signal (SIGUSR1, SIG_IGN), then call timer_settime() in a loop with an absolute time that has passed. Within the first 1000 calls, the process hangs forever, and kill -9 has no effect. Expected: it goes on. With relative times of 1 ms, 20000 rounds didn't show it.
-- Fix: In thread_func(), do the bookkeeping for one-shot timers first, release srwlock, and only then call sig_send(). With such a DLL, the program did all 500000 calls.
-- Run: `T=90 ./run posix_timer/ignlock.c`
-- Printed:
-
-		BUG: the child hangs after more than 0 calls of timer_settime() / after SIGKILL: waitpid() = 0. gdb: signal thread in disarm_overrun_event() called by sigpacket::process(), timer thread in find_tls() called by sig_send() from thread_func().
 
 ## timer_gettime() and getitimer() return negative remaining times
 
@@ -91,39 +36,6 @@
 - Printed:
 
 		BUG: timer_settime (LONG_MAX seconds) = 0, expired 1 times within 1 s, expected 0
-
-## timer_gettime() returns garbage for a timer that was never armed
-
-- Line 43, medium, ran on Windows.
-- Problem: The constructor doesn't initialize time_spec, and the memory comes from HeapAlloc() without HEAP_ZERO_MEMORY. If the heap block was used before, gettime() takes the timer for an armed one. This also affects the old value that the first timer_settime() returns.
-- Example: Create and delete 100 timers, create new ones, and call timer_gettime() on them: it returns e.g. it_value {-7059, -772170500}. Expected: zeros, as on Linux.
-- Fix: Clear time_spec in the constructor.
-- Run: `./run posix_timer/fresh.c`
-- Printed:
-
-		BUG: new timer: it_value {-7059, -772170500}, it_interval {1078416, 140718417847984}, expected zeros
-
-## Each expiration of a SIGEV_THREAD timer without attributes leaks 80 bytes
-
-- Line 200, medium, ran on Windows.
-- Problem: thread_func() calls pthread_attr_init() for each expiration, which allocates an object with malloc(), but never pthread_attr_destroy(). A program with a fast periodic timer grows without limit.
-- Example: SIGEV_THREAD timer of 1 ms with sigev_notify_attributes = NULL, for 8 s: 505 expirations leave 40400 more bytes of malloc() in use. That is up to about 400 MB per day. Expected: none, as on Linux.
-- Fix: Call pthread_attr_destroy (&default_attr) after pthread_create(). Or create the detached attributes only once, in timer_create().
-- Run: `./run posix_timer/leak.c`
-- Printed:
-
-		BUG: 505 expirations, 40400 more bytes of malloc() in use, i.e. 80.0 per expiration, expected 0
-
-## Timer armed before exec kills the new program if a Windows program started the process
-
-- Line 182, medium, ran on Windows.
-- Problem: If the parent isn't a Cygwin process, the old process stays as a stub after exec, and its timer threads go on. sig_send() passes their signals on to the new program, although POSIX says that exec deletes these timers. The signal contains the old process's pointer to the timer, and disarm_overrun_event() in the new program crashes with it.
-- Example: cmd.exe starts a program that calls timer_create(), timer_settime() with 2 s, and execl(). After 2 s, the new program dies with SIGSEGV, with or without a handler for the signal. Expected: it runs to its end. With a Cygwin parent, it does.
-- Fix: In thread_func(), don't notify if have_execed is set, unless the timer is itimer_tracker. For that one, whose alarm should survive exec, don't send SI_TIMER with a pointer, but e.g. SI_KERNEL.
-- Run: `./run posix_timer/execstub.c`
-- Printed:
-
-		BUG: new program with a handler: killed by the old program's timer, exit status 0xb00, expected 0
 
 ## Invalid pointer in timer_gettime() or timer_settime() leaves the timer locked; wrong errno
 

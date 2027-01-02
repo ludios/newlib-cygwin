@@ -217,17 +217,17 @@
 
 		BUG: recv() = -1, Resource temporarily unavailable; expected ECONNREFUSED, not a timeout
 
-## readv() and writev() on a socket cut buffer lengths of 4 GiB or more to 32 bits
+## recvmsg() and sendmsg() on a socket cut buffer lengths of 4 GiB or more to 32 bits
 
 - Line 1691, low, ran on Windows.
-- Problem: read() and write() split buffers that don't fit into the 32-bit length of a WSABUF, but readv(), writev(), recvmsg() and sendmsg() just assign iov_len. A buffer of exactly 4 GiB gets the length 0, so readv() returns 0, which means the end of the data. If more buffers follow a cut one, writev() skips data without an error.
-- Example: readv() with one buffer of 4 GiB while 5 bytes are there. Actual: 0. Expected: 5. writev() of it also returns 0.
-- Fix: For streams, limit the total to 0x7ffff000 bytes as Linux does: shorten the buffer that reaches the limit, and leave out those after it. Datagrams to send should fail with EMSGSIZE.
+- Problem: They just assign iov_len to the 32-bit length of a WSABUF. A buffer of exactly 4 GiB gets the length 0, so recvmsg() returns 0, which means the end of the data. If more buffers follow a cut one, sendmsg() skips data without an error.
+- Example: recvmsg() with one buffer of 4 GiB while 5 bytes are there. Actual: 0. Expected: 5.
+- Fix: For streams, call limit_iovec(), as readv() and writev() do. Datagrams to send should fail with EMSGSIZE.
 - Also in: fhandler/socket_local.cc
 - Run: `./run fhandler-socket_inet/iov4g.c`
 - Printed:
 
-		BUG: readv() = 0, expected 5 (0 means EOF)
+		BUG: recvmsg() = 0, expected 5 (0 means EOF)
 
 ## getsockopt(IPV6_V6ONLY) on a UDP or raw socket only sets one byte of the int
 

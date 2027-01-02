@@ -26,7 +26,7 @@
 - 1229 (medium): After a child has bound or connected a socket, getsockname() returns port 0 and listen() fails in the parent. Fix: After WSAEINVAL, try again with a new handle from DuplicateHandle(), which asks the kernel, as new_handle_if_connected() does for getpeername(). A new dup() in the parent gave the right port, and listen() worked with it. [childbind.c]
 - 966 (medium): recv() on a connected UDP socket never fails with ECONNREFUSED if nobody listens on the port. Fix: Set SIO_UDP_CONNRESET to TRUE after a successful connect() of a datagram socket, and to FALSE after connect() with AF_UNSPEC. Turn WSAECONNRESET into ECONNREFUSED for datagram sockets (with a changed DLL, recv() failed at once with ECONNRESET). [udprefused.c]
 - 2484 (medium): getsockopt() writes 4 bytes into a buffer of 1 byte for several options. Fix: Return all these values through one helper that copies MIN (`*optlen`, sizeof (int)) bytes and sets `*optlen` to that. Also reported for fhandler/socket_local.cc:1722. [optlen.c]
-- 1691 (low): readv() and writev() on a socket cut buffer lengths of 4 GiB or more to 32 bits. Fix: For streams, limit the total to 0x7ffff000 bytes as Linux does: shorten the buffer that reaches the limit, and leave out those after it. Datagrams to send should fail with EMSGSIZE. Also in fhandler/socket_local.cc. [iov4g.c]
+- 1691 (low): recvmsg() and sendmsg() on a socket cut buffer lengths of 4 GiB or more to 32 bits. Fix: For streams, call limit_iovec(), as readv() and writev() do. Datagrams to send should fail with EMSGSIZE. Also in fhandler/socket_local.cc. [iov4g.c]
 - 2616 (low): getsockopt(IPV6_V6ONLY) on a UDP or raw socket only sets one byte of the int. Fix: Set onebyte for IPPROTO_IPV6 and IPV6_V6ONLY if Winsock returned a length of 1. [v6onlyopt.c]
 - 1738 (low): sendmsg() with msg_iovlen 0 on a UDP socket returns 0, but sends nothing. Fix: In sendmsg(), use one empty WSABUF if msg_iovlen is 0 and the socket isn't a stream. Also in fhandler/socket_local.cc. [iovlen0.c]
 - 1037 (low): bind() of a used UDP port fails with EACCES, and a failed bind() makes SO_REUSEADDR impossible. Fix: In bind(), turn WSAEACCES into EADDRINUSE for datagram sockets with SO_REUSEADDR, and set SO_EXCLUSIVEADDRUSE back to 0 if ::bind() fails. [udpreuse.c]
@@ -93,7 +93,6 @@
 [Programs and details](../../prime/bugs/libc-minires/bugs.md)
 
 - 270 (high): res_query() in several threads fails, and can replace the program's stdin with a socket. Fix: Give each thread its own state: let `__res_state()` return a struct in the thread's local storage (`_my_tls.locals`), and use it in the functions without "n", too. Static initialization of sockfd to -1 would also protect stdin. [threads.c]
-- 950 (medium): dn_comp() writes a NULL pointer behind the end of the caller's array of names. Fix: Record a name only if &dnptrs[i + 1] < lastdnptr. [dnptrs.c]
 - 798 (medium): res_search() doesn't try the search list after NO_DATA or SERVFAIL for the bare name. Fix: Go on with the search list also after NO_DATA and TRY_AGAIN, both before and in the loop. At the end, report NO_DATA or TRY_AGAIN if any of the names gave that. [search.c]
 - 516 (medium): res_query() fails if one of several name servers doesn't help, without asking the next one. Fix: Loop statp->retry * statp->nscount times. After a failed sendto(), SERVFAIL, REFUSED or NOTIMP, go on with the next server, and report the error only at the end. [servers.c]
 - 535 (medium): res_query() fails with EINTR if any signal handler runs while it waits. Fix: If waiting fails with EINTR, wait again for the rest of the timeout. read() in get_tcp_buf() needs the same. [eintr.c]
@@ -101,8 +100,6 @@
 - 572 (medium): res_send() rejects the answer if the query has an OPT record. Fix: Compare only the name, type and class of the question (length from dn_skipname() plus QFIXEDSZ), and ignore the case of letters. [opt.c]
 - 455 (low): res_send() for the root name "." always fails in the default configuration. Fix: In res_nsend(), pass "." to os_query if DomName is empty. [rootname.c]
 - 659 (low): res_mkquery() always asks for recursion, even without RES_RECURSE. Fix: Set RD only if RES_RECURSE is set. Call res_ninit() first if RES_INIT isn't set, so that the default options are there. [recurse.c]
-- 950 (low): dn_comp() writes a wrong name if an earlier one is beyond offset 16383. Fix: Record a name only if cptr - dnptrs[0] < 0x4000. [ptroffset.c]
-- 480 (low): res_query() crashes with a division by zero if there is no name server. Fix: In res_nsend(), behind the part for os_query, return -1 with NETDB_INTERNAL and errno ESRCH if nscount <= 0. [noserver.c]
 
 ## winsup/cygwin/libc/minires-os-if.c
 
@@ -139,11 +136,6 @@
 
 [Programs and details](../../prime/bugs/syslog/bugs.md)
 
-- 279 (high): syslog() kills the program with SIGPIPE after a restart of a syslogd that uses a stream socket. Fix: Send with cygwin_sendmsg (syslogd_sock, &msg, MSG_NOSIGNAL) instead of writev(), in both places. A trial DLL with that passed the test; the first message after the restart still gets lost, because TCP accepts it. [sigpipe.c]
 - 283 (high): After a restart of a syslogd with a datagram socket, running programs lose all messages silently. Fix: Look at /dev/log again for each message unless the connection is a stream: change `if (syslogd_inited == not_inited)` in try_connect_syslogd() to `if (syslogd_inited != inited_stream)`. A trial DLL with that passed the test. [dgram-restart.c]
-- 267 (medium): If no syslogd runs at the first syslog(), the program never uses one that starts later. Fix: Call connect_syslogd() for each message unless syslogd_inited is inited_stream, which a trial DLL showed to work. closelog() should also set not_inited whatever syslogd_sock is. [late.c]
-- 266 (medium): After pthread_cancel() of a thread that waits in syslog(), all other threads hang in syslog(). Fix: Release the lock in a handler set with pthread_cleanup_push() around the connecting and sending, as glibc does. [cancel.c]
-- 283 (medium): After a program closed all its descriptors, syslog() loses messages or writes them into its files. Fix: Send with cygwin_sendmsg(), which fails with ENOTSOCK for a file, and reconnect after a failure with datagram sockets, too. If the error was EBADF or ENOTSOCK, don't close the old number, because it isn't the log's anymore. [closed-fds.c]
 - 400 (medium): openlog() with a non-ASCII name garbles or loses all messages if setlocale() wasn't called. Fix: Keep the name as the multibyte string that openlog() got and print it with "%s". Convert it to wchar_t only for RegisterEventSourceW(). [ident.c]
 - 62 (low): openlog() ignores LOG_NDELAY, so syslog() after chroot() doesn't reach syslogd. Fix: If logopt has LOG_NDELAY, take try_connect_guard in openlog() and call connect_syslogd() if there is no connection yet. Later messages must then keep using that socket if /dev/log can't be found anymore. [ndelay.c]
-- 268 (low): The first syslog() changes errno if no syslogd runs. Fix: Put `save_errno save;` at the beginning of connect_syslogd(), or of vsyslog() after the error text for %m has been fetched. [errno.c]

@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## syslog() kills the program with SIGPIPE after a restart of a syslogd that uses a stream socket
-
-- Line 279, high, ran on Windows.
-- Problem: try_connect_syslogd() sends with writev(), which raises SIGPIPE when the peer of a stream socket is gone. The code after it that reconnects is only reached if the program ignores SIGPIPE. Every running program that logs and has not changed SIGPIPE dies soon after syslogd restarts.
-- Example: /dev/log is a stream socket. The program calls syslog(), syslogd is restarted, and the program calls syslog() twice more. Actual: the second call kills it with SIGPIPE. Expected: it goes on, and the new syslogd gets the messages (glibc sends with MSG_NOSIGNAL and reconnects).
-- Fix: Send with cygwin_sendmsg (syslogd_sock, &msg, MSG_NOSIGNAL) instead of writev(), in both places. A trial DLL with that passed the test; the first message after the restart still gets lost, because TCP accepts it.
-- Run: `./run syslog/sigpipe.c`
-- Printed:
-
-		BUG: after a restart of syslogd, the program that called syslog() was killed by signal 13 (Broken pipe), expected status 0
-
 ## After a restart of a syslogd with a datagram socket, running programs lose all messages silently
 
 - Line 283, high, ran on Windows.
@@ -23,39 +12,6 @@
 - Printed:
 
 		BUG: the restarted syslogd got 0 of 3 messages, expected 3
-
-## If no syslogd runs at the first syslog(), the program never uses one that starts later
-
-- Line 267, medium, ran on Windows.
-- Problem: If connect_syslogd() fails once, syslogd_inited stays inited_failed for the life of the process, and nobody tries again. closelog() doesn't reset it either, because it only does something if syslogd_sock >= 0. So a service that logs before syslogd has started, or while it restarts, writes to the Windows event log forever.
-- Example: syslog() without /dev/log, then start syslogd, then syslog(), closelog(), openlog() and syslog(). Actual: syslogd gets neither of the two later messages. Expected: both, as on Linux, which tries again for each message.
-- Fix: Call connect_syslogd() for each message unless syslogd_inited is inited_stream, which a trial DLL showed to work. closelog() should also set not_inited whatever syslogd_sock is.
-- Run: `./run syslog/late.c`
-- Printed:
-
-		BUG: syslogd got "(nothing)", and after closelog() "(nothing)", expected both messages
-
-## After pthread_cancel() of a thread that waits in syslog(), all other threads hang in syslog()
-
-- Line 266, medium, ran on Windows.
-- Problem: try_connect_syslogd() holds the muto try_connect_guard while it calls connect() and writev(), which are cancellation points. If the thread is cancelled there, nobody releases the muto. Every later syslog() or closelog() in the process waits forever, and signal handlers don't run in the waiting threads.
-- Example: A stream syslogd stops reading for a while, a thread blocks in syslog(), another one calls pthread_cancel() and pthread_join() on it, syslogd reads again, and the main thread calls syslog(). Actual: it hangs forever. Expected: it returns, as on Linux.
-- Fix: Release the lock in a handler set with pthread_cleanup_push() around the connecting and sending, as glibc does.
-- Run: `T=60 ./run syslog/cancel.c`
-- Printed:
-
-		BUG: syslog() in another thread hangs for 10 s after pthread_cancel(), expected no hang
-
-## After a program closed all its descriptors, syslog() loses messages or writes them into its files
-
-- Line 283, medium, ran on Windows.
-- Problem: If the program closes the log socket, e.g. a daemon that closes all descriptors, writev() fails with EBADF, but with a datagram /dev/log the code neither reconnects nor falls back to the event log. If the program has opened a file that got the same number, writev() writes the log message into that file. glibc uses send(), which refuses files, and reconnects after each failure (but it also closes the file that has the number).
-- Example: syslog(); close (3) to close (99); syslog (LOG_INFO, "second"): syslogd gets nothing, expected "second". Then open three data files and call syslog (LOG_INFO, "third"): data1 contains "<14>third", expected no change.
-- Fix: Send with cygwin_sendmsg(), which fails with ENOTSOCK for a file, and reconnect after a failure with datagram sockets, too. If the error was EBADF or ENOTSOCK, don't close the old number, because it isn't the log's anymore.
-- Run: `./run syslog/closed-fds.c`
-- Printed:
-
-		BUG: after closing all descriptors, syslogd got "(nothing)", expected the message "second" / data1 contains "<14>third" / BUG: syslog() wrote 10 bytes into the program's own files, expected 0
 
 ## openlog() with a non-ASCII name garbles or loses all messages if setlocale() wasn't called
 
@@ -78,17 +34,6 @@
 - Printed:
 
 		BUG: syslogd got "(nothing)", expected the message
-
-## The first syslog() changes errno if no syslogd runs
-
-- Line 268, low, ran on Windows.
-- Problem: When connect_syslogd() doesn't find /dev/log, it leaves ENOENT in errno, and vsyslog() doesn't restore the old value. POSIX allows that, but glibc restores errno on purpose after a failed connect(). Code that logs an error first and looks at errno afterwards gets the wrong error, and only the first time.
-- Example: Without /dev/log: errno = EACCES; syslog (LOG_INFO, "x"). Actual: errno is ENOENT (2) afterwards. Expected: still EACCES (13), as on Linux without /dev/log.
-- Fix: Put `save_errno save;` at the beginning of connect_syslogd(), or of vsyslog() after the error text for %m has been fetched.
-- Run: `./run syslog/errno.c`
-- Printed:
-
-		BUG: errno is 2 after syslog(), expected 13 as before
 
 ## What else was checked
 

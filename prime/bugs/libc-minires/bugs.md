@@ -13,17 +13,6 @@
 
 		BUG: the first lookups of a program, in 4 threads at once: in 20 of 20 programs, some failed, and 4 lost their stdin; expected: 0 and 0
 
-## dn_comp() writes a NULL pointer behind the end of the caller's array of names
-
-- Line 950, medium, ran on Windows.
-- Problem: lastdnptr points behind the last element of dnptrs, as in BIND and glibc. dn_comp() only checks that there is room for the new name, but then also writes the final NULL behind it. So once the list is full, it overwrites 8 bytes behind the array.
-- Example: unsigned char `*list[4]` = {msg, NULL}; call dn_comp(name, p, n, list, list + 4) with 3 different names. The third call writes NULL to list[4]. Expected: the name isn't recorded anymore.
-- Fix: Record a name only if &dnptrs[i + 1] < lastdnptr.
-- Run: `./run libc-minires/dnptrs.c`
-- Printed:
-
-		BUG: call 3 of dn_comp() wrote NULL behind the end of dnptrs[4]; expected: no change there
-
 ## res_search() doesn't try the search list after NO_DATA or SERVFAIL for the bare name
 
 - Line 798, medium, ran on Windows.
@@ -100,28 +89,6 @@
 - Printed:
 
 		BUG: without RES_RECURSE, the RD bit of the query is 1; expected 0
-
-## dn_comp() writes a wrong name if an earlier one is beyond offset 16383
-
-- Line 950, low, ran on Windows.
-- Problem: A compression pointer has 14 bits for the offset, but dn_comp() records names up to offset 0xBFFF. For a name beyond 0x3FFF, the high bits get lost in the type bits of the pointer, and it points to something else in the message. This only happens in messages of more than 16 KB, such as large TCP answers.
-- Example: "www.right.test" is at offset 0x4123 and "wrong.example" at 0x123. dn_comp("www.right.test") with the list of names then writes c1 23, which means "wrong.example". Expected: the name itself.
-- Fix: Record a name only if cptr - dnptrs[0] < 0x4000.
-- Run: `./run libc-minires/ptroffset.c`
-- Printed:
-
-		BUG: dn_comp() of "www.right.test" wrote 2 bytes, which dn_expand() expands to "wrong.example"
-
-## res_query() crashes with a division by zero if there is no name server
-
-- Line 480, low, ran on Windows.
-- Problem: res_nsend() computes statp->id % statp->nscount without checking for 0. nscount is 0 if the program has cleared the list to enter its own servers and found none. It is also 0 after a res_ninit() that found no server, because that leaves RES_INIT set. The second case needs a Windows that reports no DNS configuration at all, which I didn't see.
-- Example: With /etc/resolv.conf: res_init(); `_res.nscount` = 0; res_query(...): the program ends with an arithmetic exception. Expected, as on Linux: -1.
-- Fix: In res_nsend(), behind the part for os_query, return -1 with NETDB_INTERNAL and errno ESRCH if nscount <= 0.
-- Run: `./run libc-minires/noserver.c`
-- Printed:
-
-		BUG: res_query() with _res.nscount == 0: the process ended with status 0x7f00; expected: it returns -1
 
 ## What else was checked
 
