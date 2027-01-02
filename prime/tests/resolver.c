@@ -153,6 +153,26 @@ FIX (tcp_closed, 20, "res_query() fails if the server closes the connection")
   CHECK (ask () == -1 && h_errno == TRY_AGAIN);
 }
 
+static void *
+hang_up_at_once (void *unused UNUSED)
+{
+  while (close (accept (dns.tcp, NULL, NULL)) == 0)
+    {
+    }
+  return NULL;
+}
+
+RARE (tcp_closed_at_once, 30, "that doesn't end the program with SIGPIPE")
+{
+  dns.truncated = true;
+  start_dns ();
+  start_thread (hang_up_at_once, NULL);
+  for (int i = 0; i < 50; i++)
+    {
+      CHECK (ask () == -1 && h_errno == TRY_AGAIN);
+    }
+}
+
 static uint16_t
 new_id (void)
 {

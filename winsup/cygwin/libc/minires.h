@@ -36,6 +36,7 @@ extern int cygwin_sendto (int, const void *, size_t, int,
 			  const struct sockaddr *, socklen_t);
 extern int cygwin_recvfrom (int, void *, size_t, int, struct sockaddr *,
 			    socklen_t *);
+extern ssize_t cygwin_sendmsg (int, const struct msghdr *, int);
 
 /* Number of elements is an array */
 #define DIM(x) (sizeof(x) / sizeof(*(x)))

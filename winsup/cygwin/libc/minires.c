@@ -375,6 +375,9 @@ static int get_tcp(struct sockaddr_in *CliAddr,
   int fd, res = -1;
   unsigned short ans_length;
   union {short len; u_int8_t buf[sizeof(short)];} len_buf;
+  struct iovec iov[2] = {{len_buf.buf, sizeof(len_buf)},
+			 {(void *) MsgPtr, MsgLength}};
+  const struct msghdr msg = {.msg_iov = iov, .msg_iovlen = DIM(iov)};
 
   DPRINTF(debug, "retrying with TCP\n");
 
@@ -389,11 +392,11 @@ static int get_tcp(struct sockaddr_in *CliAddr,
     goto done;
   }
 
-  /* Send the length then the message */
+  /* Send the length then the message. If the server has already closed the
+     connection, this is an error, but no reason for SIGPIPE. */
   len_buf.len = htons(MsgLength);
-  if (write(fd, len_buf.buf, sizeof(len_buf)) != sizeof(len_buf)
-      || write(fd, MsgPtr, MsgLength) != MsgLength) {
-    DPRINTF(debug, "write(TCP): %s\n", strerror(errno));
+  if (cygwin_sendmsg(fd, &msg, MSG_NOSIGNAL) != (int) sizeof(len_buf) + MsgLength) {
+    DPRINTF(debug, "sendmsg(TCP): %s\n", strerror(errno));
     goto done;
   }
 
