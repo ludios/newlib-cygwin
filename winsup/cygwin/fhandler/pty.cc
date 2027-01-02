@@ -1106,10 +1106,8 @@ fhandler_pty_slave::open (int flags, mode_t)
 					  S_IFCHR | S_IRUSR | S_IWUSR | S_IWGRP,
 					  sd))
       sa.lpSecurityDescriptor = (PSECURITY_DESCRIPTOR) sd;
-    acquire_output_mutex (mutex_timeout);
     inuse = get_ttyp ()->create_inuse (&sa);
     get_ttyp ()->was_opened = true;
-    release_output_mutex ();
   }
 
   if (!get_ttyp ()->from_master_nat () || !get_ttyp ()->from_master ()
@@ -2130,9 +2128,7 @@ fhandler_pty_slave::tcgetattr (struct termios *t)
 int
 fhandler_pty_slave::tcsetattr (int, const struct termios *t)
 {
-  acquire_output_mutex (mutex_timeout);
   get_ttyp ()->ti = *t;
-  release_output_mutex ();
   return 0;
 }
 
@@ -2184,12 +2180,25 @@ fhandler_pty_slave::ioctl (unsigned int cmd, void *arg)
       raise (SIGTTOU);
     }
 
-  int retval;
+  int retval = 0;
   switch (cmd)
     {
     case TIOCGWINSZ:
+      *(struct winsize *) arg = get_ttyp ()->winsize;
+      goto out;
     case TIOCSWINSZ:
-      break;
+      if (get_ttyp ()->winsize.ws_row != ((struct winsize *) arg)->ws_row
+	  || get_ttyp ()->winsize.ws_col != ((struct winsize *) arg)->ws_col
+	  || get_ttyp ()->winsize.ws_ypixel != ((struct winsize *) arg)->ws_ypixel
+	  || get_ttyp ()->winsize.ws_xpixel != ((struct winsize *) arg)->ws_xpixel
+	 )
+	{
+	  if (get_ttyp ()->pcon_activated && get_ttyp ()->nat_pipe_owner_pid)
+	    resize_pseudo_console ((struct winsize *) arg);
+	  get_ttyp ()->winsize = *(struct winsize *) arg;
+	  get_ttyp ()->kill_pgrp (SIGWINCH);
+	}
+      goto out;
     case TIOCGPGRP:
       {
 	pid_t pid = this->tcgetpgrp ();
@@ -2229,41 +2238,6 @@ fhandler_pty_slave::ioctl (unsigned int cmd, void *arg)
       goto out;
     default:
       return fhandler_base::ioctl (cmd, arg);
-    }
-
-  acquire_output_mutex (mutex_timeout);
-
-  get_ttyp ()->cmd = cmd;
-  get_ttyp ()->ioctl_retval = 0;
-  switch (cmd)
-    {
-    case TIOCGWINSZ:
-      get_ttyp ()->arg.winsize = get_ttyp ()->winsize;
-      *(struct winsize *) arg = get_ttyp ()->arg.winsize;
-      get_ttyp ()->winsize = get_ttyp ()->arg.winsize;
-      break;
-    case TIOCSWINSZ:
-      if (get_ttyp ()->winsize.ws_row != ((struct winsize *) arg)->ws_row
-	  || get_ttyp ()->winsize.ws_col != ((struct winsize *) arg)->ws_col
-	  || get_ttyp ()->winsize.ws_ypixel != ((struct winsize *) arg)->ws_ypixel
-	  || get_ttyp ()->winsize.ws_xpixel != ((struct winsize *) arg)->ws_xpixel
-	 )
-	{
-	  if (get_ttyp ()->pcon_activated && get_ttyp ()->nat_pipe_owner_pid)
-	    resize_pseudo_console ((struct winsize *) arg);
-	  get_ttyp ()->arg.winsize = *(struct winsize *) arg;
-	  get_ttyp ()->winsize = *(struct winsize *) arg;
-	  get_ttyp ()->kill_pgrp (SIGWINCH);
-	}
-      break;
-    }
-
-  release_output_mutex ();
-  retval = get_ttyp ()->ioctl_retval;
-  if (retval < 0)
-    {
-      set_errno (-retval);
-      retval = -1;
     }
 
 out:
@@ -4034,6 +4008,7 @@ fhandler_pty_common::process_opost_output (HANDLE h, const void *ptr,
   while (towrite)
     {
       ssize_t space = towrite;
+      tcflag_t oflag = ttyp->ti.c_oflag; /* tcsetattr() can change it. */
       if (!is_echo)
 	{
 	  space = space_in_pipe (h);
@@ -4042,13 +4017,13 @@ fhandler_pty_common::process_opost_output (HANDLE h, const void *ptr,
 	      res = FALSE;
 	      break;
 	    }
-	  if (space && (ttyp->ti.c_oflag & OPOST))
+	  if (space && (oflag & OPOST))
 	    --space; /* The last character might need two bytes. */
 	  if (ttyp->output_stopped || space == 0)
 	    break;
 	}
 
-      if (!(ttyp->ti.c_oflag & OPOST))	// raw output mode
+      if (!(oflag & OPOST))	// raw output mode
 	{
 	  DWORD n = MIN (OUT_BUFFER_SIZE, towrite);
 	  n = MIN (n, space);
@@ -4069,13 +4044,13 @@ fhandler_pty_common::process_opost_output (HANDLE h, const void *ptr,
 	      switch (buf[rc])
 		{
 		case '\r':
-		  if ((ttyp->ti.c_oflag & ONOCR)
+		  if ((oflag & ONOCR)
 		      && ttyp->column == 0)
 		    {
 		      rc++;
 		      continue;
 		    }
-		  if (ttyp->ti.c_oflag & OCRNL)
+		  if (oflag & OCRNL)
 		    {
 		      outbuf[n++] = '\n';
 		      rc++;
@@ -4087,12 +4062,12 @@ fhandler_pty_common::process_opost_output (HANDLE h, const void *ptr,
 		    }
 		  break;
 		case '\n':
-		  if (ttyp->ti.c_oflag & ONLCR)
+		  if (oflag & ONLCR)
 		    {
 		      outbuf[n++] = '\r';
 		      ttyp->column = 0;
 		    }
-		  if (ttyp->ti.c_oflag & ONLRET)
+		  if (oflag & ONLRET)
 		    ttyp->column = 0;
 		  outbuf[n++] = buf[rc++];
 		  break;
