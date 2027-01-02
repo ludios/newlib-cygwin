@@ -1,8 +1,9 @@
-/* How much memory of Cygwin's heap do failed calls of fcntl (F_OFD_SETLKW) and
-   fcntl (F_SETLK) keep?  */
+/* How much memory of Cygwin's heap do failed calls of fcntl (F_OFD_SETLKW)
+   keep?  */
 #include <windows.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -32,6 +33,11 @@ heap (void)
   return size;
 }
 
+static void
+nothing (int sig)
+{
+}
+
 int
 main (void)
 {
@@ -46,18 +52,25 @@ main (void)
     {
       /* While somebody waits for a lock of the parent, its own calls that
 	 would have to wait fail with EDEADLK.  */
-      lock (open ("leak.lock", O_RDWR), F_OFD_SETLKW, 1);
+      int third = open ("leak.lock", O_RDWR);
+      while (lock (third, F_OFD_SETLKW, 1) == -1 && errno == EDEADLK)
+	;
       _exit (0);
     }
-  sleep (1);
+  struct sigaction sa = { .sa_handler = nothing };
+  sigaction (SIGALRM, &sa, NULL);
   int failed = 0;
-  lock (fd, F_OFD_SETLKW, 1);
+  do
+    alarm (1);
+  while (lock (fd, F_OFD_SETLKW, 1) == 0 || errno != EDEADLK);
+  alarm (0);
   size_t before = heap ();
   for (int i = 0; i < CALLS; i++)
     failed += lock (fd, F_OFD_SETLKW, 1) == -1 && errno == EDEADLK;
   size_t after = heap ();
   printf ("%s %d calls failed with EDEADLK, Cygwin's heap grew by %zd bytes, expected 0\n",
-	  after - before > 100 * CALLS / 4 ? "BUG" : "ok ", failed, after - before);
+	  failed < CALLS ? "?" : after - before > 100 * CALLS / 4 ? "BUG" : "ok ",
+	  failed, after - before);
   kill (pid, 9);
   unlink ("leak.lock");
 }

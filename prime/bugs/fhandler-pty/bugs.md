@@ -282,7 +282,7 @@
 - Line 5113, low, ran on Windows.
 - Problem: attach_console_temporarily() plans to go back to the console of the parent process, not to the one that the process had. So a terminal emulator that has a console of its own loses it at the first key or output of a Windows program without a pseudo console. If nobody else is attached, its console window disappears.
 - Example: FreeConsole(); AllocConsole(); then run a Windows program in a new pty with CYGWIN=disable_pcon and write a key. Actual: GetConsoleWindow() is then the parent's window. Expected: the same window as before.
-- Fix: Take over upstream's commit c49a076dbcae, which goes back to a process in the own console.
+- Fix: Take over upstream's commit c49a076dbcae, which goes back to a process in the own console. But if a terminal is alone in its own console, and the pseudo console is off, Ctrl+C doesn't reach Windows programs anymore then.
 - Run: `T=60 ./run fhandler-pty/console.c`
 - Printed:
 

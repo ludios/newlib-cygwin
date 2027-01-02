@@ -13,7 +13,7 @@
 
 		BUG: glob ("a[]", GLOB_NOCHECK): killed by signal 11; expected: returned 0, "a[]"
 
-## glob() cuts off patterns after 8186 characters
+## glob() cuts off patterns after 8191 characters
 
 - Line 257, medium, ran on Windows.
 - Problem: glob() copies the pattern into an array of 8192 characters, and when that is full, goes on with the part that it has, without an error.

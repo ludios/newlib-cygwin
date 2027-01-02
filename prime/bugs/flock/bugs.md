@@ -28,8 +28,8 @@
 ## fcntl (F_SETLKW) fails with EDEADLK although there is no deadlock
 
 - Line 1286, medium, ran on Windows.
-- Problem: The deadlock check only looks at whether anybody else has the event of one of this process's own locks on the file open. That is so whenever another process waits for any of these locks, even if the process that blocks us waits for nobody. For OFD locks it is already so if the process has a child, because children inherit the events.
-- Example: Process A has byte 1, we have byte 0, B waits for byte 0. Our F_SETLKW for byte 1 fails with EDEADLK at once; expected: it waits until A ends. F_OFD_SETLKW fails in the same way if we have any OFD lock on the file and a child that does nothing. The notes only mention several threads with OFD locks.
+- Problem: The deadlock check only looks at whether anybody else has the event of one of this process's own locks on the file open. That is so whenever another process waits for any of these locks, even if the process that blocks us waits for nobody.
+- Example: Process A has byte 1, we have byte 0, B waits for byte 0. Our F_SETLKW for byte 1 fails with EDEADLK at once; expected: it waits until A ends.
 - Fix: Remove this check, at least for OFD locks, for which Linux has none. For POSIX locks, otherwise record in shared memory who waits for whom, and follow that chain.
 - Run: `./run flock/deadlock.c`
 - Printed:

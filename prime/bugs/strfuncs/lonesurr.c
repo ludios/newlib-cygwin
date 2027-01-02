@@ -1,6 +1,6 @@
 /* A lone high surrogate, e.g. in a name that a Windows program has cut within an
    emoji: _sys_wcstombs() drops it at the end of a name; in a charset other than
-   UTF-8, it also drops the next character, and reads beyond a final null. */
+   UTF-8, it also drops the next character. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

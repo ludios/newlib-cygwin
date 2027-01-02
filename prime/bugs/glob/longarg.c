@@ -1,5 +1,5 @@
 /* If a program that isn't a Cygwin one starts a Cygwin program with a quoted
-   argument of more than 8186 characters, glob() cuts it off. */
+   argument of more than 8191 characters, glob() cuts it off. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
