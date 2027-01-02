@@ -1297,6 +1297,8 @@ fhandler_disk_file::falloc_zero_range (int mode, off_t offset, off_t length)
   HANDLE zo_handle;
   tmp_pathbuf tp;
   size_t data_chunk_count = 0;
+  bool sparse = has_attribute (FILE_ATTRIBUTE_SPARSE_FILE);
+  bool more_chunks = sparse;
 
   /* Fetch EOF */
   status = NtQueryInformationFile (get_handle (), &io, &fsi, sizeof fsi,
@@ -1314,23 +1316,15 @@ fhandler_disk_file::falloc_zero_range (int mode, off_t offset, off_t length)
 	length = fsi.EndOfFile.QuadPart - offset;
     }
 
-  /* If the file is sparse, fetch the data ranges within the file
-       to be able to recognize holes. */
-  if (has_attribute (FILE_ATTRIBUTE_SPARSE_FILE))
-    {
-      inp.FileOffset.QuadPart = offset;
-      inp.Length.QuadPart = length;
-      out = (FILE_ALLOCATED_RANGE_BUFFER *) tp.t_get ();
-      status = NtFsControlFile (get_handle (), NULL, NULL, NULL,
-				&io, FSCTL_QUERY_ALLOCATED_RANGES,
-				&inp, sizeof inp, out, 2 * NT_MAX_PATH);
-      if (!NT_ERROR (status))
-	data_chunk_count = io.Information / sizeof *out;
-    }
+  if (sparse)
+    out = (FILE_ALLOCATED_RANGE_BUFFER *) tp.t_get ();
 
   /* Re-open the file and use this handle ever after, so as not to
-     move the file pointer of the original file object.  */
-  status = NtOpenFile (&zo_handle, SYNCHRONIZE | GENERIC_WRITE,
+     move the file pointer of the original file object.  Fetching the
+     data ranges of a sparse file requires the right to read it, which
+     the original handle doesn't have if it's O_WRONLY. */
+  status = NtOpenFile (&zo_handle, SYNCHRONIZE | GENERIC_WRITE
+				   | (sparse ? FILE_READ_DATA : 0),
 		       pc.init_reopen_attr (attr, get_handle ()), &io,
 		       FILE_SHARE_VALID_FLAGS, get_options ());
   if (!NT_SUCCESS (status))
@@ -1358,9 +1352,31 @@ fhandler_disk_file::falloc_zero_range (int mode, off_t offset, off_t length)
 	chunk_len = length;
 
       /* Check if the current chunk is within data or hole */
-      if (has_attribute (FILE_ATTRIBUTE_SPARSE_FILE)
-	  && off.QuadPart < fsi.EndOfFile.QuadPart)
+      if (sparse && off.QuadPart < fsi.EndOfFile.QuadPart)
 	{
+	  /* Fetch the data ranges, or the next ones if there are more than
+	     fit into the buffer. */
+	  if (more_chunks
+	      && (data_chunk_count == 0
+		  || off.QuadPart
+		     >= out[data_chunk_count - 1].FileOffset.QuadPart
+			+ out[data_chunk_count - 1].Length.QuadPart))
+	    {
+	      inp.FileOffset = off;
+	      inp.Length.QuadPart = length;
+	      status = NtFsControlFile (zo_handle, NULL, NULL, NULL, &io,
+					FSCTL_QUERY_ALLOCATED_RANGES,
+					&inp, sizeof inp, out, 2 * NT_MAX_PATH);
+	      if (!NT_SUCCESS (status) && status != STATUS_BUFFER_OVERFLOW)
+		{
+		  /* Don't take data for a hole. */
+		  res = geterrno_from_nt_status (status);
+		  break;
+		}
+	      data_chunk_count = io.Information / sizeof *out;
+	      start_idx = 0;
+	      more_chunks = status == STATUS_BUFFER_OVERFLOW;
+	    }
 	  in_data = false;
 	  for (size_t idx = start_idx; idx < data_chunk_count; ++idx)
 	    if (off.QuadPart >= out[idx].FileOffset.QuadPart)
