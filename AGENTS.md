@@ -116,7 +116,7 @@ AskUserQuestion: if not requesting permission or what the user saw or did, try t
 The fork changes Cygwin in `winsup/cygwin/`, mostly in `select.cc` and `fhandler/pty.cc`, and fixes bugs in functions of the C library in `newlib/`, which do what glibc does. These files are the fork's own:
 
 - `README.md` tells users what the fork changes, and how to build, install and undo it. If a commit changes something that a user would notice, update the lists in it. (`README`, without `.md`, is upstream's.)
-- `build-dll` builds `cygwin1.dll` in a Docker container, and puts it into `dist/`, which git ignores.
+- `build-dll` builds `cygwin1.dll`, `cygserver.exe` and `setfacl.exe` in a Docker container, and puts them into `dist/`, which git ignores.
 - `prime/` has the Dockerfile of that container, the installer for Windows, and `tests/`: programs that check the fixes, and what has to go on working. `prime/tests/test.h` tells how they work.
 - `test-dll` runs these tests, and Cygwin's own ones, in the Windows VM. `./test-dll -h` explains its arguments.
 
@@ -124,7 +124,7 @@ Follow the style of the surrounding code, which is GNU style in `winsup/cygwin/`
 
 # Before committing
 
-After a change to `winsup/cygwin/`, `newlib/`, `build-dll`, `prime/Dockerfile` or `prime/tests/`:
+After a change to `winsup/cygwin/`, `winsup/cygserver/`, `winsup/utils/setfacl.c`, `newlib/`, `build-dll`, `prime/Dockerfile` or `prime/tests/`:
 
 1. Run `./build-dll`, which must succeed. It includes uncommitted changes. To build in a copy of the repository, make the copy with a plain `git clone`: in one made with `git clone --shared`, the container can't read the commits, so the DLL's version doesn't tell the commit.
 2. Run `./test-dll`, which takes about 15 minutes. It tests the new DLL in the Windows VM (`~/code/system/winvm`), which runs on aclank, in a Cygwin of its own. If you need a VM of your own, make it on aclank, too, and set `TEST_SSH`, or `./test-dll` tests in the shared one. All tests must pass, and it must print the version of the new DLL. While you work on something, run only the tests that matter, e.g. `./test-dll pty -n 5 ctrl_s`.

@@ -8,8 +8,8 @@
 #
 # The compiled objects stay in a directory in ~/.cache/newlib-cygwin-build, one
 # for each checkout, so the next build only compiles what changed. After a change
-# to configure.ac, Makefile.am or the options below, or if a build fails for no
-# good reason, delete that directory.
+# to configure.ac or Makefile.am, or if a build fails for no good reason, delete
+# that directory.
 
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
@@ -22,13 +22,17 @@ mkdir -p "$build" dist/test
 echo "Preparing the container (this takes a few minutes the first time) ..."
 docker build --quiet --tag newlib-cygwin-build prime > /dev/null
 
-echo "Building cygwin1.dll; the log is $log ..."
+echo "Building; the log is $log ..."
 # With rootless Docker, root in the container is you, so the files are yours.
 if ! docker run --rm -v "$PWD:/src" -v "$build:/build" -w /build -e MAKEFLAGS="-j$(nproc)" newlib-cygwin-build bash -ec '
-	if [[ ! -e Makefile ]]; then
+	# cygserver.exe looks for its configuration in the sysconfdir.
+	configure="/src/configure --target=x86_64-pc-cygwin --prefix=/build/install
+		--sysconfdir=/etc --disable-doc --disable-utils --without-mingw-progs"
+	if [[ $(cat configured-with 2>/dev/null) != "$configure" ]]; then
+		find . -mindepth 1 -maxdepth 1 ! -name build.log -exec rm -rf {} +
 		/src/winsup/autogen.sh
-		/src/configure --target=x86_64-pc-cygwin --prefix=/build/install \
-			--disable-doc --disable-utils --without-mingw-progs
+		$configure
+		echo "$configure" > configured-with
 	fi
 	make
 	cd x86_64-pc-cygwin/winsup
