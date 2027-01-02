@@ -485,4 +485,18 @@ FIX (windows_names, 10, "names get escaped from Windows, but not for it")
   CHECK (res_query ("a\\.b.test", ns_c_in, ns_t_ptr, answer, sizeof answer)
 	 == -1);
 }
+
+FIX (small_buffer, 10, "res_query() doesn't write behind a small buffer")
+{
+  for (int size = 0; size < 60; size++)
+    {
+      unsigned char answer[100];
+      memset (answer, 0xaa, sizeof answer);
+      res_query ("localhost", ns_c_in, ns_t_a, answer, size);
+      for (int i = size; i < 100; i++)
+	{
+	  CHECK (answer[i] == 0xaa);
+	}
+    }
+}
 #endif
