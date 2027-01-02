@@ -183,7 +183,11 @@ public: /* Do NOT remove this public: line, it's a marker for gentls_offsets. */
   siginfo_t *sigwait_info;
   HANDLE signal_arrived;
   bool will_wait_for_signal;
-#if 0
+  /* What waits for a signal returns if the process stops. */
+  bool returns_on_stop;
+  /* This thread waits until the process goes on. */
+  bool waits_for_sigcont;
+#if 1
   long __align;			/* Needed to align context to 16 byte. */
 #endif
   /* context MUST be aligned to 16 byte, otherwise RtlCaptureContext fails.

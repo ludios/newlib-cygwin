@@ -10,6 +10,7 @@
 #include "sigproc.h"
 #include "cygwait.h"
 #include "ntdll.h"
+#include "pinfo.h"
 
 #define is_cw_cancel		(mask & cw_cancel)
 #define is_cw_cancel_self	(mask & cw_cancel_self)
@@ -17,6 +18,7 @@
 #define is_cw_sig_eintr		(mask & cw_sig_eintr)
 #define is_cw_sig_cont		(mask & cw_sig_cont)
 #define is_cw_sig_restart	(mask & cw_sig_restart)
+#define is_cw_sig_stop		(mask & cw_sig_stop)
 
 #define is_cw_sig_handle	(mask & (cw_sig | cw_sig_eintr \
 					 | cw_sig_cont | cw_sig_restart))
@@ -74,6 +76,7 @@ cygwait (HANDLE object, PLARGE_INTEGER timeout, unsigned mask)
       wait_objects[timeout_n] = wait_timer;
     }
 
+  _my_tls.returns_on_stop = is_cw_sig_stop;
   while (1)
     {
       res = WaitForMultipleObjects (num, wait_objects, FALSE, INFINITE);
@@ -89,7 +92,7 @@ cygwait (HANDLE object, PLARGE_INTEGER timeout, unsigned mask)
 	  int sig = _my_tls.current_sig;
 	  if (is_cw_sig_cont && sig == SIGCONT)
 	    _my_tls.current_sig = 0;
-	  if (!sig)
+	  if (!sig && !(is_cw_sig_stop && ISSTATE (myself, PID_STOPPED)))
 	    continue;
 	  if (is_cw_sig_eintr || (is_cw_sig_cont && sig == SIGCONT))
 	    ;
@@ -99,6 +102,7 @@ cygwait (HANDLE object, PLARGE_INTEGER timeout, unsigned mask)
 	}
       break;
     }
+  _my_tls.returns_on_stop = false;
 
   if (timeout)
     {

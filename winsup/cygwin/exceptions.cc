@@ -40,7 +40,7 @@ PWCHAR dumper_command;
 extern uint8_t _sigfe;
 extern uint8_t _sigbe;
 extern uint8_t _sigdelayed_end;
-extern "C" void *__imp_NtWaitForMultipleObjects;
+extern "C" void *__imp_NtWaitForMultipleObjects, *__imp_NtDelayExecution;
 
 /* The other threads wait for this if the process stops. */
 static HANDLE NO_COPY sigcont_evt;
@@ -453,6 +453,28 @@ cygwin_exception::dumpstack ()
   __endtry
 }
 
+/* Get the path of the file that is mapped at ADDR, without the locks of the
+   loader, unlike GetModuleFileNameW(). */
+class mapped_path
+{
+  struct
+  {
+    MEMORY_SECTION_NAME name;
+    WCHAR buffer[2 * MAX_PATH];
+  } data;
+public:
+  mapped_path (PVOID addr)
+  {
+    SIZE_T length;
+    if (!NT_SUCCESS (NtQueryVirtualMemory (GetCurrentProcess (), addr,
+					   MemorySectionName, &data,
+					   sizeof data, &length)))
+      RtlInitEmptyUnicodeString (&data.name.SectionFileName, data.buffer, 0);
+  }
+  operator PUNICODE_STRING () { return &data.name.SectionFileName; }
+};
+
+/* The thread can be suspended, and own any lock of Windows. */
 bool
 _cygtls::inside_kernel (CONTEXT *cx, bool inside_cygwin)
 {
@@ -466,30 +488,24 @@ _cygtls::inside_kernel (CONTEXT *cx, bool inside_cygwin)
   if (!VirtualQuery ((LPCVOID) cx->_CX_instPtr, &m, sizeof m))
     sigproc_printf ("couldn't get memory info, pc %p, %E", cx->_CX_instPtr);
 
-  size_t size = (windows_system_directory_length + 6) * sizeof (WCHAR);
-  PWCHAR checkdir = (PWCHAR) alloca (size);
-  memset (checkdir, 0, size);
-
 # define h ((HMODULE) m.AllocationBase)
   if (!h || m.State != MEM_COMMIT)	/* Be defensive */
     res = true;
   else if (h == hntdll)
-    res = true;				/* Calling GetModuleFilename on ntdll.dll
-					   can hang */
+    res = true;
   else if (h == cygwin_hmodule && inside_cygwin)
     res = true;
   else if (h == user_data->hmodule)
     res = false;
-  else if (!GetModuleFileNameW (h, checkdir,
-				windows_system_directory_length + 6))
-    res = false;
   else
     {
-      /* Skip potential long path prefix. */
-      if (!wcsncmp (checkdir, L"\\\\?\\", 4))
-	checkdir += 4;
-      res = wcsncasecmp (windows_system_directory, checkdir,
-			 windows_system_directory_length) == 0;
+      /* Is it in the same directory as ntdll.dll, or below? */
+      mapped_path path (h), system (hntdll);
+      PUNICODE_STRING dir = system;
+      while (dir->Length
+	     && dir->Buffer[dir->Length / sizeof (WCHAR) - 1] != L'\\')
+	dir->Length -= sizeof (WCHAR);
+      res = dir->Length && RtlPrefixUnicodeString (dir, path, TRUE);
     }
   sigproc_printf ("pc %p, h %p, inside_kernel %d", cx->_CX_instPtr, h, res);
 # undef h
@@ -502,22 +518,31 @@ _cygtls::inside_kernel (CONTEXT *cx, bool inside_cygwin)
 bool
 _cygtls::can_stay_suspended (CONTEXT *cx)
 {
-  if (!incyg)
-    return (cx->_CX_instPtr >= (uintptr_t) &_sigfe
-	    && cx->_CX_instPtr < (uintptr_t) &_sigbe)
-	   || !inside_kernel (cx, true);
-
-  /* In the DLL, only where it waits for something, and where the main thread
-     would stop, too.  Don't call GetProcAddress() to find that system call.  It
-     would hang if the thread is just loading a library. */
+  const uintptr_t pc = cx->_CX_instPtr;
 #ifdef __x86_64__
   const size_t syscall_size = 32;
 #else
   const size_t syscall_size = 16;
 #endif
-  return will_wait_for_signal
-	 && cx->_CX_instPtr - (uintptr_t) __imp_NtWaitForMultipleObjects
-	    < syscall_size;
+
+  /* It calls DllMain(). */
+  if (NtCurrentTeb ()->Peb->LoaderLock->OwningThread
+      == (HANDLE) (ULONG_PTR) thread_id)
+    return false;
+
+  /* In the DLL, only where it waits for something, and where the main thread
+     would stop, too.  Don't call GetProcAddress() to find that system call.  It
+     would hang if the thread is just loading a library. */
+  if (incyg && will_wait_for_signal)
+    return !returns_on_stop
+	   && pc - (uintptr_t) __imp_NtWaitForMultipleObjects < syscall_size;
+
+  if (!incyg && ((pc >= (uintptr_t) &_sigfe && pc < (uintptr_t) &_sigbe)
+		 || pc - (uintptr_t) __imp_NtDelayExecution < syscall_size))
+    return true;
+
+  /* The program's own code.  The DLL may have called that, too. */
+  return !inside_kernel (cx, true);
 }
 
 /* If this thread is inside of the DLL, let it call call_signal_handler() when
@@ -527,8 +552,10 @@ _cygtls::can_stay_suspended (CONTEXT *cx)
 bool
 _cygtls::stop_on_return ()
 {
-  if (incyg != 1)
-    return false;
+  if (returns_on_stop)
+    set_signal_arrived ();
+  if (incyg != 1 || stackptr == stack)
+    return returns_on_stop;
   if (retaddr () != (__tlsstack_t) sigdelayed)
     {
       push ((__tlsstack_t) sigdelayed);
@@ -2046,14 +2073,17 @@ _cygtls::call_signal_handler ()
   will_wait_for_signal = false;
 
   /* If the process has stopped while this thread was in the DLL, the thread
-     stops here.  But if incyg isn't 0, a function of the DLL calls this, and
-     may own a lock. */
-  if (!incyg && ISSTATE (myself, PID_STOPPED) && this != _main_tls
-      && sigcont_evt)
+     stops here.  Until the process goes on, it doesn't handle signals.  Threads
+     that Windows or the DLL has created go on, e.g. when a console closes. */
+  if (ISSTATE (myself, PID_STOPPED) && this != _main_tls && sigcont_evt
+      && pthread::self () != pthread_null::get_null_pthread ())
     {
+      unsigned orig_incyg = incyg;
       incyg = 1;
-      cygwait (sigcont_evt, cw_infinite, cw_sig_restart);
-      incyg = 0;
+      waits_for_sigcont = true;
+      WaitForSingleObject (sigcont_evt, INFINITE);
+      waits_for_sigcont = false;
+      incyg = orig_incyg;
     }
 
   while (1)
@@ -2328,7 +2358,7 @@ _cygtls::call_signal_handler ()
 	 the very queue scan that tries to deliver to us.  With incyg set,
 	 the signal is armed via interrupt_setup() and handled by the loop
 	 above. */
-      incyg = 1;
+      incyg = incyg_orig + 1;
 
       set_signal_mask (_my_tls.sigmask, (this_sa_flags & SA_SIGINFO)
 					? context1.uc_sigmask : this_oldmask);

@@ -59,6 +59,11 @@ public:
       cygwait (win32_obj_id, cw_infinite, cw_sig | cw_sig_restart);
   }
 
+  bool trylock ()
+  {
+    return InterlockedCompareExchange (&lock_counter, 1, 0) == 0;
+  }
+
   void unlock ()
   {
     if (InterlockedDecrement (&lock_counter))
@@ -470,11 +475,16 @@ public:
     threads.for_each (&pthread::_fixup_after_fork);
   }
 
-  /* Returns false if the caller has to do it again later. */
+  /* Returns false if the caller has to do it again later.  Don't wait for the
+     list, because that would handle SIGCONT, which the caller waits for. */
   static bool suspend_all_except_self ()
   {
+    if (!threads.mx.trylock ())
+      return false;
     all_stopped = true;
-    threads.for_each (&pthread::suspend_except_self);
+    for (pthread *cur = threads.head; cur; cur = cur->next)
+      cur->suspend_except_self ();
+    threads.mx.unlock ();
     return all_stopped;
   }
 

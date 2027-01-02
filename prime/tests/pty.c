@@ -13,24 +13,30 @@ byte_at (size_t position)
   return ' ' + position % 89;
 }
 
+/* Read up to size bytes, check that they are those at this position, and return
+   how many it were. */
+static size_t
+read_some_bytes (int fd, size_t position, size_t size)
+{
+  static char buffer[65536];
+  ssize_t n = read (fd, buffer, size < sizeof buffer ? size : sizeof buffer);
+  CHECK (n > 0);
+  for (ssize_t i = 0; i < n; i++)
+    {
+      CHECK (buffer[i] == byte_at (position + i));
+    }
+  return n;
+}
+
 /* Read size bytes, and check that they are those at this position. */
 static void
 read_bytes (int fd, size_t position, size_t size)
 {
-  static char buffer[65536];
   size_t end = position + size;
   while (position < end)
     {
-      size_t wanted = end - position;
       CHECK (readable (fd, 10000));
-      ssize_t n = read (fd, buffer,
-			wanted < sizeof buffer ? wanted : sizeof buffer);
-      CHECK (n > 0);
-      for (ssize_t i = 0; i < n; i++)
-	{
-	  CHECK (buffer[i] == byte_at (position + i));
-	}
-      position += n;
+      position += read_some_bytes (fd, position, end - position);
     }
 }
 
@@ -79,6 +85,43 @@ static bool
 others_can_use_terminal (void)
 {
   return succeeds (start_child (use_terminal, NULL));
+}
+
+static void *
+flood_in_thread (void *unused UNUSED)
+{
+  flood ();
+  return NULL;
+}
+
+static void *
+repeat_keys (void *unused UNUSED)
+{
+  char key;
+  while (read (slave, &key, 1) == 1)
+    {
+      CHECK (write (slave, &key, 1) == 1);
+    }
+  return NULL;
+}
+
+/* Let a thread of this process use the terminal. */
+static void
+start_user (void *flood)
+{
+  start_thread (flood ? flood_in_thread : repeat_keys, NULL);
+  for (;;)
+    {
+      pause ();
+    }
+}
+
+static void
+stop_process (pid_t pid)
+{
+  int status;
+  CHECK (kill (pid, SIGSTOP) == 0);
+  CHECK (waitpid (pid, &status, WUNTRACED) == pid && WIFSTOPPED (status));
 }
 
 /* ---- Speed ---- */
@@ -914,8 +957,7 @@ FIX (stop_during_write, 10,
   open_stopped_pty ();
   pid_t pid = start_child (write_x, NULL);
   sleep_ms (200);
-  CHECK (kill (pid, SIGSTOP) == 0);
-  CHECK (waitpid (pid, NULL, WUNTRACED) == pid);
+  stop_process (pid);
   check_output ();
   CHECK (kill (pid, SIGCONT) == 0);
   check_read (master, "x");
@@ -972,6 +1014,37 @@ FIX (close_copy_during_write, 10,
   start_output ();
   check_read (master, "x");
   CHECK (succeeds (pid));
+}
+
+FIX (stopped_writer, 30, "a stopped thread doesn't keep others from writing")
+{
+  size_t position = 0;
+  open_raw_pty ();
+  pid_t pid = start_child (start_user, "flood");
+  sleep_ms (300);
+  stop_process (pid);
+  while (readable (master, 200))
+    {
+      position += read_some_bytes (master, position, 65536);
+    }
+  CHECK (others_can_use_terminal ());
+  CHECK (kill (pid, SIGCONT) == 0);
+  read_bytes (master, position, 1000000);
+}
+
+TEST (stopped_reader, 20, "a stopped thread doesn't read what others get")
+{
+  open_raw_pty ();
+  pid_t pid = start_child (start_user, NULL);
+  for (int i = 0; i < 3; i++)
+    {
+      type ("k");
+      check_read (master, "k");
+      stop_process (pid);
+      sleep_ms (100);
+      CHECK (others_can_use_terminal ());
+      CHECK (kill (pid, SIGCONT) == 0);
+    }
 }
 
 static void

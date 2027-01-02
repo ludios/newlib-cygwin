@@ -1128,13 +1128,14 @@ pthread::suspend_except_self ()
   if (!valid || suspended || stopped || this == pthread::self ())
     return;
 
-  /* Even if it stops now, it may just have created another thread. */
-  all_stopped = false;
   threadlist_t *tl_entry = cygtls ? cygheap->find_tls (cygtls) : NULL;
+  bool done = tl_entry && cygtls->waits_for_sigcont;
+  /* Even if it stops now, it may just have created another thread. */
+  if (!done)
+    all_stopped = false;
   if (!tl_entry)
     return;
 
-  bool done = false;
   for (int i = 0; i < 10 && !done && !_my_tls.current_sig; i++)
     {
       CONTEXT cx;

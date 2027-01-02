@@ -18,7 +18,10 @@ enum cw_wait_mask
   cw_sig =		0x0004,	/* Handle signals. */
   cw_sig_eintr =	0x0008,	/* Caller handles signals. */
   cw_sig_cont =		0x0010,	/* Caller handles SIGCONT. */
-  cw_sig_restart =	0x0020	/* Restart even if SA_RESTART isn't set. */
+  cw_sig_restart =	0x0020,	/* Restart even if SA_RESTART isn't set. */
+  cw_sig_stop =		0x0040	/* With cw_sig_eintr: also return if the
+				   process stops, because the caller has to
+				   release a lock before. */
 };
 
 extern LARGE_INTEGER cw_nowait_storage;

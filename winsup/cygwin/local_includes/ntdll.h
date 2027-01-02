@@ -1021,8 +1021,9 @@ typedef struct _PEB
   PRTL_CRITICAL_SECTION FastPebLock;
   PVOID Reserved5[2];
   ULONG EnvironmentUpdateCount;
-  BYTE Reserved6[228];
-  PVOID Reserved7[49];
+  BYTE Reserved6[188];
+  PRTL_CRITICAL_SECTION LoaderLock;
+  PVOID Reserved7[53];
   ULONG SessionId;
   /* A lot more follows... */
 } PEB, *PPEB;

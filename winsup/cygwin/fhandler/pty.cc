@@ -1580,7 +1580,7 @@ fhandler_pty_slave::write_wait (const char *ptr, ssize_t len, ssize_t &done)
   if (res == WAIT_TIMEOUT && mutex_timeout)
     {
       res = cygwait (output_mutex, is_nonblocking () ? 10 : INFINITE,
-		     cw_cancel | cw_sig_eintr);
+		     cw_cancel | cw_sig_eintr | cw_sig_stop);
       if (res == WAIT_SIGNALED || res == WAIT_CANCELED || res == WAIT_TIMEOUT)
 	return res;
     }
@@ -1618,7 +1618,7 @@ fhandler_pty_slave::write_wait (const char *ptr, ssize_t len, ssize_t &done)
       if (n)
 	waits = 0;
       res = cygwait (waits++ < 100 ? timer.start (1) : NULL, 1,
-		     cw_cancel | cw_sig_eintr);
+		     cw_cancel | cw_sig_eintr | cw_sig_stop);
       if (res == WAIT_SIGNALED || res == WAIT_CANCELED)
 	break;
     }
@@ -1771,10 +1771,11 @@ out:
 }
 
 /* Wait like cygwait (h, ms).  The handler of a signal can leave read() with
-   longjmp(), and cancelling the thread never returns, so undo before both what
-   read() has changed:  Clear the flag in state, and unmask the nat pipe if it is
-   masked.  Otherwise, Windows programs would get no more input.  Only redo that
-   if the handler wants to restart.  After WAIT_SIGNALED, masked is false. */
+   longjmp(), cancelling the thread never returns, and a stopped process can
+   stay so for long, so undo before all of them what read() has changed:  Clear
+   the flag in state, and unmask the nat pipe if it is masked.  Otherwise,
+   Windows programs would get no more input.  Only redo that if the handler
+   wants to restart.  After WAIT_SIGNALED, masked is false. */
 DWORD
 fhandler_pty_slave::read_wait (HANDLE h, DWORD ms, bool &masked,
 			       push_process_state &state)
@@ -1787,7 +1788,7 @@ fhandler_pty_slave::read_wait (HANDLE h, DWORD ms, bool &masked,
       LONGLONG now = get_clock (CLOCK_MONOTONIC)->n100secs ();
       LARGE_INTEGER timeout = { .QuadPart = MIN (now - end, 0) };
       DWORD res = cygwait (h, ms == INFINITE ? cw_infinite : &timeout,
-			   cw_cancel | cw_sig_eintr);
+			   cw_cancel | cw_sig_eintr | cw_sig_stop);
       if (res != WAIT_SIGNALED && res != WAIT_CANCELED)
 	return res;
 
