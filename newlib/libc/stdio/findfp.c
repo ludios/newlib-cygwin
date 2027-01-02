@@ -286,12 +286,18 @@ __sfp_lock_release (void)
   __lock_release_recursive (__sfp_recursive_mutex);
 }
 
-/* Walkable file locking routine.  */
+/* Walkable file locking routine.  Don't wait for a stream that another thread
+   is using, because that thread may wait for input forever.  __fp_unlock leaves
+   such a stream alone, as only the owner of a lock can release it.  */
 static int
 __fp_lock (struct _reent * ptr __unused, FILE * fp)
 {
   if (!(fp->_flags2 & __SNLK))
+#ifdef _ftrylockfile
+    (void) _ftrylockfile (fp);
+#else
     _flockfile (fp);
+#endif
 
   return 0;
 }

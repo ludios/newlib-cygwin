@@ -481,7 +481,79 @@ TEST (exit_after_fork, 30, "A child can exit if another thread had streams")
   CHECK (succeeds (pid));
 }
 
+/* Read a line from a stream, when it has one. */
+static void *
+read_line (void *f)
+{
+  char line[10];
+  CHECK (fgets (line, sizeof line, f) && strcmp (line, "line\n") == 0);
+  return NULL;
+}
+
+FIX (fork_while_reading, 10, "fork() doesn't wait for a thread in fgets()")
+{
+  int fds[2];
+  CHECK (pipe (fds) == 0);
+  FILE *f = fdopen (fds[0], "r");
+  pthread_t reader = start_thread (read_line, f);
+  while (ftrylockfile (f) == 0)
+    {
+      funlockfile (f);
+      sleep_ms (1);
+    }
+  pid_t pid = fork ();
+  if (pid == 0)
+    {
+      CHECK (ftrylockfile (f) == 0);
+      open_and_close (NULL);
+      exit (0);
+    }
+  CHECK (succeeds (pid));
+  CHECK (ftrylockfile (f) != 0);
+  CHECK (write (fds[1], "line\n", 5) == 5);
+  CHECK (ends (reader, 5000));
+}
+
 static volatile bool stop;
+
+/* Write to a file all the time. */
+static void *
+write_lines (void *f)
+{
+  while (!stop)
+    {
+      CHECK (fprintf (f, "%s %d\n", "line", 1) == 7);
+    }
+  return NULL;
+}
+
+TEST (fork_while_writing, 30, "A child can exit while threads write to a file")
+{
+  pthread_t threads[3];
+  FILE *f = fopen ("/dev/null", "w");
+  CHECK (f);
+  for (int i = 0; i < 3; i++)
+    {
+      threads[i] = start_thread (write_lines, f);
+    }
+  for (double end = now () + 1000; now () < end; )
+    {
+      pid_t pid = fork ();
+      CHECK (pid >= 0);
+      if (pid == 0)
+	{
+	  stop = true;
+	  CHECK (fprintf (f, "%s %d\n", "line", 1) == 7 && fclose (f) == 0);
+	  exit (0);
+	}
+      CHECK (succeeds (pid));
+    }
+  stop = true;
+  for (int i = 0; i < 3; i++)
+    {
+      CHECK (ends (threads[i], 10000));
+    }
+}
 
 /* Open and close streams all the time. */
 static void *
