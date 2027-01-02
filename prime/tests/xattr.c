@@ -47,3 +47,19 @@ FIX (long_name, 10, "listxattr() of an attribute with a very long name")
       CHECK (unlink ("file") == 0);
     }
 }
+
+FIX (small_buffer, 10, "listxattr() fails if the buffer is too small for all")
+{
+  char list[100];
+  make_file ("user.one");
+  make_file ("user.two");
+  CHECK (listxattr ("file", NULL, 0) == 18);
+  for (int size = 1; size < 18; size++)
+    {
+      errno = 0;
+      CHECK (listxattr ("file", list, size) == -1 && errno == ERANGE);
+    }
+  CHECK (listxattr ("file", list, 18) == 18);
+  CHECK (memcmp (list, "user.one\0user.two", 18) == 0
+	 || memcmp (list, "user.two\0user.one", 18) == 0);
+}

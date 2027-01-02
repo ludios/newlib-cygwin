@@ -196,6 +196,7 @@ read_ea (HANDLE hdl, path_conv &pc, const char *name, char *value, size_t size)
 		{
 		  if ((size_t) ret + nlen + 1 > size)
 		    {
+		      ret = -1;
 		      set_errno (ERANGE);
 		      __leave;
 		    }
