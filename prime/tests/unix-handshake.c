@@ -350,7 +350,7 @@ accept_part (int server, int fd, const struct part *part)
   return accept_one (server);
 }
 
-FIX (claims, 20, "nobody can lie about who he is")
+FIX (claims, 20, "nobody can lie about who they are")
 {
   struct part part;
   struct linger linger = { 1, 0 };
