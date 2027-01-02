@@ -2,7 +2,7 @@ A personal fork of [newlib-cygwin](https://sourceware.org/git/?p=newlib-cygwin.g
 
 The changes were written by an LLM, Claude Opus 5.6. Use at your own risk.
 
-The branch `prime` is upstream's development version (`main`) plus these changes. Nearly all of them are in `cygwin1.dll`. Two programs also have fixes, `cygserver.exe` and `setfacl.exe`, so these three files are what you build and install. They are for 64-bit Cygwin, not for MSYS2.
+The branch `prime` is upstream's development version (`main`) plus these changes. Nearly all of them are in `cygwin1.dll`. Three programs also have fixes, `cygserver.exe`, `cygpath.exe` and `setfacl.exe`, so these four files are what you build and install. They are for 64-bit Cygwin, not for MSYS2.
 
 Speed:
 
@@ -15,15 +15,16 @@ Speed:
 
 Security fixes. Most of them matter if several people or services use the computer. Other users can no longer do this:
 
-- Read or change the memory of any program through `cygserver`, use the shared memory, message queues and semaphores of others without permission, or crash, block or stop it, or take its place to get passwords from `passwd -R`.
-    - So only a `cygserver` that runs as a service, as an administrator or as the same user counts now.
+- Read or change the memory of any program through `cygserver`, use the shared memory, message queues and semaphores of others without permission, or crash or stop it, or take its place to get passwords from `passwd -R`.
+    - So only a `cygserver` that runs as SYSTEM, as an administrator or as the same user counts now. Others can still keep yours from starting.
 - Claim to be you when they connect to a Unix domain socket: `SO_PEERCRED` and `getpeereid()`, which e.g. ssh-agent uses, ask Windows who is there instead of believing what the other side says.
-    - If the other side uses another DLL, such as the ssh of Git for Windows, that only works for programs of the same user. With other users, both fail with ENOTCONN.
+    - If the other side uses another DLL, such as the ssh of Git for Windows, that only works for programs of the same user or SYSTEM. With other users, both fail with ENOTCONN. And if such a program passes on the connections of others, as `ssh -D` does, these count as its user.
 - Connect or send to a Unix domain socket without write permission for its file, as on Linux, or get one end of a `socketpair()`.
+    - Datagrams only get from one program to another if both use this DLL. They can have up to 65475 bytes.
 - Crash your programs, or make them do something else, with files that somebody only has to look at, e.g. with `ls`: a crafted `.lnk` file or a WSL symlink, an extended attribute with a long name, or a directory whose path has more than 4095 characters.
 - Choose which file `shm_open()`, `sem_open()` or `bind()` use, with a symbolic link in `/dev/shm` or `/tmp`.
-- Use a FIFO or a semaphore that the umask should keep from them. In upstream, `mkfifo()`, `mknod()` and `sem_open()` ignore it.
-- Get access in spite of an ACL entry such as `user:NAME:---`, because a group of theirs has it. For files that exist already, this is true after the next `chmod` or `setfacl`. Also, `setfacl -b` and `setfacl -x` no longer give somebody more permissions, and directories that a service makes as SYSTEM get the mode that it asks for.
+- Use a semaphore that the umask should keep from them. In upstream, `sem_open()` ignores it.
+- Get access in spite of an ACL entry such as `user:NAME:---`, because a group of theirs has it. For files that exist already, this is true after the next `chmod` or `setfacl`. It doesn't apply to SYSTEM and administrators. Also, `setfacl -b` and `setfacl -x` no longer give somebody more permissions, and directories that a service makes as SYSTEM get the mode that it asks for.
 - Run a command through an argument that you pass to a batch file, e.g. one with `&`.
 
 And:
@@ -36,7 +37,7 @@ And:
 Bug fixes for terminals:
 
 - A terminal that is closed or killed during a flood of output, or after Ctrl+S, no longer hangs. In upstream, not even SIGKILL ends it.
-    - If the process that made the pty closes it, while another one keeps it open, but doesn't read, the first one still waits.
+    - If the process that made the pty closes it while a Windows program writes to it, and another process keeps it open, but doesn't read, the first one still waits.
 - Windows programs no longer lose their keyboard input. In upstream, they get none after another program in the same terminal has done one of these things, until that program ends:
     - It left `read()` with `longjmp()` after a signal. For example, dash does that after Ctrl+C at its prompt.
     - It cancelled a thread that was in `read()`.
@@ -52,8 +53,9 @@ Bug fixes for terminals:
 - `dup()` of a terminal's descriptor no longer makes `read()` return 0 in a process that has no controlling terminal. And a new pty accepts input even if `tcflow()` had stopped that of an earlier one.
 - Ctrl+C during a flood of output no longer blocks the terminal if the shell is dash. In upstream, the shell keeps a lock, so nothing can write to the terminal anymore. And signals such as that of `alarm()` can interrupt a `write()` that waits.
 - After Ctrl+S, `stty size` works and new shells start. In upstream, they hang until Ctrl+Q. tmux can open and close windows then, too.
-- The terminal no longer hangs if you press a key just when a Windows program starts or ends, and no longer crashes if you paste more than 32 KB into a Windows program.
-- In a console, programs notice each change of the window's size, and get the first key that you press afterwards. The output of a NUL byte after an ESC no longer crashes the program, and a program that ignores Ctrl+C can go on reading. And Home, End and F1 to F12 send what they do in xterm, as `TERM` says.
+- The terminal no longer hangs if you press a key just when a Windows program starts or ends, or if you paste thousands of lines at once. They all arrive, even if the program reads slowly. And it no longer crashes if you paste more than 32 KB into a Windows program.
+- If you stop a program with Ctrl+Z while it reads or writes, the others in the terminal can go on.
+- In a console, programs notice each change of the window's size, and get the first key that you press afterwards. The output of a NUL byte after an ESC no longer crashes the program, and a program that ignores Ctrl+C can go on waiting for keys. And Home, End and F1 to F12 send what they do in xterm, as `TERM` says.
 - Opening and closing ptys no longer leaves two or three handles open each time. The same is true for each call of `system()`, `popen()` and `spawn()`, which left one.
 - If a program is ended with the Task Manager or `taskkill /F` while it writes to a console, the others in this console no longer hang. In upstream, that happens if another program is started right afterwards, and lasts until that one ends.
 
@@ -121,23 +123,27 @@ Bug fixes for processes and signals:
 - A subshell notices that its children have ended, even if a signal arrived while it was made with `fork()`.
 - `fork()` no longer hangs while another thread waits for input in `getchar()` or `fgets()`.
 - Signal handlers get the exit status of the child in `si_status`, and `fg` and SIGCONT cancel a Ctrl+Z that a program has blocked.
-- When Windows programs such as Python and Node.js, or `strace`, start a Cygwin program, it gets their arguments unchanged, also with quotes and backslashes. So do batch files that a Cygwin program starts, with characters such as `&` and `%`. They can also be in a directory with a space in its name.
+- When Windows programs such as Python and Node.js start a Cygwin program, it gets the right arguments, also if these contain quotes and backslashes. As in upstream, it replaces wildcards such as `*.c`, and `@FILE` with the words in that file. `strace` passes on all of these unchanged.
+- Batch files get the right arguments from Cygwin programs, also if these contain characters such as `&` and `%`. Only one with a line break makes `exec()` fail. The batch file can also be in a directory with a space in its name.
+- After a timeout of `pthread_mutex_timedlock()` or `mtx_timedlock()`, two threads no longer own the mutex at once.
 
 Bug fixes for files:
 
 - If a process is killed, others can go on using its pipe and its lock file. In upstream, `(echo a; sleep 3; echo b) | (timeout 1 cat; cat)` says "Permission denied" instead of "b", and two processes that wait for the lock of a killed one wait forever.
 - `system()`, `popen()` and `exec()` no longer drop the program's `fcntl()` locks.
-- If a signal interrupts a `write()` to a pipe, the result is right. In upstream, it can be less than what the reader gets, so programs send data twice. And large writes are about 10 times faster.
-- New memory from `mmap()` and `calloc()` is always empty. In upstream, it can contain what was there before `munmap()`.
+- If a signal interrupts a `write()` to a pipe, the result is right. In upstream, it can be less than what the reader gets, so programs send data twice. And writes of 1 MB are about 10 times faster.
+- New memory from `calloc()`, and from `mmap()` without a file, is always empty. In upstream, it can contain what was there before `munmap()`.
 - `posix_fallocate()` no longer damages the data of sparse files, `aio_write()` appends if it should (O_APPEND), and `pread()` and `pwrite()` use the right file after `exec()`.
 - `read()` and `write()` work with 4 GB or more. In upstream, `read()` of exactly 4 GB returns 0. As on Linux, one call transfers at most 0x7ffff000 bytes.
+- `lio_listio()` no longer sends its signal before everything in the list is done.
 - After `sem_open()`, a program that closes all its descriptors no longer overwrites the beginning of another file when it ends. And threads can open and close the same semaphore.
-- `realpath()` and symbolic links work with long targets.
+- Symbolic links can lead to paths of up to 4095 characters. `realpath()` fails if the result is longer. In upstream, both can write beyond their memory.
+- If `PATH` contains something that Cygwin can't convert, Windows programs still get the other directories.
 
 Bug fixes for shared memory, semaphores and message queues of `cygserver` (`shmget()`, `semop()`, `msgsnd()` etc.), which also need the new `cygserver.exe`:
 
-- They return -1 if something fails. In upstream, `msgrcv()` returns 4294967295, so programs go on with a message that they don't have.
-- `shmat()` works in child processes, and in several threads at once. SEM_UNDO works in child processes, too.
+- They return -1 if something fails. In upstream, `msgrcv()` can return 4294967295, so programs go on with a message that they don't have.
+- `shmat()` works in child processes, and in several threads at once. `semop()` of a child can use SEM_UNDO, too.
 - `cygserver` no longer stops, hangs or uses a whole CPU core if its clients are killed.
 
 Other bug fixes:
@@ -146,8 +152,8 @@ Other bug fixes:
 - Regular expressions of Cygwin's `regcomp()`, which bash uses for `[[ TEXT =~ REGEX ]]`: `[éa]` matches "é", basic ones accept letters such as "č", `\w` matches the underscore, and alternatives work together with `\1`. Some no longer crash or hang.
 - `expm1l()` is right for small numbers, and `long double` has its full precision in all threads. In upstream, threads only have that of `double`.
 - `dlsym()` with RTLD_DEFAULT finds the functions of Cygwin. In upstream, it can find one with the same name in Windows, such as `strtol()`, which has a 32-bit `long`.
-- `fork()` no longer fails after `dlclose()` of a Windows DLL.
-- `syslog()` no longer crashes the program with a long message.
+- `fork()` no longer fails after `dlclose()` of a Windows DLL. And two threads can open and close the same library.
+- `syslog()` no longer crashes the program with a long message, and no longer ends it with SIGPIPE if syslogd is restarted. It finds a syslogd that starts later, and works after the program has closed all descriptors, as daemons do.
 - `poll()` reports a hangup (POLLHUP) of pipes, FIFOs and ptys, also if `events` is 0, as on Linux. In upstream, it doesn't notice it then.
 - `ppoll()` and `pselect()` wait at least as long as they should. In upstream, `ppoll()` doesn't wait at all if it is less than a millisecond, and some long timeouts end too early. After an invalid pointer, they restore the signal mask.
 - `select()`, `pselect()` and `ppoll()` fail with EINVAL if the timeout is invalid, and `select()` and `poll()` with EFAULT if a pointer is, instead of crashing or waiting. If somebody sets the clock back, they don't wait longer.
@@ -161,11 +167,13 @@ Other bug fixes:
 - `fcntl()` returns -1 instead of 22 if `l_whence` of a lock is invalid, and `socketpair()` closes its descriptors again if it can't return them.
 - After `mmap()` beyond the end of a file, later anonymous mappings no longer fail with ENODEV.
 - `FreeConsole()` no longer breaks Cygwin programs that have opened a console.
+- `mkfifo()` and `mknod()` respect the umask.
 - Opening a FIFO for reading and writing no longer hangs. In upstream, that happens once in tens of thousands of times.
 - `poll()` on the writing end of a FIFO no longer makes a reader in another process hang. In upstream, it can, and not even SIGKILL ends the reader then.
 - If a program has opened a FIFO with O_CLOEXEC and cleared the flag later, `fork()` no longer fails, and the child no longer closes other files by mistake.
 - If a signal handler calls `fork()` while the program waits in `recv()`, or in `read()` on a timer, the child can go on with it, too. In upstream, that fails or hangs.
 - If two threads call `posix_openpt()` at the same time, each gets a pty of its own. In upstream, they often get the same one.
+- A timer of `timer_create()` or `setitimer()` goes on if one of its signals is lost, e.g. because the same one is already pending. In upstream, it never sends a signal again. The program no longer hangs if that signal is ignored, nor crashes if `timer_delete()` is called while a signal is pending or a thread of SIGEV_THREAD starts. And these threads get the attributes that were given to `timer_create()`, even if the program has destroyed them.
 - Timers made with `timerfd_create()` also work in child processes. In upstream, `read()` fails there, unless the flag `TFD_CLOEXEC` is set.
 - `signalfd()` also reports SIGHUP, SIGILL and SIGTRAP.
 - `timerfd_create()` and `signalfd()` respect TFD_NONBLOCK and SFD_NONBLOCK. And `poll()` no longer reports a timer that has gone off before it was stopped.
@@ -195,7 +203,7 @@ To check which DLL you have, run `uname -r`. For this one, it prints something l
 
 ## Undo it
 
-Close all Cygwin programs and stop the services as above, then double-click `undo.cmd` in `dist/`. It puts back the files that the last installation replaced: `bin\cygwin1-previous.dll`, `bin\setfacl-previous.exe` and `usr\sbin\cygserver-previous.exe`. If Cygwin's setup has installed a newer DLL since then, it asks first. To get the official files instead, reinstall the package `cygwin` with Cygwin's setup.
+Close all Cygwin programs and stop the services as above, then double-click `undo.cmd` in `dist/`. It puts back the files that the last installation replaced: `bin\cygwin1-previous.dll`, `bin\cygpath-previous.exe`, `bin\setfacl-previous.exe` and `usr\sbin\cygserver-previous.exe`. If Cygwin's setup has installed a newer DLL since then, it asks first. To get the official files instead, reinstall the package `cygwin` with Cygwin's setup.
 
 ## Later
 
