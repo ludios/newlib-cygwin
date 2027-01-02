@@ -548,18 +548,9 @@ fhandler_console::cons_master_thread (handle_set_t *p, tty *ttyp)
       /* If ENABLE_VIRTUAL_TERMINAL_INPUT is not set, changing
 	 window height does not generate WINDOW_BUFFER_SIZE_EVENT.
 	 Therefore, check windows size every time here. */
-      if (!wincap.has_con_24bit_colors () || con_is_legacy)
-	{
-	  SHORT y = con.dwWinSize.Y;
-	  SHORT x = con.dwWinSize.X;
-	  con.fillin (p->output_handle);
-	  if (y != con.dwWinSize.Y || x != con.dwWinSize.X)
-	    {
-	      con.scroll_region.Top = 0;
-	      con.scroll_region.Bottom = -1;
-	      ttyp->kill_pgrp (SIGWINCH);
-	    }
-	}
+      if ((!wincap.has_con_24bit_colors () || con_is_legacy)
+	  && con.size_changed (p->output_handle))
+	ttyp->kill_pgrp (SIGWINCH);
       for (i = con.num_processed; i < total_read; i++)
 	{
 	  wchar_t wc;
@@ -591,13 +582,8 @@ fhandler_console::cons_master_thread (handle_set_t *p, tty *ttyp)
 	      processed = process_stop_start (c, ttyp);
 	      break;
 	    case WINDOW_BUFFER_SIZE_EVENT:
-	      SHORT y = con.dwWinSize.Y;
-	      SHORT x = con.dwWinSize.X;
-	      con.fillin (p->output_handle);
-	      if (y != con.dwWinSize.Y || x != con.dwWinSize.X)
+	      if (con.size_changed (p->output_handle))
 		{
-		  con.scroll_region.Top = 0;
-		  con.scroll_region.Bottom = -1;
 		  if (wincap.has_con_24bit_colors () && !con_is_legacy
 		      && wincap.has_con_broken_tabs ())
 		    fix_tab_position (p->output_handle, con.owner);
@@ -1336,14 +1322,8 @@ fhandler_console::fix_tab_position (HANDLE h, DWORD owner)
 bool
 fhandler_console::send_winch_maybe (size_t n)
 {
-  SHORT y = con.dwWinSize.Y;
-  SHORT x = con.dwWinSize.X;
-  con.fillin (get_output_handle ());
-
-  if (y != con.dwWinSize.Y || x != con.dwWinSize.X)
+  if (con.size_changed (get_output_handle ()))
     {
-      con.scroll_region.Top = 0;
-      con.scroll_region.Bottom = -1;
       if (wincap.has_con_24bit_colors () && !con_is_legacy
 	  && wincap.has_con_broken_tabs ())
 	fix_tab_position (get_output_handle (), con.owner);
@@ -2080,6 +2060,21 @@ dev_console::fillin (HANDLE h)
   return ret;
 }
 
+/* Return whether to send SIGWINCH: whether the size has changed since this last
+   returned true.  A change of dwWinSize doesn't tell that, because fillin() is
+   also called by others, e.g. for TIOCGWINSZ. */
+bool
+dev_console::size_changed (HANDLE h)
+{
+  if (!fillin (h) || (dwWinSize.X == dwSignalledSize.X
+		      && dwWinSize.Y == dwSignalledSize.Y))
+    return false;
+  dwSignalledSize = dwWinSize;
+  scroll_region.Top = 0;
+  scroll_region.Bottom = -1;
+  return true;
+}
+
 void
 dev_console::scroll_buffer (HANDLE h, int x1, int y1, int x2, int y2,
 			    int xn, int yn)
@@ -2240,6 +2235,8 @@ fhandler_console::open (int flags, mode_t)
       if (!con.default_color)
 	con.default_color = con.b.wAttributes;
       con.set_default_attr ();
+      if (!con.dwSignalledSize.X)
+	con.dwSignalledSize = con.dwWinSize;
     }
 
   set_open_status ();

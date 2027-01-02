@@ -2309,6 +2309,7 @@ class dev_console
 
   CONSOLE_SCREEN_BUFFER_INFO b;
   COORD dwWinSize;
+  COORD dwSignalledSize;	/* dwWinSize when SIGWINCH was last sent */
   COORD dwEnd;
 
   /* saved screen */
@@ -2353,6 +2354,7 @@ class dev_console
   int set_cl_x (cltype);
   int set_cl_y (cltype);
   bool fillin (HANDLE);
+  bool size_changed (HANDLE);
   bool scroll_window (HANDLE, int, int, int, int);
   void scroll_buffer (HANDLE, int, int, int, int, int, int);
   void clear_screen (HANDLE, int, int, int, int);

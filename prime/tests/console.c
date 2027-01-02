@@ -320,6 +320,26 @@ CONSOLE (RARE, key_after_resize, 30,
     }
 }
 
+CONSOLE (FIX, each_resize_signals, 30,
+	 "each change of the size sends SIGWINCH to a program that calls poll()")
+{
+  struct pollfd keyboard = { 0, POLLIN, 0 };
+  struct winsize size;
+  handle_signal (SIGWINCH, count_signal, SA_RESTART);
+  for (int i = 0; i < 20; i++)
+    {
+      int before = signals;
+      double end = now () + 2000;
+      resize (i % 2 ? 100 : 80);
+      while (signals == before)
+	{
+	  CHECK (now () < end);
+	  (void) poll (&keyboard, 1, 16);
+	  CHECK (ioctl (0, TIOCGWINSZ, &size) == 0);
+	}
+    }
+}
+
 /* Leave the console, as a daemon does, so that the next close() is the last one
    in this process.  This must be a child process. */
 static void
