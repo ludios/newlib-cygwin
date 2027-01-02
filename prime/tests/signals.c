@@ -291,6 +291,91 @@ FIX (lost_signal_of_timer, 20, "a timer goes on if one of its signals is lost")
   check_timer ();
 }
 
+FIX (signal_of_deleted_timer, 20, "a signal can come after timer_delete()")
+{
+  sigset_t set = set_of (SIGUSR1, SIGUSR1);
+  handle_signal (SIGUSR1, count_signal, 0);
+  CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+  timer_t timer = start_timer ((struct sigevent) { .sigev_signo = SIGUSR1 },
+			       10);
+  while (!is_pending (SIGUSR1))
+    {
+      sleep_ms (1);
+    }
+  CHECK (timer_delete (timer) == 0);
+#ifdef __CYGWIN__
+  /* Use the memory of the timer for something else. */
+  enum { BLOCKS = 1000, SIZE = 144 };
+  static unsigned char *blocks[BLOCKS];
+  for (int i = 0; i < BLOCKS; i++)
+    {
+      blocks[i] = HeapAlloc (GetProcessHeap (), 0, SIZE);
+      memset (blocks[i], 0xff, SIZE);
+    }
+#endif
+  CHECK (sigprocmask (SIG_UNBLOCK, &set, NULL) == 0);
+  CHECK (signals <= 1);	/* Linux discards it. */
+#ifdef __CYGWIN__
+  for (int i = 0; i < BLOCKS * SIZE; i++)
+    {
+      CHECK (blocks[i / SIZE][i % SIZE] == 0xff);
+    }
+#endif
+}
+
+static void
+count_call (union sigval value)
+{
+  CHECK (value.sival_int == 7);
+  signals++;
+}
+
+FIX (timer_attributes, 20,
+     "timer_create() copies the attributes of the threads")
+{
+  pthread_attr_t attributes;
+  struct sigevent event = { .sigev_notify = SIGEV_THREAD,
+			    .sigev_value.sival_int = 7 };
+  event.sigev_notify_function = count_call;
+  event.sigev_notify_attributes = &attributes;
+  CHECK (pthread_attr_init (&attributes) == 0);
+  timer_t timer = start_timer (event, 20);
+  CHECK (pthread_attr_destroy (&attributes) == 0);
+  check_timer ();
+  CHECK (timer_delete (timer) == 0);
+}
+
+FIX (start_timer_often, 30,
+     "timer_settime() doesn't hang if the signal is ignored")
+{
+  struct sigevent event = { .sigev_signo = SIGUSR1 };
+  struct itimerspec past = { .it_value.tv_sec = 1 };
+  timer_t timer;
+  handle_signal (SIGUSR1, SIG_IGN, 0);
+  CHECK (timer_create (CLOCK_REALTIME, &event, &timer) == 0);
+  for (int i = 0; i < 20000; i++)
+    {
+      CHECK (timer_settime (timer, TIMER_ABSTIME, &past, NULL) == 0);
+      spin_ms (rand () % 20 / 1000.0);
+    }
+}
+
+FIX (delete_starting_timer, 30, "timer_delete() works while a thread starts")
+{
+  struct sigevent event = { .sigev_notify = SIGEV_THREAD,
+			    .sigev_value.sival_int = 7 };
+  struct itimerspec past = { .it_value.tv_sec = 1 };
+  event.sigev_notify_function = count_call;
+  for (int i = 0; i < 3000; i++)
+    {
+      timer_t timer;
+      CHECK (timer_create (CLOCK_REALTIME, &event, &timer) == 0);
+      CHECK (timer_settime (timer, TIMER_ABSTIME, &past, NULL) == 0);
+      spin_ms (rand () % 100 / 1000.0);
+      CHECK (timer_delete (timer) == 0);
+    }
+}
+
 /* What the threads of the following test have done, in shared memory */
 enum { COMPUTED, CREATED, SENT, OPENED, READ, KINDS };
 static volatile int *work;

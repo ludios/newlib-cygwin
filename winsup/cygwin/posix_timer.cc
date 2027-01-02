@@ -41,11 +41,11 @@ timer_tracker::cancel ()
 }
 
 timer_tracker::timer_tracker (clockid_t c, const sigevent *e)
-: magic (TT_MAGIC), clock_id (c), timer (NULL), cancel_evt (NULL),
+: magic (TT_MAGIC), clock_id (c), time_spec (), timer (NULL), cancel_evt (NULL),
   sync_thr (NULL), interval (0), exp_ts (0), overrun_count_curr (0),
   overrun_count (OVR_DISARMED)
 {
-  srwlock = SRWLOCK_INIT;
+  /* Leave srwlock alone, see operator new. */
   if (e != NULL)
     evp = *e;
   else
@@ -53,6 +53,17 @@ timer_tracker::timer_tracker (clockid_t c, const sigevent *e)
       evp.sigev_notify = SIGEV_SIGNAL;
       evp.sigev_signo = SIGALRM;
       evp.sigev_value.sival_ptr = this;
+    }
+  if (evp.sigev_notify == SIGEV_THREAD)
+    {
+      /* The program can destroy its attributes after timer_create(). */
+      attr = NULL;
+      pthread_attr_init (&attr);
+      if (evp.sigev_notify_attributes)
+	*attr = **evp.sigev_notify_attributes;
+      if (attr->name)
+	attr->name = strdup (attr->name);
+      pthread_attr_setdetachstate (&attr, PTHREAD_CREATE_DETACHED);
     }
 }
 
@@ -63,8 +74,38 @@ timer_tracker::~timer_tracker ()
   NtClose (cancel_evt);
   NtClose (sync_thr);
   NtClose (timer);
+  if (evp.sigev_notify == SIGEV_THREAD)
+    pthread_attr_destroy (&attr);
   magic = 0;
   ReleaseSRWLockExclusive (&srwlock);
+}
+
+/* The timers are stored on the system heap in order to avoid accidental
+   leaking of timer ids into the child process.  Signals that are pending, and
+   threads that are starting, can still use a timer after timer_delete().  So
+   never free its memory, but use it for another timer.  They might also own its
+   srwlock at that moment, so only initialize that once. */
+static NO_COPY SRWLOCK unused_lock = SRWLOCK_INIT;
+static NO_COPY void **unused;
+
+void *
+timer_tracker::operator new (size_t size) noexcept
+{
+  AcquireSRWLockExclusive (&unused_lock);
+  void **p = unused;
+  if (p)
+    unused = (void **) *p;
+  ReleaseSRWLockExclusive (&unused_lock);
+  return p ?: HeapAlloc (GetProcessHeap (), HEAP_ZERO_MEMORY, size);
+}
+
+void
+timer_tracker::operator delete (void *p)
+{
+  AcquireSRWLockExclusive (&unused_lock);
+  *(void **) p = unused;
+  unused = (void **) p;
+  ReleaseSRWLockExclusive (&unused_lock);
 }
 
 /* Returns 0 if arming successful, -1 if a signal is already queued.
@@ -100,16 +141,54 @@ timer_tracker::disarm_overrun_event ()
   return ret;
 }
 
+struct notification
+{
+  timer_tracker *tt;
+  void (*func) (sigval_t);
+  sigval_t value;
+};
+
 static void *
 notify_thread_wrapper (void *arg)
 {
-  timer_tracker *tt = (timer_tracker *) arg;
-  sigevent_t *evt = tt->sigevt ();
-  void * (*notify_func) (void *) = (void * (*) (void *))
-				   evt->sigev_notify_function;
+  notification n = *(notification *) arg;
 
-  tt->disarm_overrun_event ();
-  return notify_func (evt->sigev_value.sival_ptr);
+  free (arg);
+  n.tt->disarm_overrun_event ();
+  n.func (n.value);
+  return NULL;
+}
+
+/* Call this without the lock:  The signal thread waits for it in
+   disarm_overrun_event(), maybe while it owns what sig_send() needs. */
+void
+timer_tracker::notify ()
+{
+  if (evp.sigev_notify == SIGEV_SIGNAL)
+    {
+      siginfo_t si = {0};
+      si.si_signo = evp.sigev_signo;
+      si.si_code = SI_TIMER;
+      si.si_tid = (timer_t) this;
+      si.si_sigval.sival_ptr = evp.sigev_value.sival_ptr;
+      debug_printf ("%p sending signal %d", this, evp.sigev_signo);
+      sig_send (myself_nowait, si);
+    }
+  else
+    {
+      pthread_t notify_thread;
+      notification *n = (notification *) malloc (sizeof *n);
+      debug_printf ("%p starting thread", this);
+      if (n)
+	*n = { this, evp.sigev_notify_function, evp.sigev_value };
+      if (!n || pthread_create (&notify_thread, &attr, notify_thread_wrapper,
+				n))
+	{
+	  debug_printf ("thread creation failed, %E");
+	  free (n);
+	  disarm_overrun_event ();
+	}
+    }
 }
 
 DWORD
@@ -164,62 +243,25 @@ timer_tracker::thread_func ()
 	      NtSetTimer (timer, &DueTime, NULL, NULL, Resume, 0, NULL);
 	    }
 	}
-      switch (evp.sigev_notify)
-	{
-	case SIGEV_SIGNAL:
-	  {
-	    if (arm_overrun_event (exp_cnt))
-	      {
-		debug_printf ("%p timer signal already queued", this);
-		break;
-	      }
-	    siginfo_t si = {0};
-	    si.si_signo = evp.sigev_signo;
-	    si.si_code = SI_TIMER;
-	    si.si_tid = (timer_t) this;
-	    si.si_sigval.sival_ptr = evp.sigev_value.sival_ptr;
-	    debug_printf ("%p sending signal %d", this, evp.sigev_signo);
-	    sig_send (myself_nowait, si);
-	    break;
-	  }
-	case SIGEV_THREAD:
-	  {
-	    if (arm_overrun_event (exp_cnt))
-	      {
-		debug_printf ("%p timer thread already queued", this);
-		break;
-	      }
-	    pthread_t notify_thread;
-	    debug_printf ("%p starting thread", this);
-	    pthread_attr_t *attr;
-	    pthread_attr_t default_attr;
-	    if (evp.sigev_notify_attributes)
-	      attr = evp.sigev_notify_attributes;
-	    else
-	      {
-		pthread_attr_init(attr = &default_attr);
-		pthread_attr_setdetachstate (attr, PTHREAD_CREATE_DETACHED);
-	      }
-	    int rc = pthread_create (&notify_thread, attr,
-				     notify_thread_wrapper, this);
-	    if (rc)
-	      {
-		debug_printf ("thread creation failed, %E");
-		return 0;
-	      }
-	    break;
-	  }
-	}
-      /* one-shot timer? */
-      if (!interval)
+      bool must_notify = false;
+      if (evp.sigev_notify == SIGEV_NONE)
+	;
+      else if (arm_overrun_event (exp_cnt))
+	debug_printf ("%p notification already queued", this);
+      else
+	must_notify = true;
+      bool one_shot = !interval;
+      if (one_shot)
 	{
 	  memset (&time_spec, 0, sizeof time_spec);
 	  exp_ts = 0;
 	  overrun_count = OVR_DISARMED;
-	  ReleaseSRWLockExclusive (&srwlock);
-	  goto out;
 	}
       ReleaseSRWLockExclusive (&srwlock);
+      if (must_notify)
+	notify ();
+      if (one_shot)
+	goto out;
       debug_printf ("looping");
     }
 
@@ -412,14 +454,6 @@ timer_tracker::settime (int flags, const itimerspec *new_value,
   return ret;
 }
 
-/* The timers are stored on the system heap in order to avoid accidental
-   leaking of timer ids into the child process. */
-#define cnew(name, ...) \
-  ({ \
-    void *ptr = (void *) HeapAlloc (GetProcessHeap (), 0, sizeof (name)); \
-    ptr ? new (ptr) name (__VA_ARGS__) : NULL; \
-  })
-
 extern "C" int
 timer_create (clockid_t clock_id, struct sigevent *__restrict evp,
 	      timer_t *__restrict timerid)
@@ -440,7 +474,7 @@ timer_create (clockid_t clock_id, struct sigevent *__restrict evp,
 	  __leave;
 	}
 
-      *timerid = (timer_t) cnew (timer_tracker, clock_id, evp);
+      *timerid = (timer_t) new timer_tracker (clock_id, evp);
       if (!*timerid)
 	__seterrno ();
       else

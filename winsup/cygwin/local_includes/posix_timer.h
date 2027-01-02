@@ -16,6 +16,7 @@ class timer_tracker
   SRWLOCK srwlock;
   clockid_t clock_id;
   sigevent evp;
+  pthread_attr_t attr;		/* only for SIGEV_THREAD */
   struct itimerspec time_spec;
   HANDLE timer;
   HANDLE cancel_evt;
@@ -26,14 +27,14 @@ class timer_tracker
   LONG64 overrun_count;
 
   bool cancel ();
+  void notify ();
 
  public:
-  void *operator new (size_t, void *p) __attribute__ ((nothrow)) {return p;}
-  void operator delete (void *p) { HeapFree (GetProcessHeap (), 0, p); }
+  void *operator new (size_t) noexcept;
+  void operator delete (void *);
   timer_tracker (clockid_t, const sigevent *);
   ~timer_tracker ();
   inline bool is_timer_tracker () const { return magic == TT_MAGIC; }
-  inline sigevent_t *sigevt () { return &evp; }
   inline int getoverrun () const { return overrun_count_curr; }
 
   LONG64 get_clock_now () const { return get_clock (clock_id)->n100secs (); }
