@@ -34,3 +34,38 @@ FIX (queue_access, 20, "a queue opened for reading can't send, and vice versa")
   CHECK (mq_send (both, "de", 2, 0) == 0);
   CHECK (mq_receive (both, data, sizeof data, NULL) == 2);
 }
+
+/*** Who else can open or change the files ***/
+
+/* Everybody can create symlinks in /dev/shm. */
+FIX (symlinks, 10, "shm_open() and sem_open() don't follow symlinks")
+{
+  char target[PATH_MAX];
+  struct stat s;
+  CHECK (getcwd (target, sizeof target - 5) && strcat (target, "/file"));
+  int fd = open (target, O_RDWR | O_CREAT, 0600);
+  CHECK (write (fd, "important", 9) == 9);
+
+  shm_unlink (NAME);
+  CHECK (symlink (target, SHM_FILE) == 0);
+  int shm = shm_open (NAME, O_RDWR | O_CREAT | O_TRUNC, 0600);
+  int error = errno;
+  CHECK (unlink (SHM_FILE) == 0);
+  CHECK (shm == -1 && error == ELOOP);
+  CHECK (fstat (fd, &s) == 0 && s.st_size == 9);
+
+  sem_unlink (NAME);
+  CHECK (symlink (target, SEM_FILE) == 0);
+  for (int exists = 1; exists >= 0; exists--)
+    {
+      sem_t *old = sem_open (NAME, 0);
+      int old_error = errno;
+      /* With an official DLL, this runs forever if the file doesn't exist. */
+      sem_t *new = sem_open (NAME, O_CREAT, 0600, 1);
+      error = errno;
+      CHECK (!exists || unlink (target) == 0);
+      CHECK (exists || unlink (SEM_FILE) == 0);
+      CHECK (old == SEM_FAILED && old_error == ELOOP);
+      CHECK (new == SEM_FAILED && error == ELOOP);
+    }
+}

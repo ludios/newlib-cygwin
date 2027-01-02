@@ -148,7 +148,8 @@ shm_open (const char *name, int oflag, mode_t mode)
       return -1;
     }
 
-  return open (shmname, oflag | O_CLOEXEC, mode & 0777);
+  /* Everybody can create symlinks in /dev/shm. */
+  return open (shmname, oflag | O_CLOEXEC | O_NOFOLLOW, mode & 0777);
 }
 
 extern "C" int
@@ -429,7 +430,7 @@ sem_open (const char *name, int oflag, ...)
 
     exists:
       /* Open the file and fetch the semaphore name. */
-      if ((fd = open (semname, O_RDWR | O_CLOEXEC)) < 0)
+      if ((fd = open (semname, O_RDWR | O_CLOEXEC | O_NOFOLLOW)) < 0)
 	{
 	  if (errno == ENOENT && (oflag & O_CREAT))
 	    goto again;
