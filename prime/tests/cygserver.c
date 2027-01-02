@@ -617,6 +617,36 @@ attach_first (void *id)
   strcpy (attach (*(int *) id, 0), "child");
 }
 
+static void
+check_first_byte (void *memory)
+{
+  CHECK (*(char *) memory == 'x');
+}
+
+FIX (attach_at_address, 10, "shmat() uses the address that it is given")
+{
+  enum { ALIGNMENT = 0x10000 };
+  start_server (NULL, NULL);
+  int id = make_segment (IPC_PRIVATE, 0600);
+  void *memory = mmap (NULL, SEGMENT_SIZE + ALIGNMENT, PROT_READ | PROT_WRITE,
+		       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  CHECK (memory != MAP_FAILED);
+  char *address = (char *) (((uintptr_t) memory + ALIGNMENT - 1)
+			    / ALIGNMENT * ALIGNMENT);
+  /* Something else is there. */
+  CHECK (shmat (id, address, 0) == (void *) -1 && errno == EINVAL);
+  CHECK (munmap (memory, SEGMENT_SIZE + ALIGNMENT) == 0);
+  CHECK (shmat (id, address, 0) == address);
+  *address = 'x';
+  CHECK (succeeds (start_child (check_first_byte, address)));
+  CHECK (shmdt (address) == 0);
+  CHECK (shmat (id, address + 5, 0) == (void *) -1 && errno == EINVAL);
+  CHECK (shmat (id, address + 5, SHM_RND) == address);
+  check_first_byte (address);
+  CHECK (shmdt (address) == 0);
+  remove_segment (id);
+}
+
 FIX (attach_in_child, 10, "a child can attach what its parent has only made")
 {
   start_server (NULL, NULL);

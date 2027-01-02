@@ -212,7 +212,7 @@ shmat (int shmid, const void *shmaddr, int shmflg)
       SIZE_T viewsize = sbi.MaximumSize.QuadPart;
       /* alloc only looks for a free address, so let only one thread do it. */
       SLIST_LOCK ();
-      ptr = mmap_alloc.alloc (NULL, viewsize, false);
+      ptr = attach_va ?: mmap_alloc.alloc (NULL, viewsize, false);
       status = NtMapViewOfSection (hdl, NtCurrentProcess (), &ptr, 0, viewsize,
 				   NULL, &viewsize, ViewShare, MEM_TOP_DOWN,
 				   access);
