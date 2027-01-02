@@ -1613,18 +1613,18 @@ singleton(cset *cs)
 {
 	wint_t i, s, n;
 
+	/* Exclude the complicated cases we don't want to deal with */
+	if (cs->invert || cs->icase || cs->nranges != 0 || cs->ntypes != 0)
+		return (OUT);
+
 	for (i = n = 0; i < NC; i++)
 		if (CHIN(cs, i)) {
 			n++;
 			s = i;
 		}
-	if (n == 1)
-		return (s);
-	if (cs->nwides == 1 && cs->nranges == 0 && cs->ntypes == 0 &&
-	    cs->icase == 0)
-		return (cs->wides[0]);
-	/* Don't bother handling the other cases. */
-	return (OUT);
+	if (n + cs->nwides != 1)
+		return (OUT);
+	return (n == 1 ? s : cs->wides[0]);
 }
 
 /*

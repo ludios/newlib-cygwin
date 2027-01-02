@@ -1,0 +1,69 @@
+/* regex.c: regcomp() and regexec() */
+
+#include "test.h"
+#include <locale.h>
+#include <regex.h>
+
+enum { BASIC = 0, EXTENDED = REG_EXTENDED, ICASE = REG_EXTENDED | REG_ICASE };
+
+static const char *locale = "en_US.UTF-8";
+
+/* Search the text for the regex, and return whether the result is the expected
+   one: where the match and each group begin and end, in bytes, e.g. "0-3 0-1",
+   or "" if nothing matches. */
+static bool
+finds (const char *regex, int flags, const char *text, const char *expected)
+{
+  regex_t compiled;
+  regmatch_t match[10];
+  char found[200] = "", *end = found;
+  if (!setlocale (LC_ALL, locale))
+    {
+      SKIP ("a locale doesn't exist");
+    }
+  CHECK (regcomp (&compiled, regex, flags) == 0);
+  if (regexec (&compiled, text, 10, match, 0) == 0)
+    {
+      for (size_t i = 0; i <= compiled.re_nsub; i++)
+	{
+	  end += sprintf (end, "%s%d-%d", i ? " " : "", (int) match[i].rm_so,
+			  (int) match[i].rm_eo);
+	}
+    }
+  regfree (&compiled);
+  if (strcmp (found, expected) != 0)
+    {
+      fprintf (stderr, "        /%s/ in \"%s\": \"%s\", not \"%s\"\n", regex,
+	       text, found, expected);
+      return false;
+    }
+  return true;
+}
+
+/*** Brackets ***/
+
+FIX (brackets, 5, "brackets with one ASCII character keep the other ones")
+{
+  CHECK (finds ("[éa]", EXTENDED, "é", "0-2"));
+  CHECK (finds ("[éa]", EXTENDED, "a", "0-1"));
+  CHECK (finds ("[а-я ]+", EXTENDED, "привет мир", "0-19"));
+  CHECK (finds ("[[:alpha:].]+", EXTENDED, "é.a", "0-4"));
+  CHECK (finds ("[é]", EXTENDED, "é", "0-2"));
+}
+
+FIX (brackets_inverted, 5, "[^é] and [^\\x01-\\x7f] match all but these")
+{
+  CHECK (finds ("[^é]", EXTENDED, "é", ""));
+  CHECK (finds ("[^é]", EXTENDED, "éx", "2-3"));
+  locale = "C.UTF-8";
+  CHECK (finds ("[^\x01-\x7f]", EXTENDED, "abcé", "3-5"));
+}
+
+FIX (dotless_i, 5, "REG_ICASE works with letters whose other case is ASCII")
+{
+  /* This used to free memory twice, which didn't crash each time. */
+  for (int i = 0; i < 20; i++)
+    {
+      CHECK (finds ("ışık", ICASE, "ışık", "0-7"));
+    }
+}
