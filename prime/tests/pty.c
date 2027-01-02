@@ -884,12 +884,16 @@ FIX (signal_interrupts_write, 10, "a signal without SA_RESTART ends write()")
   CHECK (write (slave, text, sizeof text) == -1 && errno == EINTR);
   CHECK (signals > 0);
 
-  /* Now a part of it fits. */
+  /* Now a part of it fits.  Then SA_RESTART makes no difference. */
   start_output ();
-  ssize_t size = write (slave, text, sizeof text);
-  CHECK (size > 0 && size < (ssize_t) sizeof text);
-  alarm (0);
-  read_bytes (master, 0, size);
+  for (int i = 0; i < 2; i++)
+    {
+      set_alarm (count_signal, i ? SA_RESTART : 0, 100, 100);
+      ssize_t size = write (slave, text, sizeof text);
+      CHECK (size > 0 && size < (ssize_t) sizeof text);
+      stop_alarm ();
+      read_bytes (master, 0, size);
+    }
   check_output ();
 }
 
@@ -900,7 +904,8 @@ FIX (longjmp_out_of_write, 10, "a signal handler can leave write()")
   while (sigsetjmp (jump_target, 1), count++ < 50)
     {
       set_alarm (jump, 0, 5, 0);
-      CHECK (write (slave, "x", 1) == 0);	/* It never returns. */
+      write (slave, "x", 1);
+      CHECK (!"write() returned");
     }
 #ifdef __CYGWIN__
   CHECK (!is_waiting ());

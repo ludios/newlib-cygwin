@@ -1569,22 +1569,28 @@ fhandler_pty_slave::reset_switch_to_nat_pipe (void)
   ReleaseMutex (pipe_sw_mutex);
 }
 
-/* Write until all len bytes are written, and count them in done.  If this has
-   to wait, and a signal arrives or the thread is cancelled, it gives its mutex
-   back and returns WAIT_SIGNALED or WAIT_CANCELED.  If it may not wait, it
-   returns WAIT_TIMEOUT, and after an error WAIT_FAILED. */
+/* Write until all len bytes are written, and return WAIT_OBJECT_0.  DONE counts
+   those that are written already.  If this has to wait, and a signal arrives,
+   the process stops, or the thread is cancelled, it gives its mutex back and
+   returns WAIT_SIGNALED or WAIT_CANCELED.  If it may not wait, it returns
+   WAIT_TIMEOUT, and after an error WAIT_FAILED with errno set. */
 DWORD
 fhandler_pty_slave::write_wait (const char *ptr, ssize_t len, ssize_t &done)
 {
   /* Another process keeps the mutex while it waits for the terminal, so that
      its output doesn't get mixed with ours. */
-  DWORD res = acquire_output_mutex (0);
-  if (res == WAIT_TIMEOUT && mutex_timeout)
+  DWORD res = acquire_output_mutex (is_nonblocking () ? MIN (mutex_timeout, 10)
+						      : 0);
+  if (res == WAIT_TIMEOUT && mutex_timeout && !is_nonblocking ())
+    res = cygwait (output_mutex, INFINITE,
+		   cw_cancel | cw_sig_eintr | cw_sig_stop);
+  if (res == WAIT_SIGNALED || res == WAIT_CANCELED
+      || (res == WAIT_TIMEOUT && mutex_timeout))
+    return res;
+  if (res == WAIT_FAILED)
     {
-      res = cygwait (output_mutex, is_nonblocking () ? 10 : INFINITE,
-		     cw_cancel | cw_sig_eintr | cw_sig_stop);
-      if (res == WAIT_SIGNALED || res == WAIT_CANCELED || res == WAIT_TIMEOUT)
-	return res;
+      __seterrno ();
+      return res;
     }
 
   precise_timer timer;
@@ -1639,6 +1645,9 @@ fhandler_pty_slave::write (const void *ptr, size_t len)
 
   termios_printf ("pty%d, write(%p, %lu)", get_minor (), ptr, len);
 
+  if (!len)
+    return 0;
+
   push_process_state process_state (PID_TTYOU);
 
   ssize_t done = 0;
@@ -1654,7 +1663,8 @@ fhandler_pty_slave::write (const void *ptr, size_t len)
       case WAIT_SIGNALED:
 	/* The handler can leave write() with longjmp(). */
 	process_state.pop ();
-	if (_my_tls.call_signal_handler ())
+	/* Like Linux, only start again if nothing is written yet. */
+	if (_my_tls.call_signal_handler () && !done)
 	  {
 	    process_state.push ();
 	    continue;
@@ -2810,6 +2820,9 @@ fhandler_pty_master::write (const void *ptr, size_t len)
   bg_check_types bg = bg_check (SIGTTOU);
   if (bg <= bg_eof)
     return (ssize_t) bg;
+
+  if (!len)
+    return 0;
 
   push_process_state process_state (PID_TTYOU);
 
