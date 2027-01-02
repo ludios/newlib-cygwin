@@ -1881,13 +1881,17 @@ pthread_mutex::lock (PLARGE_INTEGER timeout)
 	   || !pthread::equal (owner, self))
     {
       if (cygwait (win32_obj_id, timeout, cw_sig | cw_sig_restart)
-	  != WAIT_TIMEOUT)
-	set_owner (self);
-      else
+	  == WAIT_TIMEOUT)
 	{
-	  InterlockedDecrement (&lock_counter);
-	  result = ETIMEDOUT;
+	  LONG count;
+	  while ((count = lock_counter) > 1)
+	    if (InterlockedCompareExchange (&lock_counter, count - 1, count)
+		== count)
+	      return ETIMEDOUT;
+	  /* The owner has just unlocked the mutex for this thread. */
+	  cygwait (win32_obj_id, cw_infinite, cw_sig | cw_sig_restart);
 	}
+      set_owner (self);
     }
   else
     {
