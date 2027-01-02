@@ -1,0 +1,58 @@
+/* spawn.c: start programs with exec(), spawn(), popen() and system()
+
+   What they do with descriptors is in descriptors.c, and the arguments that
+   Cygwin's programs get from Windows programs are in cmdline.c.  */
+
+#include "test.h"
+
+#ifdef __CYGWIN__
+#include <process.h>
+#endif
+
+#ifdef __CYGWIN__
+
+static bool
+is_impersonated (void)
+{
+  HANDLE token;
+  if (!OpenThreadToken (GetCurrentThread (), TOKEN_QUERY, TRUE, &token))
+    {
+      return false;
+    }
+  CloseHandle (token);
+  return true;
+}
+
+FIX (keep_user, 20, "after seteuid(), a process is still that user when it has"
+     " started a program")
+{
+  HANDLE token, restricted;
+  char *args[] = { "invalid", NULL };
+  CHECK (OpenProcessToken (GetCurrentProcess (), TOKEN_ALL_ACCESS, &token));
+  CHECK (CreateRestrictedToken (token, DISABLE_MAX_PRIVILEGE, 0, NULL, 0, NULL,
+				0, NULL, &restricted));
+  /* Let seteuid() switch to this token, as sshd and su do with one of another
+     user. */
+  cygwin_internal (CW_SET_EXTERNAL_TOKEN, restricted, CW_TOKEN_RESTRICTED);
+  CHECK (seteuid (getuid ()) == 0);
+  CHECK (is_impersonated ());
+
+  CHECK (pclose (popen ("true", "r")) == 0);
+  CHECK (is_impersonated ());
+  CHECK (system ("true") == 0);
+  CHECK (is_impersonated ());
+  CHECK (succeeds (spawnl (_P_NOWAIT, "/bin/true", "true", NULL)));
+  CHECK (is_impersonated ());
+
+  /* Windows refuses to run this. */
+  char program[4096] = "MZ";
+  program[0x18] = 0x40;
+  program[0x3c] = 0x80;
+  int fd = open ("invalid.exe", O_CREAT | O_WRONLY, 0755);
+  CHECK (write (fd, program, sizeof program) == sizeof program);
+  CHECK (close (fd) == 0);
+  CHECK (execv ("./invalid.exe", args) == -1);
+  CHECK (is_impersonated ());
+}
+
+#endif

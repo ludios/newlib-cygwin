@@ -714,10 +714,8 @@ child_info_spawn::worker (const char *prog_arg, const char *const *argv,
 	  if (wr_proc_pipe == my_wr_proc_pipe)
 	    wr_proc_pipe = NULL; /* We still own it: don't nuke in destructor */
 
-	  /* Restore impersonation. In case of _P_OVERLAY this isn't
-	     allowed since it would overwrite child data. */
-	  if (mode != _P_OVERLAY)
-	    ::cygheap->user.reimpersonate ();
+	  /* Restore impersonation. */
+	  ::cygheap->user.reimpersonate ();
 
 	  res = -1;
 	  cygheap->unlock ();
@@ -732,6 +730,10 @@ child_info_spawn::worker (const char *prog_arg, const char *const *argv,
 	 main thread. */
       if (::cygheap->fdtab.need_fixup_before ())
 	::cygheap->fdtab.fixup_before_exec (pi.dwProcessId);
+
+      /* Restore impersonation, unless the new process replaces this one. */
+      if (mode != _P_OVERLAY)
+	::cygheap->user.reimpersonate ();
 
       /* Print the original program name here so the user can see that too.  */
       syscall_printf ("pid %d, prog_arg %s, cmd line %.9500s)",
