@@ -10,6 +10,7 @@
 #include <arpa/nameser.h>
 #include <netdb.h>
 #include <resolv.h>
+#include <sys/resource.h>
 
 /* The name that most queries are about.  In each message, it is at NAME_AT.
    The records of an answer begin at RECORDS_AT, behind the question. */
@@ -25,6 +26,7 @@ static struct
   int udp, tcp, count, size;
   unsigned char records[2048];
   bool truncated;
+  int client_port;		/* Where the last query came from */
 } dns;
 
 /* name_at: where the name of the record is in the message */
@@ -61,6 +63,7 @@ answer_queries (void *unused UNUSED)
 		   (struct sockaddr *) &client, &size) >= RECORDS_AT)
     {
       int answer_size = make_answer (message, dns.truncated);
+      dns.client_port = ntohs (client.sin_port);
       CHECK (sendto (dns.udp, message, answer_size, 0,
 		     (struct sockaddr *) &client, size) == answer_size);
     }
@@ -209,6 +212,44 @@ FIX (random_ids, 10, "the ids of queries are random")
       ids[i] = new_id ();
     }
   CHECK (ids[0] != ids[1] || ids[0] != ids[2]);
+}
+
+FIX (random_ports, 20, "each query comes from another random port")
+{
+  int jumps = 0;
+  start_dns ();
+  ask ();
+  for (int i = 0; i < 5; i++)
+    {
+      int last = dns.client_port;
+      ask ();
+      jumps += abs (dns.client_port - last) > 100;
+    }
+  CHECK (jumps >= 2);
+}
+
+FIX (own_socket, 20, "res_query() opens and closes only a socket of its own")
+{
+  const struct rlimit limit = { 1200, 1200 };
+  int fd;
+
+#ifdef __CYGWIN__		/* glibc no longer has this function. */
+  res_close ();
+  CHECK (fcntl (0, F_GETFD) != -1);
+#endif
+
+  add_record (NAME_AT, ns_t_a, "\300\0\2\1", 4);
+  start_dns ();
+  CHECK ((fd = dup (0)) >= 0);
+  CHECK (ask () == RECORDS_AT + 16);
+  CHECK (dup (0) == fd + 1);
+
+  /* The socket gets a number that is too large for an fd_set. */
+  CHECK (setrlimit (RLIMIT_NOFILE, &limit) == 0);
+  while (dup (0) < 1100)
+    {
+    }
+  CHECK (ask () == RECORDS_AT + 16);
 }
 
 /* ---- Names in messages ---- */

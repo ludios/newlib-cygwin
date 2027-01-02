@@ -29,9 +29,9 @@ details. */
 
 extern in_addr_t cygwin_inet_addr (const char *);
 extern int cygwin_socket (int, int, int);
+extern int cygwin_setsockopt (int, int, int, const void *, socklen_t);
 extern int cygwin_bind (int, const struct sockaddr *, socklen_t);
 extern int cygwin_connect (int, const struct sockaddr *, socklen_t);
-extern int cygwin_select (int, fd_set *, fd_set *, fd_set *, struct timeval *);
 extern int cygwin_sendto (int, const void *, size_t, int,
 			  const struct sockaddr *, socklen_t);
 extern int cygwin_recvfrom (int, void *, size_t, int, struct sockaddr *,
@@ -52,8 +52,6 @@ extern ssize_t cygwin_sendmsg (int, const struct msghdr *, int);
 typedef int (os_query_t) (res_state, const char *, int, int, u_char *, int);
 
 /* Special use of state elements */
-#define sockfd _vcsock
-#define mypid _flags
 #define os_query qhook
 #define use_os pfcode
 

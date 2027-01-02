@@ -9,6 +9,11 @@ Cygwin license.  Please consult the file "CYGWIN_LICENSE" for
 details. */
 
 #include "minires.h"
+#include <poll.h>
+#include <pthread.h>
+
+/* A socket option of Windows that isn't in the headers */
+#define SO_RANDOMIZE_PORT 0x3005
 
 /***********************************************************************
 
@@ -228,24 +233,20 @@ static void get_resolv(res_state statp)
 static int open_sock(struct sockaddr_in *CliAddr, int debug)
 {
   int fd;
+  const int on = 1;
 
   DPRINTF(debug, "opening UDP socket\n");
 
   /* Create a datagram socket */
-  if ((fd = cygwin_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)) < 0) {
+  if ((fd = cygwin_socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC,
+			  IPPROTO_UDP)) < 0) {
     DPRINTF(debug, "socket(UDP): %s\n", strerror(errno));
     return -1;
   }
-  /* Set non-blocking */
-  if (fcntl(fd, F_SETFL, O_NONBLOCK) < 0)  {
-    DPRINTF(debug, "fcntl: %s\n", strerror(errno));
-    return -1;
-  }
-  /* Set close on exec flag */
-  if (fcntl(fd, F_SETFD, 1) == -1) {
-    DPRINTF(debug, "fcntl: %s\n", strerror(errno));
-    return -1;
-  }
+  /* Let Windows choose a random port. By default, it gives them out in order,
+     so an attacker could guess where to send a forged answer. */
+  if (cygwin_setsockopt(fd, SOL_SOCKET, SO_RANDOMIZE_PORT, &on, sizeof(on)) < 0)
+    DPRINTF(debug, "setsockopt: %s\n", strerror(errno));
 
   CliAddr->sin_family = AF_INET;
   CliAddr->sin_addr.s_addr = htonl(INADDR_ANY);
@@ -254,6 +255,7 @@ static int open_sock(struct sockaddr_in *CliAddr, int debug)
   /* Get a port */
   if (cygwin_bind(fd, (struct sockaddr *) CliAddr, sizeof(*CliAddr)) < 0) {
     DPRINTF(debug, "bind: %s\n", strerror(errno));
+    close(fd);
     return -1;
   }
 
@@ -291,8 +293,6 @@ int res_ninit(res_state statp)
   statp->retrans = RES_TIMEOUT; /* timeout in seconds */
   statp->retry = RES_MAXRETRY;  /* max number of retries */
   statp->use_os = 1;            /* use os_query if available and allowed by get_resolv */
-  statp->mypid = -1;
-  statp->sockfd = -1;
   statp->id = arc4random();
   for (i = 0; i < (int) DIM(statp->dnsrch); i++)  statp->dnsrch[i] = 0;
 
@@ -329,13 +329,7 @@ int res_init()
  *****************************************************************/
 void res_nclose(res_state statp)
 {
-  int res;
-  if (statp->sockfd != -1) {
-    res = close(statp->sockfd);
-    DPRINTF(statp->options & RES_DEBUG, "close sockfd %d: %s\n",
-	    statp->sockfd, (res == 0)?"OK":strerror(errno));
-    statp->sockfd = -1;
-  }
+  /* res_nsend() doesn't leave anything open. */
 }
 
 void res_close()
@@ -415,6 +409,14 @@ static int get_tcp(struct sockaddr_in *CliAddr,
   return res;
 }
 
+static void close_sock(void *fd)
+{
+  close(*(int *) fd);
+}
+
+static int ask_servers(res_state statp, int fd, const unsigned char * MsgPtr,
+		       int MsgLength, unsigned char * AnsPtr, int AnsLength);
+
 /*****************************************************************
  **
  res_send
@@ -425,15 +427,8 @@ static int get_tcp(struct sockaddr_in *CliAddr,
 int res_nsend( res_state statp, const unsigned char * MsgPtr,
 	       int MsgLength, unsigned char * AnsPtr, int AnsLength)
 {
-  /* Current server, shared by all tasks */
-  static volatile unsigned int SServ = 0XFFFFFFFF;
-  int tcp;
-  const int debug = statp->options & RES_DEBUG;
-
-  fd_set fdset_read;
-  int rslt, addrLen, transNum, wServ;
-  struct sockaddr_in mySockAddr, dnsSockAddr;
-  struct timeval timeOut;
+  int fd, rslt;
+  struct sockaddr_in mySockAddr;
 
   statp->res_h_errno = NETDB_SUCCESS;
   if (((statp->options & RES_INIT) == 0) && (res_ninit(statp) != 0))
@@ -461,24 +456,33 @@ int res_nsend( res_state statp, const unsigned char * MsgPtr,
     }
   }
 
-  /* Close the socket if it had been opened before a fork.
-     Reuse of pid's cannot hurt */
-  if ((statp->sockfd != -1) && ((pid_t) statp->mypid != getpid())) {
-    res_nclose(statp);
+  /* Each query gets a socket of its own, and with it another port. */
+  fd = open_sock(& mySockAddr, statp->options & RES_DEBUG);
+  if (fd < 0) {
+    statp->res_h_errno = NETDB_INTERNAL;
+    return -1;
   }
+  pthread_cleanup_push(close_sock, & fd);
+  rslt = ask_servers(statp, fd, MsgPtr, MsgLength, AnsPtr, AnsLength);
+  pthread_cleanup_pop(1);
+  return rslt;
+}
 
-  /* Open a socket for this process */
-  if (statp->sockfd == -1) {
-    /* Create a non-blocking, close on exec socket and bind it (to any port) */
-    statp->sockfd = open_sock(& mySockAddr, debug);
-    if (statp->sockfd  < 0 ) {
-      statp->res_h_errno = NETDB_INTERNAL;
-      return -1;
-    }
-    statp->mypid = getpid();
-    if (SServ == 0XFFFFFFFF) /* Pseudo random */
-      SServ =  statp->id % statp->nscount;
-  }
+/* The part of res_nsend() that uses the UDP socket */
+static int ask_servers(res_state statp, int fd, const unsigned char * MsgPtr,
+		       int MsgLength, unsigned char * AnsPtr, int AnsLength)
+{
+  /* Current server, shared by all tasks */
+  static volatile unsigned int SServ = 0XFFFFFFFF;
+  int tcp;
+  const int debug = statp->options & RES_DEBUG;
+
+  struct pollfd pfd = {.fd = fd, .events = POLLIN};
+  int rslt, addrLen, transNum, wServ;
+  struct sockaddr_in dnsSockAddr;
+
+  if (SServ == 0XFFFFFFFF) /* Pseudo random */
+    SServ =  statp->id % statp->nscount;
 
   transNum = 0;
   while ( transNum++ < statp->retry) {
@@ -499,57 +503,53 @@ int res_nsend( res_state statp, const unsigned char * MsgPtr,
     */
 
     /* Flush duplicate or late answers */
-    while ((rslt = cygwin_recvfrom( statp->sockfd, AnsPtr, AnsLength, 0, NULL, NULL)) >= 0) {
+    while ((rslt = cygwin_recvfrom( fd, AnsPtr, AnsLength, 0, NULL, NULL)) >= 0) {
       DPRINTF(debug, "Flushed %d bytes\n", rslt);
     }
     DPRINTF(debug && (errno != EWOULDBLOCK),
 	    "Unexpected errno for flushing recvfrom: %s", strerror(errno));
 
     /* Send the message */
-    rslt = cygwin_sendto(statp->sockfd, MsgPtr, MsgLength, 0,
+    rslt = cygwin_sendto(fd, MsgPtr, MsgLength, 0,
 			 (struct sockaddr *) &statp->nsaddr_list[wServ],
 			 sizeof(struct sockaddr_in));
     DPRINTF(debug, "sendto: server %08X:%hu sockfd %d %s\n",
 	    ntohl(statp->nsaddr_list[wServ].sin_addr.s_addr),
 	    ntohs(statp->nsaddr_list[wServ].sin_port),
-	    statp->sockfd, (rslt == MsgLength)?"OK":strerror(errno));
+	    fd, (rslt == MsgLength)?"OK":strerror(errno));
     if (rslt != MsgLength) {
       statp->res_h_errno = NETDB_INTERNAL;
       return -1;
     };
     /*
-      Wait for a reply with select()
+      Wait for a reply. The descriptor may be too large for select().
     */
-    FD_ZERO(&fdset_read);
-    FD_SET (statp->sockfd, &fdset_read );
-    timeOut.tv_sec = statp->retrans;
-    timeOut.tv_usec = 0;
-    rslt = cygwin_select(statp->sockfd + 1, &fdset_read, NULL, NULL, &timeOut);
+    rslt = poll(&pfd, 1, statp->retrans * 1000);
     if ( rslt == 0 ) { /* Timeout */
       DPRINTF(statp->options & RES_DEBUG, "timeout for server %08X:%hu sockfd %d\n",
 	      ntohl(statp->nsaddr_list[wServ].sin_addr.s_addr),
 	      ntohs(statp->nsaddr_list[wServ].sin_port),
-	      statp->sockfd);
+	      fd);
       continue;
     }
-    else if ((rslt != 1) || (FD_ISSET(statp->sockfd, &fdset_read) == 0)) {
-      DPRINTF(debug, "select sockfd %d: %s\n", statp->sockfd, strerror(errno));
+    else if (rslt != 1) {
+      DPRINTF(debug, "poll sockfd %d: %s\n", fd, strerror(errno));
       statp->res_h_errno = NETDB_INTERNAL;
       return -1;
     }
 
     addrLen = sizeof(dnsSockAddr);
-    rslt = cygwin_recvfrom(statp->sockfd, AnsPtr, AnsLength, 0,
+    rslt = cygwin_recvfrom(fd, AnsPtr, AnsLength, 0,
 			   (struct sockaddr *) & dnsSockAddr, & addrLen);
     if (rslt <= 0) {
-      DPRINTF(debug, "recvfrom sockfd %d: %s\n", statp->sockfd, strerror(errno));
+      DPRINTF(debug, "recvfrom sockfd %d: %s\n", fd, strerror(errno));
       statp->res_h_errno = NETDB_INTERNAL;
       return -1;
     }
     DPRINTF(debug, "recvfrom: %d bytes from %08X:%hu sockfd %d\n", rslt,
             ntohl(dnsSockAddr.sin_addr.s_addr),
             ntohs(dnsSockAddr.sin_port),
-            statp->sockfd);
+            fd);
     /*
        Prepare to retry with tcp
     */
