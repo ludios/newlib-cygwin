@@ -115,7 +115,7 @@ Other bug fixes:
 - If a program plays or records sound with `/dev/dsp`, its child processes no longer hang when they exit or start another program. Neither does the program itself if a signal handler closes the device during `write()`. And a signal without SA_RESTART ends `read()` and `write()`.
 - `open()` on `/dev/dsp` fails if there is no sound device, and invalid pointers make its functions fail with EFAULT instead of crashing the program.
 
-The [commit messages](https://github.com/ludios/newlib-cygwin/commits/prime) have the details, and the notes list the bugs that are left, [in Cygwin](ai-notes/Testing%20a%20DLL%20and%20known%20bugs.md) and [in newlib](ai-notes/Known%20bugs%20in%20newlib.md). None of this has been sent upstream.
+The [commit messages](https://github.com/ludios/newlib-cygwin/commits/prime) have the details, and the notes list the bugs that are left, in Cygwin ([older ones](ai-notes/Testing%20a%20DLL%20and%20known%20bugs.md#older-bugs-left-alone) and [those found in January 2027](ai-notes/Known%20bugs%20in%20winsup.md)) and [in newlib](ai-notes/Known%20bugs%20in%20newlib.md). None of this has been sent upstream.
 
 ## 1. Build it, on Linux
 

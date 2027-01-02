@@ -55,6 +55,8 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 
 ## Older bugs, left alone
 
+[Known bugs in winsup](Known%20bugs%20in%20winsup.md) lists many more, which aren't fixed in the fork yet.
+
 - If a process closes a master during a flood of output, while another one has it open, but neither reads nor closes it, `close()` waits. (If all of them close it, they discard the output.)
 - `select()` and `poll()` don't notice that another thread closed or replaced a timerfd or a signalfd: nothing wakes them up, as they wait for its handle without a thread that looks at the descriptor. Linux doesn't notice it, either.
 - If a thread keeps an fhandler alive in a system call and never returns from it normally, the fhandler is never freed after `close()`. That happens if the thread is cancelled, if a signal handler calls `longjmp()`, if a pointer from the program is invalid (EFAULT), and in the child if another thread forks meanwhile. That costs little memory each time. A list of the references of each thread could fix it, but would have to know which of them are gone after `longjmp()`, also if the program switches stacks.

@@ -1,6 +1,6 @@
 # Known bugs in newlib
 
-At the end of 2026, agents looked for bugs in the 41 most suspicious files of newlib's C library and math functions that are in `cygwin1.dll`. They found 184, 180 of them on Cygwin, and nearly all are fixed since cb09a806f796. The rule was: do what glibc 2.44 does, even if POSIX says something else. The other files got only a quick look, so there are more bugs.
+At the end of 2026, agents looked for bugs in the 41 most suspicious files of newlib's C library and math functions that are in `cygwin1.dll`. They found 184, 180 of them on Cygwin, and nearly all are fixed since cb09a806f796. The rule was: do what glibc 2.44 does, even if POSIX says something else. The other files got only a quick look, so there are more bugs. Some were found later, along with [those in winsup](Known%20bugs%20in%20winsup.md): in `math.h`, `locale.c`, `posix/engine.c`, `time/strptime.c` and `posix_spawn.c`.
 
 Each fixed function has its tests in `prime/tests/`: argz.c, complex.c, dbm.c, ecvt.c, libc.c, libm.c, popen.c, printf.c, scanf.c, streams.c, strftime.c, strtod.c, wordexp.c, wscanf.c, xdr.c.
 
