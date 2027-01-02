@@ -365,4 +365,30 @@ FIX (default_entry_of_owner, 60, "So does one for the owner of the directory")
 {
   create_files (getuid ());
 }
+
+/* This asks Windows which DACL a file would get if Guest created it. */
+FIX (default_entry_of_creator, 60, "It doesn't restrict files that they create")
+{
+  GENERIC_MAPPING mapping = { FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+			      FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
+  SECURITY_DESCRIPTOR creator;
+  PSECURITY_DESCRIPTOR file;
+  find_sids ();
+  CHECK (InitializeSecurityDescriptor (&creator, SECURITY_DESCRIPTOR_REVISION));
+  CHECK (SetSecurityDescriptorOwner (&creator, guest, FALSE));
+  CHECK (SetSecurityDescriptorGroup (&creator, owning_group, FALSE));
+  for (int i = 0; i < 200; i++)
+    {
+      struct permissions p = make_directory (GUEST);
+      CHECK (CreatePrivateObjectSecurityEx (read_dacl ("directory"), &creator,
+					    &file, NULL, FALSE,
+					    SEF_DACL_AUTO_INHERIT
+					    | SEF_AVOID_OWNER_CHECK
+					    | SEF_AVOID_PRIVILEGE_CHECK,
+					    NULL, &mapping));
+      check_allowed (file, p, guest, guest);
+      CHECK (DestroyPrivateObjectSecurity (&file));
+      CHECK (rmdir ("directory") == 0);
+    }
+}
 #endif

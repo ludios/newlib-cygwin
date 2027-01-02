@@ -62,7 +62,9 @@ details. */
 
    - OTHER_OBJ	allow ACE
 
-   Rinse and repeat for default ACEs with INHERIT flags set.
+   Rinse and repeat for default ACEs with INHERIT flags set, except that the
+   USER_OBJ allow ACE precedes the USER deny ACEs.  If a user with a USER entry
+   creates a file, the file inherits both for them, and only USER_OBJ counts.
 
    - Default NULL deny ACE (S_ISGID, CLASS_OBJ). */
 
@@ -408,10 +410,14 @@ set_posix_access (mode_t attr, uid_t uid, gid_t gid,
 
       /* This loop has two runs, the first w/ check_types == (USER_OBJ | USER),
 	 the second w/ check_types == (GROUP_OBJ | GROUP).  Each run creates
-	 first the deny, then the allow ACEs for the current types. */
-      for (int check_types = USER_OBJ | USER;
+	 first the deny, then the allow ACEs for the current types.  For default
+	 ACEs, USER_OBJ and USER have a run each, except on Samba, which
+	 refuses a deny ACE after an allow ACE.  It doesn't need that, as it
+	 converts the ACL to a POSIX ACL. */
+      for (int check_types = def && !is_samba ? USER_OBJ : USER_OBJ | USER;
 	   check_types < CLASS_OBJ;
-	   check_types <<= 2)
+	   check_types = check_types == USER_OBJ ? USER
+			 : check_types & USER ? GROUP_OBJ | GROUP : CLASS_OBJ)
 	{
 	  /* Create deny ACEs for users, then 1st run for groups.  For groups,
 	     only take CLASS_OBJ permissions into account.  Class permissions
@@ -422,8 +428,8 @@ set_posix_access (mode_t attr, uid_t uid, gid_t gid,
 	    {
 	      /* Avoid creating DENY ACEs for the second occurrence of the
 		 owner, as USER_OBJ and USER.  They would restrict what
-		 USER_OBJ allows. */
-	      if (aclbufp[idx].a_type & USER && aclsid[idx] == owner)
+		 USER_OBJ allows.  In default ACLs, they come later. */
+	      if (!def && aclbufp[idx].a_type & USER && aclsid[idx] == owner)
 		continue;
 	      /* For the rules how to construct the deny access mask, see the
 		 comment right at the start of this file. */
