@@ -146,6 +146,7 @@ public:
 
   void release_forkables ();
   void cleanup_forkables ();
+  bool have_forkables () const { return forkables_created; }
   bool setup_forkables (bool with_forkables)
   {
     if (!forkables_supported ())

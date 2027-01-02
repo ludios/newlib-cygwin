@@ -518,6 +518,21 @@ initial_env ()
 #endif
 }
 
+/* Whether the process that called fork() uses this build of cygwin1.dll.  It
+   uses another one if the DLL was replaced while it was running. */
+static bool
+forked_by_this_dll (child_info *ci)
+{
+  char date[32];
+  SIZE_T len = strlen (cygwin_version.dll_build_date) + 1;
+
+  return ci->magic == CHILD_INFO_MAGIC
+	 && len <= sizeof date
+	 && ReadProcessMemory (ci->parent, cygwin_version.dll_build_date, date,
+			       len, NULL)
+	 && !memcmp (date, cygwin_version.dll_build_date, len);
+}
+
 child_info *
 get_cygwin_startup_info ()
 {
@@ -525,6 +540,16 @@ get_cygwin_startup_info ()
 
   GetStartupInfo (&si);
   child_info *res = (child_info *) si.lpReserved2;
+
+  /* We can't go on where the other DLL is, and mustn't run the program from its
+     beginning. */
+  if (si.cbReserved2 >= EXEC_MAGIC_SIZE && res
+      && res->intro == PROC_MAGIC_GENERIC && res->type == _CH_FORK
+      && !forked_by_this_dll (res))
+    {
+      __in_forkee = FORKING;
+      api_fatal ("cygwin1.dll was replaced, so this program must be restarted");
+    }
 
   if (si.cbReserved2 < EXEC_MAGIC_SIZE || !res
       || res->intro != PROC_MAGIC_GENERIC || res->magic != CHILD_INFO_MAGIC)

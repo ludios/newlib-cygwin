@@ -122,6 +122,7 @@ Bug fixes for processes and signals:
 - A program with several threads can be stopped with Ctrl+Z or SIGSTOP. In upstream, it sometimes hangs then: neither `fg` nor SIGKILL works, and `ps` hangs, too.
 - A subshell notices that its children have ended, even if a signal arrived while it was made with `fork()`.
 - `fork()` no longer hangs while another thread waits for input in `getchar()` or `fgets()`.
+- If `cygwin1.dll` is replaced by another version while a program runs, `fork()` fails. In upstream, the child can run the program from its beginning instead, so a script does everything twice.
 - Signal handlers get the exit status of the child in `si_status`, and `fg` and SIGCONT cancel a Ctrl+Z that a program has blocked.
 - When Windows programs such as Python and Node.js start a Cygwin program, it gets the right arguments, also if these contain quotes and backslashes. As in upstream, it replaces wildcards such as `*.c`, and `@FILE` with the words in that file. `strace` passes on all of these unchanged.
 - Batch files get the right arguments from Cygwin programs, also if these contain characters such as `&` and `%`. Only one with a line break makes `exec()` fail. The batch file can also be in a directory with a space in its name.

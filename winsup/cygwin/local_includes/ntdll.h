@@ -1788,6 +1788,28 @@ extern "C"
   }
 }
 
+/* Get the path of the file that is mapped at ADDR, without the locks of the
+   loader, unlike GetModuleFileNameW().  If the file has been renamed since, this
+   is the new one. */
+class mapped_path
+{
+  struct
+  {
+    MEMORY_SECTION_NAME name;
+    WCHAR buffer[2 * MAX_PATH];
+  } data;
+public:
+  mapped_path (PVOID addr)
+  {
+    SIZE_T length;
+    if (!NT_SUCCESS (NtQueryVirtualMemory (GetCurrentProcess (), addr,
+					   MemorySectionName, &data,
+					   sizeof data, &length)))
+      RtlInitEmptyUnicodeString (&data.name.SectionFileName, data.buffer, 0);
+  }
+  operator PUNICODE_STRING () { return &data.name.SectionFileName; }
+};
+
 /* This is for pseudo console workaround. ClosePseudoConsole()
    seems to have a bug that one internal handle remains opend.
    This causes handle leak. To close this handle, it is needed

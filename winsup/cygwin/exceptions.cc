@@ -453,27 +453,6 @@ cygwin_exception::dumpstack ()
   __endtry
 }
 
-/* Get the path of the file that is mapped at ADDR, without the locks of the
-   loader, unlike GetModuleFileNameW(). */
-class mapped_path
-{
-  struct
-  {
-    MEMORY_SECTION_NAME name;
-    WCHAR buffer[2 * MAX_PATH];
-  } data;
-public:
-  mapped_path (PVOID addr)
-  {
-    SIZE_T length;
-    if (!NT_SUCCESS (NtQueryVirtualMemory (GetCurrentProcess (), addr,
-					   MemorySectionName, &data,
-					   sizeof data, &length)))
-      RtlInitEmptyUnicodeString (&data.name.SectionFileName, data.buffer, 0);
-  }
-  operator PUNICODE_STRING () { return &data.name.SectionFileName; }
-};
-
 /* The thread can be suspended, and own any lock of Windows. */
 bool
 _cygtls::inside_kernel (CONTEXT *cx, bool inside_cygwin)

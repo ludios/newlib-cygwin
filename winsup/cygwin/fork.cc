@@ -58,6 +58,29 @@ resume_child (HANDLE forker_finished)
   return;
 }
 
+/* Whether cygwin1.dll has been renamed since we loaded it.  That's how it can be
+   updated while programs use it. */
+static bool
+dll_was_replaced ()
+{
+  WCHAR loaded[2 * MAX_PATH];
+  DWORD len = GetModuleFileNameW (cygwin_hmodule, loaded,
+				  sizeof loaded / sizeof *loaded);
+  mapped_path path (cygwin_hmodule);
+  PUNICODE_STRING now = path;
+  UNICODE_STRING name;
+
+  if (!len || len == sizeof loaded / sizeof *loaded || !now->Length)
+    return false;
+  RtlInitUnicodeString (&name, wcsrchr (loaded, L'\\'));
+  if (now->Length > name.Length)
+    {
+      now->Buffer += (now->Length - name.Length) / sizeof (WCHAR);
+      now->Length = name.Length;
+    }
+  return !RtlEqualUnicodeString (now, &name, TRUE);
+}
+
 /* Notify parent that it is time for the next step. */
 static void
 sync_with_parent (const char *s, bool hang_self)
@@ -364,6 +387,15 @@ frok::parent (volatile char * volatile stack_here)
 		     well_known_authenticated_users_sid,
 		     PROCESS_QUERY_LIMITED_INFORMATION))
     sa = &sec_none_nih;
+
+  /* The child would load the new DLL, which can't go on where we are.  Other
+     versions don't even notice that, and run the program from its beginning. */
+  if (!dlls.have_forkables () && dll_was_replaced ())
+    {
+      this_errno = EAGAIN;
+      error ("cygwin1.dll was replaced, so this program must be restarted");
+      goto cleanup;
+    }
 
   while (1)
     {
