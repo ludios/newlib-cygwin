@@ -546,4 +546,15 @@ FIX (setfacl_deletes_nothing, 30, "setfacl -x and -m can delete nothing")
   CHECK (entry_of ("file", GROUP, GUESTS) == 4);
   CHECK (entry_of ("file", CLASS_OBJ, -1) == 4);
 }
+
+FIX (setfacl_replaces, 30, "setfacl -x and -m can replace an entry")
+{
+  find_sids ();
+  make_file ("file", 0640);
+  run ("setfacl -m u:197109:rw- file");
+  run ("setfacl -x u:197109 -m g:546:r-- file");
+  CHECK (entry_of ("file", USER, GUEST) == -1);
+  CHECK (entry_of ("file", GROUP, GUESTS) == 4);
+  CHECK (entry_of ("file", OTHER_OBJ, -1) == 0);
+}
 #endif

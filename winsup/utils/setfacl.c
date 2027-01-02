@@ -245,6 +245,8 @@ delace (aclent_t *tgt, int tcnt, int t)
   for (i = t + 1; i < tcnt; ++i)
     tgt[i - 1] = tgt[i];
   --tcnt;
+  /* searchace expects that unused entries are 0. */
+  memset (&tgt[tcnt], 0, sizeof *tgt);
   return tcnt;
 }
 
