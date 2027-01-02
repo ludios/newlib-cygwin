@@ -5,6 +5,7 @@
 #include "test.h"
 
 #ifdef __CYGWIN__
+#include <malloc.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -189,6 +190,56 @@ FIX (closed_descriptors, 10, "syslog() copes with a program that closes them")
     {
       CHECK (close (next + i) == 0);
     }
+  remove_log ();
+}
+
+static void *
+read_all (void *fd)
+{
+  char buffer[65536];
+  while (read (*(int *) fd, buffer, sizeof buffer) > 0)
+    {
+    }
+  return NULL;
+}
+
+FIX (cancel, 20, "syslog() doesn't hang after pthread_cancel() in another")
+{
+  static char text[20000];
+  memset (text, 'x', sizeof text - 1);
+  int fd = start_syslogd (SOCK_STREAM);
+  pthread_t thread = start_thread (log_forever, text);
+  int client = accept (fd, NULL, NULL);
+  CHECK (client >= 0);
+  sleep_ms (1000);		/* Now it waits, because nobody reads. */
+  CHECK (pthread_cancel (thread) == 0);
+  CHECK (ends (thread, 5000));
+  start_thread (read_all, &client);
+  syslog (LOG_INFO, "last");
+  remove_log ();
+}
+
+static DWORD WINAPI
+log_lines (void *unused UNUSED)
+{
+  for (int i = 0; i < 100; i++)
+    {
+      syslog (LOG_INFO, "%010000d", 1);
+    }
+  return 0;
+}
+
+TEST (windows_thread, 20, "threads made with CreateThread() can use it, too")
+{
+  start_syslogd (SOCK_DGRAM);
+  syslog (LOG_INFO, "first");
+  int before = mallinfo ().uordblks;
+  for (int i = 0; i < 2; i++)
+    {
+      HANDLE thread = CreateThread (NULL, 0, log_lines, NULL, 0, NULL);
+      CHECK (thread && WaitForSingleObject (thread, 9000) == WAIT_OBJECT_0);
+    }
+  CHECK (mallinfo ().uordblks - before < 100000);
   remove_log ();
 }
 

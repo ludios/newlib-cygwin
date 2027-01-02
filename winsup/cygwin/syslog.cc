@@ -160,6 +160,12 @@ connect_syslogd ()
   return;
 }
 
+static void
+release_guard (void *)
+{
+  try_connect_guard.release ();
+}
+
 static int
 try_connect_syslogd (int priority, const char *msg, size_t len)
 {
@@ -167,6 +173,7 @@ try_connect_syslogd (int priority, const char *msg, size_t len)
   save_errno save;
 
   try_connect_guard.init ("try_connect_guard")->acquire ();
+  pthread_cleanup_push (release_guard, NULL);
   /* If there was no syslogd so far, there may be one now. */
   if (syslogd_inited <= inited_failed)
     connect_syslogd ();
@@ -204,7 +211,10 @@ try_connect_syslogd (int priority, const char *msg, size_t len)
       if (ret >= 0 || !(syslog_globals.process_logopt & LOG_CONS))
 	ret = syslogd_sock;
     }
-  try_connect_guard.release ();
+  /* In threads made with CreateThread(), pthread_cleanup_pop (1) does
+     nothing. */
+  pthread_cleanup_pop (0);
+  release_guard (NULL);
   return ret;
 }
 
@@ -326,7 +336,8 @@ vsyslog (int priority, const char *message, va_list ap)
 	}
     }
 
-  pthread_cleanup_pop (1);
+  pthread_cleanup_pop (0);
+  free (total_msg);
 }
 
 extern "C" void
