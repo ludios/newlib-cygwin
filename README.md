@@ -1,4 +1,4 @@
-A personal fork of [newlib-cygwin](https://sourceware.org/git/?p=newlib-cygwin.git), the source code of [Cygwin](https://cygwin.com/). It makes terminals faster, fixes hangs and lost keyboard input in them, fixes crashes and hangs in programs with several threads, fixes lost data and hangs with sockets, and fixes about 200 bugs in functions of the C library, such as `scanf()` and `strtold()`.
+A personal fork of [newlib-cygwin](https://sourceware.org/git/?p=newlib-cygwin.git), the source code of [Cygwin](https://cygwin.com/). It makes terminals faster, fixes hangs and lost keyboard input in them, fixes crashes and hangs in programs with several threads, fixes lost data and hangs with sockets, closes more than 60 security holes, and fixes about 200 bugs in functions of the C library, such as `scanf()` and `strtold()`.
 
 The changes were written by an LLM, Claude Opus 5.6. Use at your own risk.
 
@@ -13,10 +13,30 @@ Speed:
 - Output goes through a pty at more than 50 MB/s (if the terminal keeps up) instead of 5 MB/s.
 - The two improvements of output need Windows 10 version 1803 or later.
 
+Security fixes. Most of them matter if several people or services use the computer. Other users can no longer do this:
+
+- Read or change the memory of any program through `cygserver`, use the shared memory, message queues and semaphores of others without permission, or crash, block or stop it, or take its place to get passwords from `passwd -R`.
+    - So only a `cygserver` that runs as a service, as an administrator or as the same user counts now.
+- Claim to be you when they connect to a Unix domain socket: `SO_PEERCRED` and `getpeereid()`, which e.g. ssh-agent uses, ask Windows who is there instead of believing what the other side says.
+    - If the other side uses another DLL, such as the ssh of Git for Windows, that only works for programs of the same user. With other users, both fail with ENOTCONN.
+- Connect or send to a Unix domain socket without write permission for its file, as on Linux, or get one end of a `socketpair()`.
+- Crash your programs, or make them do something else, with files that somebody only has to look at, e.g. with `ls`: a crafted `.lnk` file or a WSL symlink, an extended attribute with a long name, or a directory whose path has more than 4095 characters.
+- Choose which file `shm_open()`, `sem_open()` or `bind()` use, with a symbolic link in `/dev/shm` or `/tmp`.
+- Use a FIFO or a semaphore that the umask should keep from them. In upstream, `mkfifo()`, `mknod()` and `sem_open()` ignore it.
+- Get access in spite of an ACL entry such as `user:NAME:---`, because a group of theirs has it. For files that exist already, this is true after the next `chmod` or `setfacl`. Also, `setfacl -b` and `setfacl -x` no longer give somebody more permissions, and directories that a service makes as SYSTEM get the mode that it asks for.
+- Run a command through an argument that you pass to a batch file, e.g. one with `&`.
+
+And:
+
+- DNS servers, or who pretends to be one, can no longer crash or hang programs that use the resolver of Cygwin, such as `res_query()` and `gethostbyname2()`. It also chooses the numbers and ports of its queries at random, so that it's hard to forge an answer.
+- `popen()`, `system()` and `spawnv()` no longer make a service that has called `seteuid()` the former user again.
+- Comments in `/etc/passwd`, `/etc/group` and `/etc/shells` no longer count as entries.
+- `PATH` no longer gets the current directory from a stray quote in the `PATH` of Windows, and `spawnlp()` no longer finds programs there.
+
 Bug fixes for terminals:
 
 - A terminal that is closed or killed during a flood of output, or after Ctrl+S, no longer hangs. In upstream, not even SIGKILL ends it.
-    - If several processes have the pty's master open, that is true once all of them close it. If one of them neither reads nor closes it, the others still wait.
+    - If the process that made the pty closes it, while another one keeps it open, but doesn't read, the first one still waits.
 - Windows programs no longer lose their keyboard input. In upstream, they get none after another program in the same terminal has done one of these things, until that program ends:
     - It left `read()` with `longjmp()` after a signal. For example, dash does that after Ctrl+C at its prompt.
     - It cancelled a thread that was in `read()`.
@@ -30,6 +50,10 @@ Bug fixes for terminals:
 - `select()` and `poll()` fail with EINTR if Ctrl+C interrupts them in a console. In upstream, `errno` can be 0 then.
 - `fork()` no longer fails now and then in a terminal such as tmux while Windows programs start and end in it.
 - `dup()` of a terminal's descriptor no longer makes `read()` return 0 in a process that has no controlling terminal. And a new pty accepts input even if `tcflow()` had stopped that of an earlier one.
+- Ctrl+C during a flood of output no longer blocks the terminal if the shell is dash. In upstream, the shell keeps a lock, so nothing can write to the terminal anymore. And signals such as that of `alarm()` can interrupt a `write()` that waits.
+- After Ctrl+S, `stty size` works and new shells start. In upstream, they hang until Ctrl+Q. tmux can open and close windows then, too.
+- The terminal no longer hangs if you press a key just when a Windows program starts or ends, and no longer crashes if you paste more than 32 KB into a Windows program.
+- In a console, programs notice each change of the window's size, and get the first key that you press afterwards. The output of a NUL byte after an ESC no longer crashes the program, and a program that ignores Ctrl+C can go on reading. And Home, End and F1 to F12 send what they do in xterm, as `TERM` says.
 - Opening and closing ptys no longer leaves two or three handles open each time. The same is true for each call of `system()`, `popen()` and `spawn()`, which left one.
 - If a program is ended with the Task Manager or `taskkill /F` while it writes to a console, the others in this console no longer hang. In upstream, that happens if another program is started right afterwards, and lasts until that one ends.
 
@@ -88,8 +112,42 @@ Bug fixes for functions of the C library (newlib). They now do what they do on L
 - `errno` is no longer set to 0 by functions that succeed, such as `open()` with a relative path.
 - `pthread_timedjoin_np()` joins a thread that has already ended, even if the time has passed.
 
+Bug fixes for processes and signals:
+
+- A signal to a process that is just starting another program with `exec()` no longer gets lost. In upstream, it does, even SIGKILL.
+- `waitpid()` can wait for a process group, and fails at once if no child matches. In upstream, it always fails with a group, or waits until no children are left.
+- SIGKILL and SIGSTOP work while a program waits in `sigwait()`, and a blocked signal no longer keeps others away, such as SIGTERM and Ctrl+C.
+- A program with several threads can be stopped with Ctrl+Z or SIGSTOP. In upstream, it sometimes hangs then: neither `fg` nor SIGKILL works, and `ps` hangs, too.
+- A subshell notices that its children have ended, even if a signal arrived while it was made with `fork()`.
+- `fork()` no longer hangs while another thread waits for input in `getchar()` or `fgets()`.
+- Signal handlers get the exit status of the child in `si_status`, and `fg` and SIGCONT cancel a Ctrl+Z that a program has blocked.
+- When Windows programs such as Python and Node.js, or `strace`, start a Cygwin program, it gets their arguments unchanged, also with quotes and backslashes. So do batch files that a Cygwin program starts, with characters such as `&` and `%`. They can also be in a directory with a space in its name.
+
+Bug fixes for files:
+
+- If a process is killed, others can go on using its pipe and its lock file. In upstream, `(echo a; sleep 3; echo b) | (timeout 1 cat; cat)` says "Permission denied" instead of "b", and two processes that wait for the lock of a killed one wait forever.
+- `system()`, `popen()` and `exec()` no longer drop the program's `fcntl()` locks.
+- If a signal interrupts a `write()` to a pipe, the result is right. In upstream, it can be less than what the reader gets, so programs send data twice. And large writes are about 10 times faster.
+- New memory from `mmap()` and `calloc()` is always empty. In upstream, it can contain what was there before `munmap()`.
+- `posix_fallocate()` no longer damages the data of sparse files, `aio_write()` appends if it should (O_APPEND), and `pread()` and `pwrite()` use the right file after `exec()`.
+- `read()` and `write()` work with 4 GB or more. In upstream, `read()` of exactly 4 GB returns 0. As on Linux, one call transfers at most 0x7ffff000 bytes.
+- After `sem_open()`, a program that closes all its descriptors no longer overwrites the beginning of another file when it ends. And threads can open and close the same semaphore.
+- `realpath()` and symbolic links work with long targets.
+
+Bug fixes for shared memory, semaphores and message queues of `cygserver` (`shmget()`, `semop()`, `msgsnd()` etc.), which also need the new `cygserver.exe`:
+
+- They return -1 if something fails. In upstream, `msgrcv()` returns 4294967295, so programs go on with a message that they don't have.
+- `shmat()` works in child processes, and in several threads at once. SEM_UNDO works in child processes, too.
+- `cygserver` no longer stops, hangs or uses a whole CPU core if its clients are killed.
+
 Other bug fixes:
 
+- `sort` no longer gives up if a line isn't valid UTF-8.
+- Regular expressions of Cygwin's `regcomp()`, which bash uses for `[[ TEXT =~ REGEX ]]`: `[éa]` matches "é", basic ones accept letters such as "č", `\w` matches the underscore, and alternatives work together with `\1`. Some no longer crash or hang.
+- `expm1l()` is right for small numbers, and `long double` has its full precision in all threads. In upstream, threads only have that of `double`.
+- `dlsym()` with RTLD_DEFAULT finds the functions of Cygwin. In upstream, it can find one with the same name in Windows, such as `strtol()`, which has a 32-bit `long`.
+- `fork()` no longer fails after `dlclose()` of a Windows DLL.
+- `syslog()` no longer crashes the program with a long message.
 - `poll()` reports a hangup (POLLHUP) of pipes, FIFOs and ptys, also if `events` is 0, as on Linux. In upstream, it doesn't notice it then.
 - `ppoll()` and `pselect()` wait at least as long as they should. In upstream, `ppoll()` doesn't wait at all if it is less than a millisecond, and some long timeouts end too early. After an invalid pointer, they restore the signal mask.
 - `select()`, `pselect()` and `ppoll()` fail with EINVAL if the timeout is invalid, and `select()` and `poll()` with EFAULT if a pointer is, instead of crashing or waiting. If somebody sets the clock back, they don't wait longer.
