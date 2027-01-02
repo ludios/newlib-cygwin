@@ -59,11 +59,8 @@ WINSUP_FAILURES = {
     "ltp/setgroups01": "known to upstream",
     "ltp/setuid02": "known to upstream",
     "ltp/unlink08": "known to upstream",
-    "msgtest": "needs cygserver",
     "pty-background-native": "needs a program for Windows",
     "samples/sample-fail": "fails on purpose",
-    "semtest": "needs cygserver",
-    "shmtest": "needs cygserver",
 }
 
 
@@ -200,6 +197,11 @@ def run_winsup(*names: str) -> bool:
         for path in programs.rglob("*.exe")))
     done = run_in_test_cygwin(f"""
         export TMPDIR=/tmp
+        # msgtest, semtest and shmtest need it.
+        cygserver -e -Y 2> /tmp/cygserver.log &
+        until grep -q "Initialization complete" /tmp/cygserver.log || ! kill -0 $!; do
+            sleep 0.1
+        done
         run () {{
             mkdir -p /tmp/winsup/$1 && cd /tmp/winsup/$1
             {{ timeout -k 5 90 /{programs.name}/$1 < /dev/null > log 2>&1; }} 2>/dev/null
@@ -208,7 +210,8 @@ def run_winsup(*names: str) -> bool:
         }}
         export -f run
         echo {shlex.join(names)} | xargs -P 8 -n 1 bash -c 'run $0'
-        rm -rf /tmp/winsup
+        kill $!
+        rm -rf /tmp/winsup /tmp/cygserver.log
     """, stdout=subprocess.PIPE)
     results = {}
     for line in done.stdout.decode(errors="replace").splitlines():
