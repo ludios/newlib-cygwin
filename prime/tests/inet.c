@@ -347,6 +347,57 @@ TEST (datagrams, 30, "sendto() and recvfrom() keep datagrams apart")
   CHECK (recv (sender, data, sizeof data, 0) == 1 && *data == 'y');
 }
 
+static uint16_t
+checksum (const uint16_t *data, int size)
+{
+  unsigned sum = 0;
+  for (; size > 0; size -= 2)
+    {
+      sum += *data++;
+    }
+  sum = (sum & 0xffff) + (sum >> 16);
+  return ~(sum + (sum >> 16));
+}
+
+FIX (udp_hops, 30, "recv() goes on if a datagram has run out of hops")
+{
+  /* What a router sends then: an ICMP header, the IP header of the datagram,
+     and the UDP header */
+  struct
+  {
+    uint8_t type, code;
+    uint16_t sum;
+    uint32_t unused;
+    uint8_t version, tos;
+    uint16_t length, id, offset;
+    uint8_t ttl, protocol;
+    uint16_t ip_sum;
+    uint32_t source, destination;
+    uint16_t source_port, destination_port, udp_length, udp_sum;
+  } icmp = { .type = 11, .version = 0x45, .length = htons (36), .ttl = 1,
+	     .protocol = IPPROTO_UDP, .udp_length = htons (16) };
+  int fd = new_server (SOCK_DGRAM), other = new_socket (SOCK_DGRAM);
+  int router = socket (AF_INET, SOCK_RAW, IPPROTO_ICMP);
+  struct sockaddr_in to = server;
+
+  to.sin_port = htons (33434);
+  CHECK (sendto (fd, "hello", 5, 0, (struct sockaddr *) &to, sizeof to) == 5);
+  icmp.source = icmp.destination = server.sin_addr.s_addr;
+  icmp.source_port = server.sin_port;
+  icmp.destination_port = to.sin_port;
+  icmp.ip_sum = checksum ((uint16_t *) &icmp.version, 20);
+  icmp.sum = checksum ((uint16_t *) &icmp, sizeof icmp);
+  if (sendto (router, &icmp, sizeof icmp, 0, (struct sockaddr *) &server,
+	      sizeof server) != sizeof icmp)
+    {
+      SKIP ("Only an administrator can send ICMP messages");
+    }
+  CHECK (!readable (fd, 200));
+  CHECK (FAILS (recv (fd, &icmp, 1, MSG_DONTWAIT), EAGAIN));
+  CHECK (connect_to_server (other) == 0);
+  check_transfer (other, fd);
+}
+
 TEST (udp_connect, 30, "connect() sets the peer of a UDP socket, or removes it")
 {
   int a = new_server (SOCK_DGRAM), b = new_socket (SOCK_DGRAM);

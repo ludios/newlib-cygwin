@@ -47,6 +47,10 @@
 #define ASYNC_MASK (FD_READ|FD_WRITE|FD_OOB|FD_ACCEPT|FD_CONNECT)
 #define EVENT_MASK (FD_READ|FD_WRITE|FD_OOB|FD_ACCEPT|FD_CONNECT|FD_CLOSE)
 
+#ifndef SIO_UDP_NETRESET
+#define SIO_UDP_NETRESET	_WSAIOW(IOC_VENDOR,15)
+#endif
+
 /* Maximum number of concurrently opened sockets from all Cygwin processes
    per session.  Note that shared sockets (through dup/fork/exec) are
    counted as one socket. */
@@ -966,6 +970,12 @@ fhandler_socket_wsock::set_socket_handle (SOCKET sock, int af, int type,
       if (WSAIoctl (sock, SIO_UDP_CONNRESET, &cr, sizeof cr, NULL, 0,
 		    &blen, NULL, NULL) == SOCKET_ERROR)
 	debug_printf ("Reset SIO_UDP_CONNRESET: WinSock error %u",
+		      WSAGetLastError ());
+      /* The same for WSAENETRESET, if a router reports that a datagram has run
+	 out of hops.  Linux doesn't even tell a connected socket about that. */
+      if (WSAIoctl (sock, SIO_UDP_NETRESET, &cr, sizeof cr, NULL, 0,
+		    &blen, NULL, NULL) == SOCKET_ERROR)
+	debug_printf ("Reset SIO_UDP_NETRESET: WinSock error %u",
 		      WSAGetLastError ());
     }
   rmem () = 212992;
