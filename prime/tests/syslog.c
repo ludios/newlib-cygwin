@@ -11,16 +11,37 @@
 #include <syslog.h>
 #include <wchar.h>
 
-/* Get what is sent to /dev/log, as syslogd does. */
-static int
-start_syslogd (void)
+/* Delete what start_syslogd() has made.  If /dev/log is something else, syslogd
+   may be running, so leave it alone. */
+static void
+remove_log (void)
 {
-  struct sockaddr_un name = { AF_UNIX, "/dev/log" };
-  int fd = socket (AF_UNIX, SOCK_DGRAM, 0);
+  struct stat st;
+  if (lstat ("/dev/log", &st) == 0)
+    {
+      if (!S_ISLNK (st.st_mode))
+	{
+	  SKIP ("there is a /dev/log");
+	}
+      CHECK (unlink ("/dev/log") == 0);
+    }
+}
+
+/* Get what is sent to /dev/log, as syslogd does.  It's a symbolic link to a
+   socket in the current directory, so that remove_log() knows it. */
+static int
+start_syslogd (int type)
+{
+  struct sockaddr_un name = { AF_UNIX, "log" };
+  char path[PATH_MAX];
+  int fd = socket (AF_UNIX, type, 0);
   CHECK (fd >= 0);
-  CHECK (mkdir ("/dev", 0755) == 0 || errno == EEXIST);
-  CHECK (unlink (name.sun_path) == 0 || errno == ENOENT);
+  CHECK (unlink ("log") == 0 || errno == ENOENT);
   CHECK (bind (fd, (struct sockaddr *) &name, sizeof name) == 0);
+  CHECK (type == SOCK_DGRAM || listen (fd, 5) == 0);
+  remove_log ();
+  CHECK (mkdir ("/dev", 0755) == 0 || errno == EEXIST);
+  CHECK (realpath ("log", path) && symlink (path, "/dev/log") == 0);
   return fd;
 }
 
@@ -57,7 +78,7 @@ FIX (long_message, 30, "syslog() copes with messages larger than the stack")
   CHECK (errors >= 0 && copy >= 0);
   CHECK (pthread_attr_init (&attributes) == 0);
   CHECK (pthread_attr_setstacksize (&attributes, 65536) == 0);
-  start_syslogd ();
+  start_syslogd (SOCK_DGRAM);
   /* With LOG_PERROR, syslog() also writes to descriptor 2. */
   openlog ("test", LOG_PERROR, LOG_USER);
   CHECK (dup2 (copy, 2) == 2);
@@ -68,22 +89,22 @@ FIX (long_message, 30, "syslog() copes with messages larger than the stack")
   CHECK (fstat (copy, &st) == 0);
   /* Each begins with "test: " and ends with a newline. */
   CHECK (st.st_size == 2 * (3000000 + 7) + 2 * (100000 + 7));
-  unlink ("/dev/log");
+  remove_log ();
 }
 
 FIX (percent, 10, "syslog() replaces %m, but not in %%m")
 {
-  int fd = start_syslogd ();
+  int fd = start_syslogd (SOCK_DGRAM);
   errno = EBUSY;
   syslog (LOG_INFO, "%d%%max: %m", 90);
   check_message (fd, "<14>90%%max: %s", EBUSY);
-  unlink ("/dev/log");
+  remove_log ();
 }
 
 FIX (no_descriptor, 10, "syslog() works if all descriptors are in use")
 {
   const struct rlimit limit = { 100, 100 };
-  int fd = start_syslogd ();
+  int fd = start_syslogd (SOCK_DGRAM);
   syslog (LOG_INFO, "first");
   check_message (fd, "<14>first", 0);
   CHECK (setrlimit (RLIMIT_NOFILE, &limit) == 0);
@@ -92,7 +113,83 @@ FIX (no_descriptor, 10, "syslog() works if all descriptors are in use")
     }
   syslog (LOG_ERR, "can't open: %m");
   check_message (fd, "<11>can't open: %s", EMFILE);
-  unlink ("/dev/log");
+  remove_log ();
+}
+
+FIX (late_start, 10, "syslog() finds a syslogd that starts later")
+{
+  remove_log ();
+  errno = EBUSY;
+  syslog (LOG_INFO, "nobody gets this");
+  CHECK (errno == EBUSY);
+  int fd = start_syslogd (SOCK_DGRAM);
+  syslog (LOG_INFO, "first");
+  check_message (fd, "<14>first", 0);
+  remove_log ();
+}
+
+static void *
+log_forever (void *text)
+{
+  for (;;)
+    {
+      syslog (LOG_INFO, "%s", (char *) text);
+      sleep_ms (strlen (text) < 1000 ? 10 : 0);
+    }
+  return NULL;
+}
+
+FIX (restart, 20, "a restart of syslogd doesn't end the program with SIGPIPE")
+{
+  for (int i = 0; i < 3; i++)
+    {
+      int fd = start_syslogd (SOCK_STREAM);
+      if (i == 0)
+	{
+	  start_thread (log_forever, "text");
+	}
+      int client = accept (fd, NULL, NULL);
+      check_message (client, "<14>text", 0);
+      CHECK (close (client) == 0 && close (fd) == 0);
+      sleep_ms (i * 100);
+    }
+  remove_log ();
+}
+
+static void
+close_all (int first)
+{
+  for (int i = first; i < first + 10; i++)
+    {
+      close (i);
+    }
+}
+
+FIX (closed_descriptors, 10, "syslog() copes with a program that closes them")
+{
+  struct stat st;
+  int fd = start_syslogd (SOCK_DGRAM), next = dup (0), file = -1;
+  syslog (LOG_INFO, "first");
+  check_message (fd, "<14>first", 0);
+
+  close_all (next);
+  syslog (LOG_INFO, "second");
+  check_message (fd, "<14>second", 0);
+
+  close_all (next);
+  for (int i = 0; i < 5; i++)
+    {
+      file = open ("file", O_RDWR | O_CREAT, 0600);
+      CHECK (file == next + i);
+    }
+  syslog (LOG_INFO, "third");
+  check_message (fd, "<14>third", 0);
+  CHECK (fstat (file, &st) == 0 && st.st_size == 0);
+  for (int i = 0; i < 5; i++)
+    {
+      CHECK (close (next + i) == 0);
+    }
+  remove_log ();
 }
 
 /* Get the text of the last event that a source has logged, or "". */
@@ -127,7 +224,7 @@ FIX (event_log, 10, "without syslogd, syslog() cuts off a long message")
   swprintf (source, 20, L"%s", name);
   swprintf (start, 60, L"%s: %030d", name, 1);
 
-  CHECK (unlink ("/dev/log") == 0 || errno == ENOENT);
+  remove_log ();
   openlog (name, 0, LOG_USER);
   syslog (LOG_INFO, "%030d", 1);
   CHECK (wcscmp (last_event (source), start) == 0);

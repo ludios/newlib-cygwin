@@ -87,6 +87,7 @@ static enum {
 static int syslogd_sock = -1;
 extern "C" int cygwin_socket (int, int, int);
 extern "C" int cygwin_connect (int, const struct sockaddr *, int);
+extern "C" ssize_t cygwin_sendmsg (int, const struct msghdr *, int);
 extern int get_inet_addr_local (const struct sockaddr *, int,
 			  struct sockaddr_storage *, int *,
 			  int * = NULL, int * = NULL);
@@ -163,9 +164,11 @@ static int
 try_connect_syslogd (int priority, const char *msg, size_t len)
 {
   ssize_t ret = -1;
+  save_errno save;
 
   try_connect_guard.init ("try_connect_guard")->acquire ();
-  if (syslogd_inited == not_inited)
+  /* If there was no syslogd so far, there may be one now. */
+  if (syslogd_inited <= inited_failed)
     connect_syslogd ();
   if (syslogd_inited != inited_failed)
     {
@@ -176,16 +179,25 @@ try_connect_syslogd (int priority, const char *msg, size_t len)
 	{ pribuf, strlen (pribuf) },
 	{ (char *) msg, len }
       };
+      struct msghdr hdr = {};
+      hdr.msg_iov = iv;
+      hdr.msg_iovlen = 2;
 
-      ret = writev (syslogd_sock, iv, 2);
+      ret = cygwin_sendmsg (syslogd_sock, &hdr, MSG_NOSIGNAL);
+      /* Daemons close all descriptors.  If this one isn't our socket anymore,
+	 don't close what it is now. */
+      bool was_closed = ret < 0 && (get_errno () == EBADF
+				    || get_errno () == ENOTSOCK);
+      if (was_closed)
+	syslogd_sock = -1;
       /* If the syslog daemon has been restarted and /dev/log was
 	 a stream socket, the connection is broken.  In this case,
 	 try to reopen the socket and try again. */
-      if (ret < 0 && syslogd_inited == inited_stream)
+      if (was_closed || (ret < 0 && syslogd_inited == inited_stream))
 	{
 	  connect_syslogd ();
 	  if (syslogd_sock >= 0)
-	    ret = writev (syslogd_sock, iv, 2);
+	    ret = cygwin_sendmsg (syslogd_sock, &hdr, MSG_NOSIGNAL);
 	}
       /* If write fails and LOG_CONS is set, return failure to vsyslog so
 	 it falls back to the usual logging method for this OS. */
