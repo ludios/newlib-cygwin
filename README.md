@@ -2,7 +2,7 @@ A personal fork of [newlib-cygwin](https://sourceware.org/git/?p=newlib-cygwin.g
 
 The changes were written by an LLM, Claude Opus 5.6. Use at your own risk.
 
-The branch `prime` is upstream's development version (`main`) plus these changes. They are in `cygwin1.dll`, so that is the only file that you build and install. It is for 64-bit Cygwin, not for MSYS2.
+The branch `prime` is upstream's development version (`main`) plus these changes. Nearly all of them are in `cygwin1.dll`. Two programs also have fixes, `cygserver.exe` and `setfacl.exe`, so these three files are what you build and install. They are for 64-bit Cygwin, not for MSYS2.
 
 Speed:
 
@@ -129,7 +129,7 @@ This needs Docker, and nothing else. It takes a few minutes the first time, and 
 2. Close all Cygwin programs, also mintty.
 3. Double-click `install.cmd` in `dist/`. It asks for administrator rights.
 
-The script finds your Cygwin by itself, whether it is in `C:\cygwin64`, `C:\cygwin`, or elsewhere. If it doesn't, give it the directory: `install.cmd D:\cygwin64`. It shows which programs still use Cygwin, if any, and can end them. It keeps the DLL that it replaces, and puts it back by itself if Cygwin programs don't start with the new one.
+The script finds your Cygwin by itself, whether it is in `C:\cygwin64`, `C:\cygwin`, or elsewhere. If it doesn't, give it the directory: `install.cmd D:\cygwin64`. It shows which programs still use Cygwin, if any, and can end them. It keeps the files that it replaces, and puts the DLL back by itself if Cygwin programs don't start with the new one. If you use `cygserver` as a service, start it again afterwards.
 
 To check that the fixes work on your Windows, run `test/run-all` from `dist/` in a Cygwin terminal. It takes about 6 minutes. The most important part is `test/pty`, which takes about a minute. The other tests need a Windows VM: `./test-dll -h` tells about them. On Windows versions before 10 1809, some of the tests with Windows programs fail, and before 10 1803, the two of the speed of output, too.
 
@@ -137,9 +137,9 @@ To check which DLL you have, run `uname -r`. For this one, it prints something l
 
 ## Undo it
 
-Close all Cygwin programs, then double-click `undo.cmd` in `dist/`. It puts back the DLL that the last installation replaced, `bin\cygwin1-previous.dll`. If Cygwin's setup has installed a newer DLL since then, it asks first. To get an official DLL instead, reinstall the package `cygwin` with Cygwin's setup.
+Close all Cygwin programs, then double-click `undo.cmd` in `dist/`. It puts back the files that the last installation replaced: `bin\cygwin1-previous.dll`, `bin\setfacl-previous.exe` and `usr\sbin\cygserver-previous.exe`. If Cygwin's setup has installed a newer DLL since then, it asks first. To get the official files instead, reinstall the package `cygwin` with Cygwin's setup.
 
 ## Later
 
-- **Cygwin's setup** installs an official DLL again whenever it updates the package `cygwin`. Double-click `install.cmd` again after that.
+- **Cygwin's setup** installs the official files again whenever it updates the package `cygwin`. Double-click `install.cmd` again after that.
 - **To get the newest changes from Cygwin:** `git pull --rebase https://sourceware.org/git/newlib-cygwin.git main`, then build and install again. If the installer says that the installed Cygwin is newer than this DLL, do this first.

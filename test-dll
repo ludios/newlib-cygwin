@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Usage: ./test-dll [-o] [NAME [ARGUMENT]...]
 
-Tests dist/cygwin1.dll, which ./build-dll has made, on Windows. NAME is one of:
+Tests what ./build-dll has put into dist/, on Windows. NAME is one of:
 
   PROGRAM            a program in prime/tests, e.g. pty; test.h describes its
                      arguments
@@ -12,7 +12,7 @@ Tests dist/cygwin1.dll, which ./build-dll has made, on Windows. NAME is one of:
 
 Without NAME, it runs all of them, which takes about 15 minutes.
 
-  -o  test the official DLL instead. What this fork fixes should fail then, and
+  -o  test the official files instead. What this fork fixes should fail then, and
       random and programs can fail, too. The tests in flock.c need Cygwin 3.7,
       because 3.6 has no OFD locks.
 
@@ -43,6 +43,9 @@ SSH = shlex.split(os.environ.get(
 WINDOWS_ROOT = os.environ.get("TEST_ROOT", r"C:\Temp\cygwin-test")
 ROOT = "/cygdrive/c" + WINDOWS_ROOT[2:].replace("\\", "/")
 MIRROR = "https://mirrors.kernel.org/sourceware/cygwin/"
+
+# What ./build-dll makes, and where it belongs in a Cygwin
+FILES = ["bin/cygwin1.dll", "bin/setfacl.exe", "usr/sbin/cygserver.exe"]
 
 # What programs.py uses
 PACKAGES = """aria2 autossh bash curl dash expect gcc-core git gnupg2 httpd
@@ -102,11 +105,22 @@ def install_test_cygwin() -> None:
         chmod +x setup.exe
         # Otherwise, setup keeps our DLL.
         [ ! -e bin/cygwin1-official.dll ] || cp bin/cygwin1-official.dll bin/cygwin1.dll
+        rm -f bin/*-official.* usr/sbin/*-official.*
         cmd.exe /c 'setup.exe --quiet-mode --no-admin --no-write-registry --no-shortcuts --only-site --root {WINDOWS_ROOT} --local-package-dir {WINDOWS_ROOT}\\cache --site {MIRROR} --packages {packages}' > setup.log 2>&1
-        cp bin/cygwin1.dll bin/cygwin1-official.dll
         mkdir -p home/"$USER"
         echo {packages} > packages
     """)
+
+
+def install_files(official: bool) -> None:
+    """Install the files of dist/, or the official ones."""
+    for file in FILES:
+        saved = Path(file).with_stem(Path(file).stem + "-official")
+        ssh(f"cd {ROOT} && {{ [ -e {saved} ] || cp {file} {saved}; }}")
+        if official:
+            ssh(f"cd {ROOT} && cp {saved} {file}")
+        else:
+            upload(HERE / "dist" / Path(file).name, to=file)
 
 
 def kill_leftovers() -> None:
@@ -224,10 +238,7 @@ def main() -> int:
     kill_leftovers()
     install_test_cygwin()
     upload(HERE / "dist/test", to="", options=("--delete",))
-    if official:
-        ssh(f"cp {ROOT}/bin/cygwin1-official.dll {ROOT}/bin/cygwin1.dll")
-    else:
-        upload(HERE / "dist/cygwin1.dll", to="bin/")
+    install_files(official)
     run_in_test_cygwin("version=$(uname -r) && echo Testing $version",
                        check=True)
 

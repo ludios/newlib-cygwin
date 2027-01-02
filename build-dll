@@ -3,12 +3,13 @@
 #
 # Builds cygwin1.dll from this checkout, including uncommitted changes, in a
 # Docker container, and puts it into dist/, next to the scripts that install it
-# on Windows. README.md says what to do with dist/.
+# on Windows. So that fixes in them reach users, too, it does the same with
+# cygserver.exe and setfacl.exe. README.md says what to do with dist/.
 #
 # The compiled objects stay in a directory in ~/.cache/newlib-cygwin-build, one
 # for each checkout, so the next build only compiles what changed. After a change
-# to configure.ac or Makefile.am, or if a build fails for no good reason, delete
-# that directory.
+# to configure.ac, Makefile.am or the options below, or if a build fails for no
+# good reason, delete that directory.
 
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
@@ -27,10 +28,14 @@ if ! docker run --rm -v "$PWD:/src" -v "$build:/build" -w /build -e MAKEFLAGS="-
 	if [[ ! -e Makefile ]]; then
 		/src/winsup/autogen.sh
 		/src/configure --target=x86_64-pc-cygwin --prefix=/build/install \
-			--disable-doc --disable-utils --disable-cygserver --without-mingw-progs
+			--disable-doc --disable-utils --without-mingw-progs
 	fi
 	make
-	x86_64-pc-cygwin-strip -o /src/dist/cygwin1.dll x86_64-pc-cygwin/winsup/cygwin/new-cygwin1.dll
+	cd x86_64-pc-cygwin/winsup
+	make -C utils setfacl.exe
+	x86_64-pc-cygwin-strip -o /src/dist/cygwin1.dll cygwin/new-cygwin1.dll
+	x86_64-pc-cygwin-strip -o /src/dist/cygserver.exe cygserver/cygserver.exe
+	x86_64-pc-cygwin-strip -o /src/dist/setfacl.exe utils/setfacl.exe
 	make -C /src/prime/tests cygwin CYGWIN=/src/dist/test
 ' > "$log" 2>&1; then
 	tail -n 30 "$log"
