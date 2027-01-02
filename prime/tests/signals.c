@@ -31,6 +31,49 @@ leave_group (void)
   CHECK (setpgid (0, 0) == 0);
 }
 
+/* Stop signals and SIGCONT */
+
+/* Send two signals to this process, which has blocked the first one, and
+   unblock that.  If the process was not stopped, or goes on, write to fd. */
+struct two_signals
+{
+  int first, second, fd;
+};
+
+static void
+send_two (void *arg)
+{
+  struct two_signals *s = arg;
+  sigset_t set = set_of (s->first, s->first);
+  leave_group ();
+  CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+  CHECK (kill (getpid (), s->first) == 0 && is_pending (s->first));
+  CHECK (kill (getpid (), s->second) == 0);
+  CHECK (sigprocmask (SIG_UNBLOCK, &set, NULL) == 0);
+  CHECK (write (s->fd, "x", 1) == 1);
+}
+
+FIX (cont_discards_stop, 10, "SIGCONT discards a pending SIGTSTP")
+{
+  int fds[2], status;
+  CHECK (pipe (fds) == 0);
+  struct two_signals s = { SIGTSTP, SIGCONT, fds[1] };
+  pid_t pid = start_child (send_two, &s);
+  CHECK (waitpid (pid, &status, WUNTRACED) == pid);
+  CHECK (WIFEXITED (status) && WEXITSTATUS (status) == 0);
+}
+
+TEST (stop_discards_cont, 10, "SIGSTOP discards a pending SIGCONT")
+{
+  int fds[2], status;
+  CHECK (pipe (fds) == 0);
+  struct two_signals s = { SIGCONT, SIGSTOP, fds[1] };
+  pid_t pid = start_child (send_two, &s);
+  CHECK (waitpid (pid, &status, WUNTRACED) == pid && WIFSTOPPED (status));
+  CHECK (!readable (fds[0], 200));
+  CHECK (kill (pid, SIGCONT) == 0 && succeeds (pid));
+}
+
 /* sigwait() etc. */
 
 static void

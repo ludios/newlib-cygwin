@@ -1400,6 +1400,15 @@ pending_signals::add (sigpacket& pack)
   bool queue_once = !is_sigsysrt (pack.si.si_signo)
     && !(global_sigs[pack.si.si_signo].sa_flags & SA_SIGINFO);
 
+  /* POSIX says that SIGCONT discards pending stop signals, and that each of
+     these discards a pending SIGCONT, even if they are blocked or ignored. */
+  static const int stop_signals[] = { SIGSTOP, SIGTSTP, SIGTTIN, SIGTTOU };
+  for (int stop : stop_signals)
+    if (pack.si.si_signo == SIGCONT)
+      clear (stop, true);
+    else if (pack.si.si_signo == stop)
+      clear (SIGCONT, true);
+
   lock ();
   if (pack.si.si_signo != SIGKILL)
     while (q->next)
