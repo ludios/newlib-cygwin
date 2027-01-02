@@ -277,7 +277,12 @@ shared_info::init_obcaseinsensitive ()
 void inline
 shared_info::create ()
 {
-  cygwin_shared = (shared_info *) open_shared (L"shared",
+  /* After an update of cygwin1.dll, programs with the old one can still be
+     running.  They might use another layout, so don't share this with them. */
+  WCHAR name[64];
+  __small_swprintf (name, L"shared-%s", cygwin_version.dll_build_date);
+
+  cygwin_shared = (shared_info *) open_shared (name,
 					       CYGWIN_VERSION_SHARED_DATA,
 					       cygwin_shared_h,
 					       sizeof (*cygwin_shared),
