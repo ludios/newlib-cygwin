@@ -2943,7 +2943,8 @@ At least one of (-b, -x, -f, -k, -m, -s) must be specified
 
     <para> <literal>-b</literal>,<literal>--remove-all</literal> Remove all
       extended ACL entries.  The base ACL entries of the owner, group and
-      others are retained.  This option can be combined with the
+      others are retained, but the group loses the permissions that the mask
+      didn't allow.  This option can be combined with the
       <literal>-k</literal>,<literal>--remove-default</literal> option
       to delete all non-standard POSIX permissions.</para>
 

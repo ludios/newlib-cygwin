@@ -571,4 +571,15 @@ FIX (setfacl_deletes_mask, 30, "setfacl -b gives the group no new permissions")
   CHECK (entry_of ("directory", DEF_GROUP, GUESTS) == -1);
   CHECK (entry_of ("directory", DEF_GROUP_OBJ, -1) == 5);
 }
+
+FIX (setfacl_keeps_mask, 30, "setfacl -m d:u:USER keeps what chmod has removed")
+{
+  CHECK (mkdir ("directory", 0700) == 0);
+  run ("setfacl -m g:546:rwx directory && chmod 700 directory");
+  run ("setfacl -m d:u:197109:rwx,d:m::r-x directory");
+  CHECK (entry_of ("directory", CLASS_OBJ, -1) == 0);
+  run ("setfacl -m u:197109:r-- directory");
+  CHECK (entry_of ("directory", CLASS_OBJ, -1) == 7);
+  CHECK (entry_of ("directory", DEF_CLASS_OBJ, -1) == 5);
+}
 #endif

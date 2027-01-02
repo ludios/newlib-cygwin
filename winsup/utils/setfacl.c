@@ -298,8 +298,18 @@ modacl (aclent_t *tgt, int tcnt, aclent_t *src, int scnt)
 void
 check_got_mask (aclent_t *src, int scnt, int *got_mask, int *got_def_mask)
 {
-  *got_mask = searchace (src, scnt, CLASS_OBJ, -1) >= 0;
-  *got_def_mask = searchace (src, scnt, DEF_CLASS_OBJ, -1) >= 0;
+  int s;
+  int changed = 0, def_changed = 0;
+
+  for (s = 0; s < scnt; ++s)
+    if (src[s].a_type & ACL_DEFAULT)
+      def_changed = 1;
+    else
+      changed = 1;
+  /* If only the access ACL or only the default ACL changes, the other one also
+     keeps its mask. */
+  *got_mask = !changed || searchace (src, scnt, CLASS_OBJ, -1) >= 0;
+  *got_def_mask = !def_changed || searchace (src, scnt, DEF_CLASS_OBJ, -1) >= 0;
 }
 
 int
