@@ -150,3 +150,40 @@ FIX (alternatives, 5, "alternatives and ? work together with \\1")
   CHECK (finds ("^(-*)(foo|bar)\\1$", EXTENDED, "--foo", ""));
   CHECK (finds ("(.?)\\1", EXTENDED, "aa", "0-2 0-1"));
 }
+
+TEST (many_ways, 10, "a regex that can match a text in many ways takes < 10 s")
+{
+  regex_t regex;
+  char text[200] = "";
+  for (int i = 0; i < 40; i++)
+    {
+      strcat (text, "ab");
+    }
+  strcat (text, "-");
+  for (int i = 0; i < 40; i++)
+    {
+      strcat (text, "ba");
+    }
+  strcat (text, "x");
+  CHECK (regcomp (&regex, "^((a|b|ab)+)-\\1x$", EXTENDED) == 0);
+  int error = regexec (&regex, text, 0, NULL, 0);
+  CHECK (error == REG_NOMATCH || error == REG_ESPACE);
+}
+
+FIX (long_text, 10, "a long text doesn't need more stack than there is")
+{
+  enum { LENGTH = 15000 };
+  static char text[LENGTH + 3];
+  regex_t regex;
+  regmatch_t match[3];
+  memset (text, 'a', LENGTH);
+  strcpy (text + LENGTH, ";a");
+  CHECK (regcomp (&regex, "^((a|b)*);\\2$", EXTENDED) == 0);
+  int error = regexec (&regex, text, 3, match, 0);
+  CHECK (error == REG_ESPACE || (error == 0 && match[1].rm_eo == LENGTH));
+  /* The stack is enough for this one. */
+  memset (text, 'a', 1000);
+  strcpy (text + 1000, ";a");
+  CHECK (regexec (&regex, text, 3, match, 0) == 0);
+  CHECK (match[1].rm_eo == 1000 && match[2].rm_so == 999);
+}

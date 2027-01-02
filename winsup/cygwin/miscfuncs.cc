@@ -18,6 +18,15 @@ details. */
 /* not yet prototyped in w32api */
 extern "C" HRESULT SetThreadDescription (HANDLE hThread, PCWSTR lpThreadDescription);
 
+/* Return how many bytes of this thread's stack are left. */
+extern "C" size_t
+stack_left ()
+{
+  PTEB teb = NtCurrentTeb ();
+  return (PBYTE) __builtin_frame_address (0)
+	 - (PBYTE) (teb->DeallocationStack ?: teb->Tib.StackLimit);
+}
+
 /* Get handle count of an object. */
 ULONG
 get_obj_handle_count (HANDLE h)

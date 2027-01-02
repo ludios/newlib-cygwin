@@ -44,6 +44,9 @@
 #define	NC		((MB_CUR_MAX) == 1 ? (NC_MAX) : (128))
 typedef unsigned char uch;
 
+/* in miscfuncs.cc */
+size_t stack_left(void);
+
 /* switch off assertions (if not already off) if no REDEBUG */
 #ifndef REDEBUG
 #ifndef NDEBUG
