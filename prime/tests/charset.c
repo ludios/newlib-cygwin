@@ -51,6 +51,17 @@ FIX (cut_emoji, 10, "a file name with a part of an emoji")
 }
 
 #ifdef __CYGWIN__
+FIX (half_an_emoji, 10, "a Windows path that ends with half an emoji ends there")
+{
+  static const wchar_t path[] = L"C:\\foo\xd83d\0SECRET";
+  char result[100];
+  CHECK (setlocale (LC_ALL, "en_US.ISO-8859-1"));
+  CHECK (cygwin_conv_path (CCP_WIN_W_TO_POSIX, path, result, sizeof result)
+	 == 0);
+  CHECK (strncmp (result, "/cygdrive/c/foo", 15) == 0);
+  CHECK (!strstr (result, "SECRET"));
+}
+
 FIX (empty_registry_value, 10, "a string without data in /proc/registry")
 {
   char name[40], path[100], data[200] = "";

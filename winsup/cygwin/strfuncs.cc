@@ -1017,7 +1017,6 @@ _sys_wcstombs (char *dst, size_t len, const wchar_t *src, size_t nwc,
 		  ++pwcs;
 		  if ((*pwcs & 0xfc00) != 0xdc00) /* Invalid second half. */
 		    {
-		      ++pwcs;
 		      ps.__count = 0;
 		      continue;
 		    }
