@@ -66,6 +66,18 @@ had_to_wait (double begin)
   return now () - begin > 70;
 }
 
+FIX (umask, 30, "mkfifo() and mknod() respect the umask")
+{
+  struct stat s;
+  umask (027);
+  CHECK (mkfifo ("fifo", 0666) == 0);
+  CHECK (stat ("fifo", &s) == 0 && (s.st_mode & 07777) == 0640);
+  CHECK (mknod ("node", S_IFIFO | 0777, 0) == 0);
+  CHECK (stat ("node", &s) == 0 && (s.st_mode & 07777) == 0750);
+  CHECK (chmod ("node", 0666) == 0);
+  CHECK (stat ("node", &s) == 0 && (s.st_mode & 07777) == 0666);
+}
+
 /* Opening */
 
 /* Open the FIFO in 100 ms.  Keep it open, because on Cygwin, open() at the

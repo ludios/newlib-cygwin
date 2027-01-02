@@ -3490,7 +3490,7 @@ mknod (const char *path, mode_t mode, dev_t dev)
 	  __leave;
 	}
 
-      return mknod_worker (w32path, mode, major, minor);
+      return mknod_worker (w32path, mode & ~cygheap->umask, major, minor);
     }
   __except (EFAULT)
   __endtry
