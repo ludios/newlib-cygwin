@@ -420,6 +420,20 @@ take_and_exit (void *id)
   CHECK (add (*(int *) id, 0, -1, SEM_UNDO));
 }
 
+FIX (undo_in_child, 30, "SEM_UNDO works in processes that don't call semget()")
+{
+  start_server (NULL, NULL);
+  int id = make_semaphores (1);
+  CHECK (add (id, 0, 1, 0));
+  /* More than cygserver can remember at once */
+  for (int i = 0; i < 40; i++)
+    {
+      CHECK (succeeds (start_child (take_and_exit, &id)));
+      CHECK (becomes (id, 1));
+    }
+  CHECK (semctl (id, 0, IPC_RMID) == 0);
+}
+
 static double undo_end;
 
 static void

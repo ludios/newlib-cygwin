@@ -1236,6 +1236,10 @@ done:
 			goto done2;
 		} /* loop through the sops */
 		SEMUNDO_UNLOCK();
+#ifdef __CYGWIN__
+		/* The process may have never called semget. */
+		ipcexit_creat_hookthread (td);
+#endif
 	} /* if (do_undos) */
 
 	/* We're definitely done - set the sempid's and time */
