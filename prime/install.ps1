@@ -1,7 +1,7 @@
 <#
-Replaces the cygwin1.dll, cygserver.exe and setfacl.exe of an installed Cygwin
-with those next to this script. Start this with install.cmd or undo.cmd;
-README.md describes how.
+Replaces the cygwin1.dll, cygserver.exe, cygpath.exe and setfacl.exe of an
+installed Cygwin with those next to this script. Start this with install.cmd or
+undo.cmd; README.md describes how.
 
 -Root  The directory that Cygwin is installed in, e.g. C:\cygwin64. If this is
        empty, the script looks for it.
@@ -12,7 +12,7 @@ param([string] $Root, [switch] $Undo)
 $ErrorActionPreference = 'Stop'
 
 # What this script installs, and where it belongs
-$Files = 'bin\cygwin1.dll', 'bin\setfacl.exe', 'usr\sbin\cygserver.exe'
+$Files = 'bin\cygwin1.dll', 'bin\cygpath.exe', 'bin\setfacl.exe', 'usr\sbin\cygserver.exe'
 
 # Returns the directories of the installed Cygwins: what Cygwin's setup noted in
 # the registry, and the usual ones.

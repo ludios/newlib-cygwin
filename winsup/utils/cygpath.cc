@@ -729,7 +729,8 @@ do_pathconv (char *filename)
 	  err = cygwin_conv_path_list (conv_func, wpath, buf, len);
 	}
       else
-	err = cygwin_conv_path_list (conv_func, filename, buf2, len);
+	err = cygwin_conv_path_list (conv_func, filename, buf2,
+				     len * sizeof (wchar_t));
       if (err)
 	{
 	  fprintf (stderr, "%s: error converting \"%s\" - %s\n",
@@ -763,7 +764,8 @@ do_pathconv (char *filename)
 	  err = cygwin_conv_path (conv_func, wpath, (void *) buf, len);
 	}
       else
-	err = cygwin_conv_path (conv_func, filename, (void *) buf2, len);
+	err = cygwin_conv_path (conv_func, filename, (void *) buf2,
+				len * sizeof (wchar_t));
       if (err)
 	{
 	  fprintf (stderr, "%s: error converting \"%s\" - %s\n",

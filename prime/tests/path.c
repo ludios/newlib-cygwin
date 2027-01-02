@@ -492,7 +492,20 @@ FIX (path_list_size, 10, "cygwin_conv_path_list() respects the buffer's size")
   convert_list (CCP_WIN_A_TO_POSIX, "C:\\Windows;C:\\b;D:\\", 1);
 }
 
-/* Start printenv as a Windows program does, and check what its PATH is. */
+TEST (long_list, 20, "cygpath converts long lists of paths")
+{
+  enum { COUNT = 1500 };
+  static char command[50000] = "cygpath -wp /", output[50000];
+  for (int i = 1; i < COUNT; i++)
+    {
+      strcat (command, ":/cygdrive/c/01234567");
+    }
+  FILE *pipe = popen (command, "r");
+  CHECK (pipe && fgets (output, sizeof output, pipe) && pclose (pipe) == 0);
+  /* Each has 11 characters, and a semicolon or newline. */
+  CHECK (strlen (output) == strcspn (output, ";") + 1 + (COUNT - 1) * 12);
+}
+
 static void
 check_path (const wchar_t *path, const char *expected)
 {

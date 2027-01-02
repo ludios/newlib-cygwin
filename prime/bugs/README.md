@@ -13,7 +13,7 @@ The comment at the top of `run` explains it. Agents wrote these programs in a da
 - Some races need several runs, or a busy machine.
 - Some need more packages than `./test-dll` installs, e.g. attr or gdb, or an empty FAT32 disk as `F:`, a sound card, or COM1 connected to COM2.
 - Some scripts change files in `/etc` of the Cygwin that they run in, or make a second Cygwin in its `/tmp`.
-- Those in `utils-*` run the programs of the official packages, except `setfacl`. To try a fix in one, build it in the container of `./build-dll`, and copy it there with `./run -p`.
+- Those in `utils-*` run the programs of the official packages, except `setfacl` and `cygpath`. To try a fix in one, build it in the container of `./build-dll`, and copy it there with `./run -p`.
 - What they printed contains the path of the Cygwin that they ran in, e.g. `C:\b\mount`.
 - Programs that don't use Windows functions also run on Linux, and print `ok` there: `gcc -D_GNU_SOURCE`.
 

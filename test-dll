@@ -45,7 +45,8 @@ ROOT = f"/cygdrive/{WINDOWS_ROOT[0].lower()}" + WINDOWS_ROOT[2:].replace("\\", "
 MIRROR = "https://mirrors.kernel.org/sourceware/cygwin/"
 
 # What ./build-dll makes, and where it belongs in a Cygwin
-FILES = ["bin/cygwin1.dll", "bin/setfacl.exe", "usr/sbin/cygserver.exe"]
+FILES = ["bin/cygwin1.dll", "bin/cygpath.exe", "bin/setfacl.exe",
+         "usr/sbin/cygserver.exe"]
 
 # What programs.py uses
 PACKAGES = """aria2 autossh bash curl dash expect gcc-core git gnupg2 httpd

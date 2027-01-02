@@ -4,7 +4,8 @@
 # Builds cygwin1.dll from this checkout, including uncommitted changes, in a
 # Docker container, and puts it into dist/, next to the scripts that install it
 # on Windows. So that fixes in them reach users, too, it does the same with
-# cygserver.exe and setfacl.exe. README.md says what to do with dist/.
+# cygserver.exe, cygpath.exe and setfacl.exe. README.md says what to do with
+# dist/.
 #
 # The compiled objects stay in a directory in ~/.cache/newlib-cygwin-build, one
 # for each checkout, so the next build only compiles what changed. After a change
@@ -36,9 +37,10 @@ if ! docker run --rm -v "$PWD:/src" -v "$build:/build" -w /build -e MAKEFLAGS="-
 	fi
 	make
 	cd x86_64-pc-cygwin/winsup
-	make -C utils setfacl.exe
+	make -C utils cygpath.exe setfacl.exe
 	x86_64-pc-cygwin-strip -o /src/dist/cygwin1.dll cygwin/new-cygwin1.dll
 	x86_64-pc-cygwin-strip -o /src/dist/cygserver.exe cygserver/cygserver.exe
+	x86_64-pc-cygwin-strip -o /src/dist/cygpath.exe utils/cygpath.exe
 	x86_64-pc-cygwin-strip -o /src/dist/setfacl.exe utils/setfacl.exe
 	make -C /src/prime/tests cygwin CYGWIN=/src/dist/test
 ' > "$log" 2>&1; then
