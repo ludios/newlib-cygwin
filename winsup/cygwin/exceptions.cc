@@ -91,14 +91,14 @@ static const struct
 void
 init_console_handler (bool install_handler)
 {
-  BOOL res;
-
+  /* Ignore Ctrl+C before anything else.  A Ctrl+C that came while there is no
+     handler would end the process.  E.g. process_sigs () has just sent one to
+     all processes of a console, including this one. */
+  BOOL res = SetConsoleCtrlHandler (NULL, TRUE);
   SetConsoleCtrlHandler (ctrl_c_handler, FALSE);
-  SetConsoleCtrlHandler (NULL, FALSE);
   if (install_handler)
-    res = SetConsoleCtrlHandler (ctrl_c_handler, TRUE);
-  else
-    res = SetConsoleCtrlHandler (NULL, TRUE);
+    res = SetConsoleCtrlHandler (ctrl_c_handler, TRUE)
+	  && SetConsoleCtrlHandler (NULL, FALSE);
   if (!res)
     system_printf ("SetConsoleCtrlHandler failed, %E");
 }
