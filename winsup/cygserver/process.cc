@@ -87,6 +87,10 @@ process::check_exit_code ()
 		     _cygpid, _winpid, GetLastError ());
       _hProcess = INVALID_HANDLE_VALUE;
     }
+  /* A process can also end with this number as its exit code. */
+  else if (_exit_status == STILL_ACTIVE
+	   && WaitForSingleObject (_hProcess, 0) == WAIT_OBJECT_0)
+    _exit_status = 0;
   return _exit_status;
 }
 

@@ -592,4 +592,30 @@ FIX (other_process, 10, "cygserver doesn't read the memory of other processes")
   CHECK (result == -1 && error == EACCES);
   CHECK (msgsnd (id, &secret, 100, 0) == 0);
 }
+
+static void
+end_strangely (void *arg UNUSED)
+{
+  make_queue (0600);
+  cygwin_internal (CW_EXIT_PROCESS, STILL_ACTIVE, 1);
+}
+
+static void
+make_queue_soon (void *arg UNUSED)
+{
+  double end = now () + 5000;
+  while (msgget (IPC_PRIVATE, 0600) == -1)
+    {
+      CHECK (errno == EAGAIN && now () < end);
+      sleep_ms (10);
+    }
+}
+
+FIX (exit_status_259, 20, "cygserver notices if a process ends with status 259")
+{
+  /* Serve only one process at a time. */
+  start_server ("-p", "1");
+  waitpid (start_child (end_strangely, NULL), NULL, 0);
+  CHECK (succeeds (start_child (make_queue_soon, NULL)));
+}
 #endif
