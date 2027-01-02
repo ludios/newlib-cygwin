@@ -885,8 +885,6 @@ exception::handle (EXCEPTION_RECORD *e, exception_list *frame, CONTEXT *in,
 
 /* Utilities to call a user supplied exception handler.  */
 
-#define SIG_NONMASKABLE	(SIGTOMASK (SIGKILL) | SIGTOMASK (SIGSTOP))
-
 /* Non-raceable sigsuspend
    Note: This implementation is based on the Single UNIX Specification
    man page.  This indicates that sigsuspend always returns -1 and that

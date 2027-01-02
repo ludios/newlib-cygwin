@@ -71,6 +71,48 @@ FIX (sigwait_others, 20, "sigwait() handles other signals and goes on waiting")
     }
 }
 
+/* Wait for all signals, and write each to the descriptor. */
+static void
+wait_for_all (void *fd)
+{
+  int signal;
+  sigset_t set;
+  sigfillset (&set);
+  CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+  for (;;)
+    {
+      CHECK (sigwait (&set, &signal) == 0);
+      CHECK (write (*(int *) fd, &signal, sizeof signal) == sizeof signal);
+    }
+}
+
+FIX (sigwait_kill, 20, "sigwait() can't wait for SIGKILL and SIGSTOP")
+{
+  int fds[2], status, signal;
+  CHECK (pipe (fds) == 0);
+  pid_t pid = start_child (wait_for_all, &fds[1]);
+  sleep_ms (200);
+  CHECK (kill (pid, SIGTERM) == 0);
+  CHECK (read (fds[0], &signal, sizeof signal) == sizeof signal);
+  CHECK (signal == SIGTERM);
+  CHECK (kill (pid, SIGSTOP) == 0);
+  CHECK (waitpid (pid, &status, WUNTRACED) == pid && WIFSTOPPED (status));
+  CHECK (kill (pid, SIGCONT) == 0);
+  CHECK (read (fds[0], &signal, sizeof signal) == sizeof signal);
+  CHECK (signal == SIGCONT);
+  CHECK (kill (pid, SIGKILL) == 0 && waitpid (pid, &status, 0) == pid);
+  CHECK (WIFSIGNALED (status) && WTERMSIG (status) == SIGKILL);
+}
+
+FIX (sigtimedwait_nothing, 10, "sigtimedwait() times out with an empty set")
+{
+  sigset_t set = set_of (SIGKILL, SIGSTOP);
+  struct timespec timeout = milliseconds (50);
+  CHECK (sigtimedwait (&set, NULL, &timeout) == -1 && errno == EAGAIN);
+  sigemptyset (&set);
+  CHECK (sigtimedwait (&set, NULL, &timeout) == -1 && errno == EAGAIN);
+}
+
 FIX (sigwaitinfo_ends, 10, "A signal stays blocked after sigwaitinfo() failed")
 {
   sigset_t set = set_of (SIGUSR1, SIGUSR1);

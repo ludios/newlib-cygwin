@@ -29,6 +29,8 @@ enum
 
 #define SIG_BAD_MASK (1 << (SIGKILL - 1))
 
+#define SIG_NONMASKABLE	(SIGTOMASK (SIGKILL) | SIGTOMASK (SIGSTOP))
+
 enum procstuff
 {
   PROC_ADD_CHILD	  = 1,	// set up a new child

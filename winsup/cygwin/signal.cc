@@ -620,7 +620,9 @@ sigwait_common (const sigset_t *set, siginfo_t *info, PLARGE_INTEGER waittime)
 
   __try
     {
-      set_signal_mask (_my_tls.sigwait_mask, *set);
+      /* SIGKILL and SIGSTOP always do what they do by default. */
+      const sigset_t waitset = *set & ~SIG_NONMASKABLE;
+      set_signal_mask (_my_tls.sigwait_mask, waitset);
       sig_dispatch_pending (true);
 
 do_wait:
@@ -629,7 +631,7 @@ do_wait:
 	case WAIT_SIGNALED:
 	  _my_tls.lock ();
 	  _my_tls.sigwait_mask = 0;
-	  if (!sigismember (set, _my_tls.infodata.si_signo))
+	  if (!sigismember (&waitset, _my_tls.infodata.si_signo))
 	    set_errno (EINTR);
 	  else
 	    {
@@ -656,7 +658,7 @@ do_wait:
 	  pthread::static_cancel_self ();
 	case WAIT_TIMEOUT:
 	  _my_tls.lock ();
-	  if (_my_tls.sigwait_mask == 0)
+	  if (waitset && _my_tls.sigwait_mask == 0)
 	    {
 	      /* sigpacket::process() already started.
 	         Will surely be signalled soon. */
