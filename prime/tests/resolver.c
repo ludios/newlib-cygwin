@@ -85,6 +85,26 @@ FIX (cut_off, 5, "dn_expand() and dn_skipname() notice the end of the message")
     }
 }
 
+FIX (loop, 5, "dn_expand() fails if a name contains itself")
+{
+  static const unsigned char pointer[] = { 0xc0, 0 },
+			     label[] = { 1, 'x', 0xc0, 0 };
+  CHECK (!expand (pointer, sizeof pointer, 0));
+  CHECK (!expand (label, sizeof label, 0));
+}
+
+FIX (long_name, 5, "dn_expand() fails if a name has more than 255 bytes")
+{
+  unsigned char message[257] = "";
+  for (int i = 0; i < 254; i += 2)
+    {
+      memcpy (message + i, "\1x", 2);
+    }
+  CHECK (strlen (expand (message, sizeof message, 0)) == 253);
+  message[254] = 1;
+  CHECK (!expand (message, sizeof message, 0));
+}
+
 #ifdef __CYGWIN__
 /* By default, the resolver asks Windows, which knows localhost itself. */
 

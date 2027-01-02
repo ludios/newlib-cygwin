@@ -830,7 +830,8 @@ int res_search( const char * DomName, int Class, int Type,
 int dn_expand(const unsigned char *msg, const unsigned char *eomorig,
 	      const unsigned char *comp_dn, char *exp_dn, int length)
 {
-  unsigned int len, complen = 0;
+  unsigned int len, complen = 0, namelen = 0;
+  int pointerlen = 0;
   const unsigned char *comp_dn_orig = comp_dn;
   const char *exp_dn_orig = exp_dn;
 
@@ -840,7 +841,8 @@ int dn_expand(const unsigned char *msg, const unsigned char *eomorig,
     if ((len = *comp_dn++) == 0)
       break;
     if (len <= MAXLABEL) {
-      if ((length -= (len + 1)) >= 0 /* Need space for final . */
+      if ((namelen += (len + 1)) < MAXCDNAME
+	  && (length -= (len + 1)) >= 0 /* Need space for final . */
 	  && comp_dn + len <= eomorig) {
 	do { *exp_dn++ = *comp_dn++; } while (--len != 0);
 	*exp_dn++ = '.';
@@ -849,7 +851,8 @@ int dn_expand(const unsigned char *msg, const unsigned char *eomorig,
 	goto expand_fail;
     }
     else if (len >= (128+64)) {
-      if (comp_dn >= eomorig)
+      /* If the pointers are longer than the message, it's an endless loop. */
+      if (comp_dn >= eomorig || (pointerlen += 2) > eomorig - msg)
 	goto expand_fail;
       if (!complen)   /* Still in the original field? */
 	complen = (comp_dn - comp_dn_orig) + 1;
