@@ -67,3 +67,21 @@ FIX (dotless_i, 5, "REG_ICASE works with letters whose other case is ASCII")
       CHECK (finds ("ışık", ICASE, "ışık", "0-7"));
     }
 }
+
+/*** Single characters ***/
+
+FIX (non_ascii, 5, "a basic regex can contain any letter")
+{
+  CHECK (finds ("č", BASIC, "č", "0-2"));
+  CHECK (finds ("Привет", BASIC, "Привет", "0-12"));
+  CHECK (finds ("\\č", BASIC, "č", "0-2"));
+  CHECK (finds ("\\П\\č", EXTENDED, "Пč", "0-4"));
+  for (wchar_t c = 0x80; c < 0xd800; c++)
+    {
+      char letter[MB_LEN_MAX + 1] = "";
+      regex_t compiled;
+      CHECK (wctomb (letter, c) > 0);
+      CHECK (regcomp (&compiled, letter, BASIC) == 0);
+      regfree (&compiled);
+    }
+}
