@@ -14,6 +14,7 @@ details. */
 #include "fhandler.h"
 #include "dtable.h"
 #include "cygheap.h"
+#include "child_info.h"
 #include "posix_timer.h"
 #include <sys/param.h>
 
@@ -164,11 +165,21 @@ notify_thread_wrapper (void *arg)
 void
 timer_tracker::notify ()
 {
+  /* If a process that no Cygwin process has started calls exec(), it goes on,
+     and passes its signals on to the new program.  Only the timer of alarm()
+     and setitimer() survives exec(). */
+  if (have_execed)
+    disarm_overrun_event ();
+  if (have_execed && this != &itimer_tracker)
+    return;
   if (evp.sigev_notify == SIGEV_SIGNAL)
     {
       siginfo_t si = {0};
       si.si_signo = evp.sigev_signo;
       si.si_code = SI_TIMER;
+      /* The new program can't use this pointer. */
+      if (have_execed)
+	si.si_code = SI_KERNEL;
       si.si_tid = (timer_t) this;
       si.si_sigval.sival_ptr = evp.sigev_value.sival_ptr;
       debug_printf ("%p sending signal %d", this, evp.sigev_signo);

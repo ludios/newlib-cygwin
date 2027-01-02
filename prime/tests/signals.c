@@ -330,6 +330,50 @@ count_call (union sigval value)
   signals++;
 }
 
+/* If $MODE is "timer", start a timer, and then this program again, which the
+   signal would end. */
+static void __attribute__ ((constructor))
+be_program (void)
+{
+  const char *mode = getenv ("MODE");
+  if (mode && !strcmp (mode, "timer"))
+    {
+      struct sigevent event = { .sigev_notify = SIGEV_SIGNAL,
+				.sigev_signo = SIGUSR1 };
+      start_timer (event, 300);
+      CHECK (setenv ("MODE", "wait", 1) == 0);
+      execl ("/proc/self/exe", "test", NULL);
+      _exit (127);
+    }
+  if (mode)
+    {
+      sleep_ms (1000);
+      _exit (0);
+    }
+}
+
+FIX (timer_after_exec, 20, "exec() deletes the timers of timer_create()")
+{
+  pid_t pid = fork ();
+  CHECK (pid >= 0);
+  if (pid == 0)
+    {
+      CHECK (setenv ("MODE", "timer", 1) == 0);
+#ifdef __CYGWIN__
+      /* If a Windows program starts it, the old process goes on after exec. */
+      char path[PATH_MAX], program[PATH_MAX];
+      CHECK (realpath ("/proc/self/exe", path));
+      CHECK (cygwin_conv_path (CCP_POSIX_TO_WIN_A, path, program,
+			       sizeof program) == 0);
+      execl (getenv ("COMSPEC"), "cmd.exe", "/c", program, NULL);
+#else
+      execl ("/proc/self/exe", "test", NULL);
+#endif
+      _exit (127);
+    }
+  CHECK (succeeds (pid));
+}
+
 FIX (timer_attributes, 20,
      "timer_create() copies the attributes of the threads")
 {
