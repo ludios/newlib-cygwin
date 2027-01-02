@@ -287,6 +287,9 @@ dlopen (const char *name, int flags)
 	    }
 	  else if (d->count != INT_MIN)
 	    ++d->count;
+	  /* count == INT_MIN is used to specify RTLD_NODELETE */
+	  if (nodelete)
+	    d->count = INT_MIN;
 	  dlls.guard (false);
 	}
 

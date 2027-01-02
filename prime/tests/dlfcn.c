@@ -141,6 +141,20 @@ FIX (fork_after_close, 20, "fork() works after dlclose() of a Windows DLL")
     }
 }
 
+FIX (nodelete, 20, "RTLD_NODELETE of a Windows DLL works after fork()")
+{
+  void *handle = dlopen (VERSION, RTLD_LAZY | RTLD_NODELETE);
+  CHECK (handle);
+  pid_t pid = fork ();
+  CHECK (pid >= 0);
+  CHECK (dlclose (handle) == 0 && dlclose (handle) == 0);
+  CHECK (GetModuleHandle ("version.dll") == handle);
+  if (pid > 0)
+    {
+      CHECK (succeeds (pid));
+    }
+}
+
 FIX (same_name, 20, "Two Windows DLLs can have the same file name")
 {
   CHECK (system ("mkdir a b && cp " VERSION " a && cp " VERSION " b") == 0);
@@ -154,7 +168,8 @@ FIX (same_name, 20, "Two Windows DLLs can have the same file name")
       CHECK (dlclose (a) == 0);
       pid = fork ();
       CHECK (pid >= 0);
-      CHECK (!dlsym (a, "VerQueryValueW") && dlsym (b, "VerQueryValueW"));
+      CHECK (GetModuleHandle ("version.dll") == b);
+      CHECK (dlsym (b, "VerQueryValueW"));
       CHECK (pid == 0 || succeeds (pid));
       /* Without the fix, dlopen() ended the process with the status 0. */
       _exit (pid ? 3 : 0);
