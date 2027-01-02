@@ -490,11 +490,14 @@ fixup_lockf_after_exec (bool exec)
 		if (exec)
 		  {
 		    /* The parent called exec.  The lock is passed to the child.
-		       Recreate lock object with changed ownership. */
-		    lock->del_lock_obj (NULL);
+		       Recreate lock object with changed ownership, and only
+		       then delete the old one.  Otherwise, a process that
+		       waits could get the lock. */
+		    lockf_t old (*lock);
 		    lock->lf_wid = myself->dwProcessId;
 		    lock->lf_ver = 0;
 		    lock->create_lock_obj ();
+		    old.del_lock_obj (NULL);
 		  }
 		else
 		  {
