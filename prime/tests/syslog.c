@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <syslog.h>
+#include <wchar.h>
 
 /* Get what is sent to /dev/log, as syslogd does. */
 static int

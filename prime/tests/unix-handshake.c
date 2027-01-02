@@ -8,6 +8,7 @@
 
 #include <netinet/in.h>
 #include <sys/ioctl.h>
+#include <wchar.h>
 #include <winternl.h>
 
 /* What each side sends to the other */
