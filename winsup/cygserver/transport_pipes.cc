@@ -35,6 +35,7 @@ details. */
 #include "cygserver_ipc.h"
 #else
 #include "security.h"
+#include "ntdll.h"
 #endif
 
 #ifdef __INSIDE_CYGWIN__
@@ -42,6 +43,37 @@ details. */
 #else
 #define SET_ERRNO(err)	errno = (err)
 #endif
+
+#ifdef __INSIDE_CYGWIN__
+
+/* Return whether the pipe belongs to SYSTEM, to the administrators, or to the
+   user of this process, even if it acts as another one now.  If not, somebody
+   has created it in place of cygserver, to get passwords, or to send false
+   account information. */
+static bool
+is_trusted (HANDLE pipe)
+{
+  cygsid user;
+  cygpsid owner;
+  BOOLEAN dummy;
+  ULONG size;
+  struct
+  {
+    SECURITY_DESCRIPTOR header;
+    BYTE owner[SECURITY_MAX_SID_SIZE];
+  } sd;
+
+  return NT_SUCCESS (NtQuerySecurityObject (pipe, OWNER_SECURITY_INFORMATION,
+					    &sd, sizeof sd, &size))
+	 && NT_SUCCESS (RtlGetOwnerSecurityDescriptor (&sd, (PSID *) &owner,
+						       &dummy))
+	 && NT_SUCCESS (NtQueryInformationToken (hProcToken, TokenUser, &user,
+						 sizeof user, &size))
+	 && (owner == well_known_system_sid || owner == well_known_admins_sid
+	     || owner == user);
+}
+
+#endif /* __INSIDE_CYGWIN__ */
 
 enum
   {
@@ -310,6 +342,14 @@ transport_layer_pipes::connect ()
 	{
 	  assert (_hPipe);
 #ifdef __INSIDE_CYGWIN__
+	  if (!is_trusted (_hPipe))
+	    {
+	      syscall_printf ("the pipe of cygserver belongs to another user");
+	      CloseHandle (_hPipe);
+	      _hPipe = NULL;
+	      set_errno (ENOSYS);
+	      return -1;
+	    }
 	  ProtectHandle (_hPipe);
 #endif
 	  assume_cygserver = true;

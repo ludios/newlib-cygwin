@@ -9,6 +9,7 @@
 #include <sys/shm.h>
 #ifdef __CYGWIN__
 #include <pwd.h>
+#include <sddl.h>
 #include <wchar.h>
 #include <winternl.h>
 #endif
@@ -1032,6 +1033,45 @@ FIX (second_server, 10, "others can't get the requests to cygserver")
 	 && GetLastError () == ERROR_ACCESS_DENIED);
   /* But they can use it. */
   make_queue (0600);
+}
+
+static void
+make_no_queue (void *arg UNUSED)
+{
+  CHECK (msgget (IPC_PRIVATE, 0600) == -1 && errno == ENOSYS);
+}
+
+FIX (false_server, 10, "processes don't trust a cygserver of another user")
+{
+  /* The owner is "Guests". */
+  SECURITY_ATTRIBUTES security = { .nLength = sizeof security };
+  CHECK (ConvertStringSecurityDescriptorToSecurityDescriptorA
+	   ("O:BGD:(A;;GA;;;WD)", SDDL_REVISION_1,
+	    &security.lpSecurityDescriptor, NULL));
+  /* If the pipe of the last cygserver still exists, wait until it's gone: a new
+     instance would have the same owner. */
+  HANDLE pipe;
+  while ((pipe = CreateNamedPipeW (pipe_name (L"."),
+				   PIPE_ACCESS_DUPLEX
+				   | FILE_FLAG_FIRST_PIPE_INSTANCE, 0, 1, 0, 0,
+				   0, &security)) == INVALID_HANDLE_VALUE
+	 && GetLastError () == ERROR_ACCESS_DENIED)
+    {
+      sleep_ms (1);
+    }
+  if (pipe == INVALID_HANDLE_VALUE && GetLastError () == ERROR_INVALID_OWNER)
+    {
+      SKIP ("Only administrators can make a pipe that belongs to others");
+    }
+  CHECK (pipe != INVALID_HANDLE_VALUE);
+  pid_t pid = start_child (make_no_queue, NULL);
+  char c;
+  DWORD size;
+  CHECK (ConnectNamedPipe (pipe, NULL)
+	 || GetLastError () == ERROR_PIPE_CONNECTED
+	 || GetLastError () == ERROR_NO_DATA);
+  CHECK (!ReadFile (pipe, &c, 1, &size, NULL));
+  CHECK (succeeds (pid));
 }
 
 FIX (shutdown_request, 20, "only some users can shut cygserver down")

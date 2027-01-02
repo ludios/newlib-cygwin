@@ -157,6 +157,10 @@ How to start Cygserver:
   account.  This is the way it is installed for you by the
   /usr/bin/cygserver-config script.
 
+  Processes only use a Cygserver that runs under LocalSystem, as an
+  administrator, or as the same user, because others could misuse what they
+  send, e.g. passwords.
+
 
 The Cygserver configuration file:
 
