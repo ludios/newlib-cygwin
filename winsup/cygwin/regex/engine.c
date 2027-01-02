@@ -162,7 +162,7 @@ stepback(const char *start, const char *cur, int nchar)
 	size_t clen;
 
 	if (MB_CUR_MAX == 1)
-		return ((cur - nchar) > start ? cur - nchar : NULL);
+		return ((cur - nchar) >= start ? cur - nchar : NULL);
 
 	ret = cur;
 	for (wc = nchar; wc > 0; wc--) {
@@ -871,12 +871,12 @@ walk(struct match *m, const char *start, const char *stop, sopno startst,
 	if (start == m->offp || (start == m->beginp && !(m->eflags&REG_NOTBOL)))
 		c = OUT;
 	else {
-		/*
-		 * XXX Wrong if the previous character was multi-byte.
-		 * Newline never is (in encodings supported by FreeBSD),
-		 * so this only breaks the ISWORD tests below.
-		 */
-		c = (uch)*(start - 1);
+		/* Decode the previous character as the loop below did before. */
+		const char *prev = stepback(m->offp, start, 1);
+
+		if (prev == NULL || prev + XMBRTOWC(&c, prev, start - prev,
+		    &m->mbs, BADCHAR) != start)
+			c = BADCHAR;
 	}
 	for (;;) {
 		/* next character */

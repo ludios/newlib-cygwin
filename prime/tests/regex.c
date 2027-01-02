@@ -100,3 +100,13 @@ FIX (word_characters, 5, "the underscore matches \\w")
   CHECK (finds ("\\W", EXTENDED, "foo_bar", ""));
   CHECK (finds ("\\w+", ICASE, " é_É ", "1-6"));
 }
+
+FIX (word_end, 5, "\\> and \\b work after a non-ASCII letter")
+{
+  CHECK (finds ("(.+)\\>", EXTENDED, "café", "0-5 0-5"));
+  CHECK (finds ("\\<(\\w+)\\>", EXTENDED, "olé olé", "0-4 0-4"));
+  CHECK (finds ("\\(.*\\)\\>", BASIC, "Übergrößé", "0-13 0-13"));
+  CHECK (finds ("\\>[,.]", EXTENDED, "olé, x", "4-5"));
+  CHECK (finds ("\\B[bc]", EXTENDED, "éb", "2-3"));
+  CHECK (finds ("(.+)\\>", EXTENDED, "\xe9 a", "1-3 1-3"));
+}
