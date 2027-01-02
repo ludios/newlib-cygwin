@@ -78,83 +78,62 @@ _leave_critical_section (LPCRITICAL_SECTION pcs, const char *file, int line)
 
 CRITICAL_SECTION ipcht_cs;
 
-struct ipc_hookthread_storage {
-  HANDLE process_hdl;
-  proc ipcblk;
-};
-
 struct ipc_hookthread {
   SLIST_ENTRY (ipc_hookthread) sht_next;
   HANDLE thread;
-  DWORD  winpid;
+  HANDLE process_hdl;
+  proc ipcblk;
   struct vmspace vmspace;
 };
 static SLIST_HEAD (, ipc_hookthread) ipcht_list; /* list of hook threads */
 
 static HANDLE ipcexit_event;
 
+/* Sets and returns proc->p_vmspace, which is NULL if the process has no hook
+   thread.  As long as the caller holds Giant, it stays valid. */
 struct vmspace *
 ipc_p_vmspace (struct proc *proc)
 {
-  struct vmspace *ret = NULL;
   ipc_hookthread *ipcht_entry;
+  proc->p_vmspace = NULL;
   enter_critical_section (&ipcht_cs);
   SLIST_FOREACH (ipcht_entry, &ipcht_list, sht_next)
     {
-      if (ipcht_entry->winpid == proc->winpid)
+      if (ipcht_entry->ipcblk.winpid == proc->winpid)
         {
-	  ret = proc->p_vmspace = &ipcht_entry->vmspace;
+	  proc->p_vmspace = &ipcht_entry->vmspace;
 	  break;
 	}
     }
   leave_critical_section (&ipcht_cs);
-  return ret;
+  return proc->p_vmspace;
 }
 
 static DWORD WINAPI
 ipcexit_hookthread (const LPVOID param)
 {
-  ipc_hookthread_storage *shs = (ipc_hookthread_storage *) param;
-  HANDLE obj[2] = { ipcexit_event, shs->process_hdl };
-  switch (WaitForMultipleObjects (2, obj, FALSE, INFINITE))
-    {
-      case WAIT_OBJECT_0:
-        /* Cygserver shutdown. */
-	fallthrough;
-      case WAIT_OBJECT_0 + 1:
-        /* Process exited.  Call semexit_myhook to handle SEM_UNDOs for the
-	   exiting process and shmexit_myhook to keep track of shared
-	   memory. */
-	if (Giant.owner == shs->ipcblk.winpid)
-	  mtx_unlock (&Giant);
-	if (support_semaphores == TUN_TRUE)
-	  semexit_myhook (NULL, &shs->ipcblk);
-	if (support_sharedmem == TUN_TRUE)
-	  {
-	    _mtx_lock (&Giant, shs->ipcblk.winpid, __FILE__, __LINE__);
-	    ipc_p_vmspace (&shs->ipcblk);
-	    shmexit_myhook (shs->ipcblk.p_vmspace);
-	    mtx_unlock (&Giant);
-	  }
-	break;
-      default:
-        /* FIXME: Panic? */
-	break;
-    }
-  CloseHandle (shs->process_hdl);
-  ipc_hookthread *ipcht_entry, *sav_entry;
+  ipc_hookthread *ipcht_entry = (ipc_hookthread *) param;
+  HANDLE obj[2] = { ipcexit_event, ipcht_entry->process_hdl };
+  /* Nothing to do on cygserver shutdown. */
+  if (WaitForMultipleObjects (2, obj, FALSE, INFINITE) != WAIT_OBJECT_0 + 1)
+    return 0;
+  /* Process exited.  Call semexit_myhook to handle SEM_UNDOs for the
+     exiting process and shmexit_myhook to keep track of shared memory.
+     Remove the entry from the list first.  If another thread is still serving
+     a request of this process, it starts a new hook thread then, which cleans
+     up after that request. */
+  _mtx_lock (&Giant, ipcht_entry->ipcblk.winpid, __FILE__, __LINE__);
   enter_critical_section (&ipcht_cs);
-  SLIST_FOREACH_SAFE (ipcht_entry, &ipcht_list, sht_next, sav_entry)
-    {
-      if (ipcht_entry->winpid == shs->ipcblk.winpid)
-        {
-	  SLIST_REMOVE (&ipcht_list, ipcht_entry, ipc_hookthread, sht_next);
-	  CloseHandle (ipcht_entry->thread);
-	  delete ipcht_entry;
-	}
-    }
+  SLIST_REMOVE (&ipcht_list, ipcht_entry, ipc_hookthread, sht_next);
   leave_critical_section (&ipcht_cs);
-  delete shs;
+  if (support_sharedmem == TUN_TRUE)
+    shmexit_myhook (&ipcht_entry->vmspace);
+  mtx_unlock (&Giant);
+  if (support_semaphores == TUN_TRUE)
+    semexit_myhook (NULL, &ipcht_entry->ipcblk);
+  CloseHandle (ipcht_entry->process_hdl);
+  CloseHandle (ipcht_entry->thread);
+  delete ipcht_entry;
   return 0;
 }
 
@@ -175,53 +154,50 @@ ipcexit_dispose_hookthreads (void)
   leave_critical_section (&ipcht_cs);
 }
 
-/* Creates the per process wait thread.  Called by semget() under locked
-   Giant mutex condition. */
+/* Creates the per process wait thread, unless the process has one. */
 int
 ipcexit_creat_hookthread (struct thread *td)
 {
   ipc_hookthread *ipcht_entry;
-  int ret = -1;
+  DWORD tid, err;
   enter_critical_section (&ipcht_cs);
   SLIST_FOREACH (ipcht_entry, &ipcht_list, sht_next)
     {
-      if (ipcht_entry->winpid == td->ipcblk->winpid)
-	ret = 0;
-    }
-  leave_critical_section (&ipcht_cs);
-  if (!ret)
-    return 0;
-
-  DWORD tid;
-  ipc_hookthread_storage *shs = new ipc_hookthread_storage;
-  if (!DuplicateHandle (GetCurrentProcess (), td->client,
-			GetCurrentProcess (), &shs->process_hdl,
-			0, FALSE, DUPLICATE_SAME_ACCESS))
-    {
-      delete shs;
-      log (LOG_CRIT, "failed to duplicate process handle, error = %u",
-		      GetLastError ());
-      return cygwin_internal (CW_GET_ERRNO_FROM_WINERROR,
-			      GetLastError (), ENOMEM);
-    }
-  shs->ipcblk = *td->ipcblk;
-  HANDLE thread = CreateThread (NULL, 0, ipcexit_hookthread, shs, 0, &tid);
-  if (!thread)
-    {
-      delete shs;
-      log (LOG_CRIT, "failed to create thread, error = %u", GetLastError ());
-      return cygwin_internal (CW_GET_ERRNO_FROM_WINERROR,
-			      GetLastError (), ENOMEM);
+      if (ipcht_entry->ipcblk.winpid == td->ipcblk->winpid)
+	{
+	  leave_critical_section (&ipcht_cs);
+	  return 0;
+	}
     }
   ipcht_entry = new ipc_hookthread;
-  ipcht_entry->thread = thread;
-  ipcht_entry->winpid = td->ipcblk->winpid;
+  ipcht_entry->ipcblk = *td->ipcblk;
   ipcht_entry->vmspace.vm_map = NULL;
   ipcht_entry->vmspace.vm_shm = NULL;
-  enter_critical_section (&ipcht_cs);
+  if (!DuplicateHandle (GetCurrentProcess (), td->client,
+			GetCurrentProcess (), &ipcht_entry->process_hdl,
+			0, FALSE, DUPLICATE_SAME_ACCESS))
+    {
+      err = GetLastError ();
+      log (LOG_CRIT, "failed to duplicate process handle, error = %u", err);
+      goto fail;
+    }
+  ipcht_entry->thread = CreateThread (NULL, 0, ipcexit_hookthread, ipcht_entry,
+				      0, &tid);
+  if (!ipcht_entry->thread)
+    {
+      err = GetLastError ();
+      log (LOG_CRIT, "failed to create thread, error = %u", err);
+      CloseHandle (ipcht_entry->process_hdl);
+      goto fail;
+    }
   SLIST_INSERT_HEAD (&ipcht_list, ipcht_entry, sht_next);
   leave_critical_section (&ipcht_cs);
   return 0;
+
+fail:
+  leave_critical_section (&ipcht_cs);
+  delete ipcht_entry;
+  return cygwin_internal (CW_GET_ERRNO_FROM_WINERROR, err, ENOMEM);
 }
 
 /*

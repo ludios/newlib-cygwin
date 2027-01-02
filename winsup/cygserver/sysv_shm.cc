@@ -299,7 +299,7 @@ shmdt(struct thread *td, struct shmdt_args *uap)
 	if (!jail_sysvipc_allowed && jailed(td->td_ucred))
 		return (ENOSYS);
 	mtx_lock(&Giant);
-	shmmap_s = p->p_vmspace->vm_shm;
+	shmmap_s = ipc_p_vmspace(p) ? p->p_vmspace->vm_shm : NULL;
  	if (shmmap_s == NULL) {
 		error = EINVAL;
 		goto done2;
@@ -354,6 +354,14 @@ kern_shmat(struct thread *td, int shmid, const void *shmaddr, int shmflg)
 	if (!jail_sysvipc_allowed && jailed(td->td_ucred))
 		return (ENOSYS);
 	mtx_lock(&Giant);
+#ifdef __CYGWIN__
+	/* The process is new here if it got the shmid from its parent. */
+	ipcexit_creat_hookthread(td);
+	if (ipc_p_vmspace(p) == NULL) {
+		error = ENOMEM;
+		goto done2;
+	}
+#endif /* __CYGWIN__ */
 	shmmap_s = p->p_vmspace->vm_shm;
 	if (shmmap_s == NULL) {
 		size = shminfo.shmseg * sizeof(struct shmmap_state);
@@ -904,11 +912,19 @@ shmfork_myhook(struct proc *p1, struct proc *p2)
 #ifdef __CYGWIN__
 int cygwin_shmfork_myhook (struct thread *td, struct proc *parent)
 {
+  int error = 0;
+
+  mtx_lock (&Giant);
   ipcexit_creat_hookthread (td);
-  ipc_p_vmspace (td->ipcblk);
-  ipc_p_vmspace (parent);
-  shmfork_myhook (parent, td->ipcblk);
-  return 0;
+  /* The parent isn't known anymore if it has ended meanwhile, or if cygserver
+     has been restarted. */
+  if (ipc_p_vmspace (td->ipcblk) && !td->ipcblk->p_vmspace->vm_shm
+      && ipc_p_vmspace (parent) && parent->p_vmspace->vm_shm)
+    shmfork_myhook (parent, td->ipcblk);
+  else
+    error = EINVAL;
+  mtx_unlock (&Giant);
+  return error;
 }
 #endif
 

@@ -92,14 +92,12 @@ client_request_shm::serve (transport_layer_base *const conn,
   switch (shmop)
     {
       case SHMOP_shmat:
-	ipc_p_vmspace (td.ipcblk);
 	res = shmat (&td, &_parameters.in.atargs);
         break;
       case SHMOP_shmctl:
 	res = shmctl (&td, &_parameters.in.ctlargs);
         break;
       case SHMOP_shmdt:
-	ipc_p_vmspace (td.ipcblk);
 	res = shmdt (&td, &_parameters.in.dtargs);
         break;
       case SHMOP_shmget:

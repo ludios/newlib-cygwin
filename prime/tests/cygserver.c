@@ -557,6 +557,22 @@ FIX (shmdt_error, 10, "shmdt() fails for an address that isn't attached")
   remove_segment (id);
 }
 
+static void
+attach_first (void *id)
+{
+  strcpy (attach (*(int *) id, 0), "child");
+}
+
+FIX (attach_in_child, 10, "a child can attach what its parent has only made")
+{
+  start_server (NULL, NULL);
+  int id = make_segment (IPC_PRIVATE, 0600);
+  CHECK (succeeds (start_child (attach_first, &id)));
+  CHECK (server_runs ());
+  CHECK (strcmp (attach (id, 0), "child") == 0);
+  remove_segment (id);
+}
+
 #ifdef __CYGWIN__
 /*** What cygserver allows ***/
 
