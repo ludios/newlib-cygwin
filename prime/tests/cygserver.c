@@ -1000,6 +1000,40 @@ FIX (remote_client, 10, "cygserver refuses requests from the network")
 	 && GetLastError () == ERROR_ACCESS_DENIED);
 }
 
+/* Let this thread act without the rights of this user and of administrators,
+   so that it can only do what others can. */
+static void
+become_another_user (void)
+{
+  struct { TOKEN_USER user; char sid[SECURITY_MAX_SID_SIZE]; } user;
+  char administrators[SECURITY_MAX_SID_SIZE];
+  DWORD size = sizeof administrators;
+  HANDLE token, restricted;
+  CHECK (OpenProcessToken (GetCurrentProcess (), TOKEN_ALL_ACCESS, &token));
+  CHECK (CreateWellKnownSid (WinBuiltinAdministratorsSid, NULL, administrators,
+			     &size));
+  CHECK (GetTokenInformation (token, TokenUser, &user, sizeof user, &size));
+  SID_AND_ATTRIBUTES disable[] = { { user.user.User.Sid, 0 },
+				   { administrators, 0 } };
+  CHECK (CreateRestrictedToken (token, DISABLE_MAX_PRIVILEGE, 2, disable, 0,
+				NULL, 0, NULL, &restricted));
+  CHECK (ImpersonateLoggedOnUser (restricted));
+}
+
+FIX (second_server, 10, "others can't get the requests to cygserver")
+{
+  start_server (NULL, NULL);
+  become_another_user ();
+  CHECK (CreateNamedPipeW (pipe_name (L"."), PIPE_ACCESS_DUPLEX, 0,
+			   PIPE_UNLIMITED_INSTANCES, 0, 0, 0, NULL)
+	 == INVALID_HANDLE_VALUE && GetLastError () == ERROR_ACCESS_DENIED);
+  CHECK (CreateFileW (pipe_name (L"."), WRITE_DAC, 0, NULL, OPEN_EXISTING, 0,
+		      NULL) == INVALID_HANDLE_VALUE
+	 && GetLastError () == ERROR_ACCESS_DENIED);
+  /* But they can use it. */
+  make_queue (0600);
+}
+
 FIX (shutdown_request, 20, "only some users can shut cygserver down")
 {
   struct { size_t size; int code_or_error; } header = { 0, 2 };

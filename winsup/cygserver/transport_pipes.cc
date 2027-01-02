@@ -12,6 +12,7 @@ details. */
 #ifdef __OUTSIDE_CYGWIN__
 #include "woutsup.h"
 #include <ntdef.h>
+#include <sddl.h>
 #else
 #include "winsup.h"
 #endif
@@ -90,9 +91,32 @@ transport_layer_pipes::~transport_layer_pipes ()
 static HANDLE listen_pipe;
 static HANDLE connect_pipe;
 
+static SECURITY_ATTRIBUTES pipe_sec = { sizeof (SECURITY_ATTRIBUTES),
+					NULL,
+					FALSE };
+
 /* A client that comes through the network, e.g. with \\localhost\pipe\..., can
    choose what GetNamedPipeClientProcessId returns. */
 #define PIPE_MODE (PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS)
+
+/* Everyone may connect, which needs GENERIC_READ | GENERIC_WRITE.  But only the
+   owner may create instances of the pipe, because whoever has one gets requests
+   of others, e.g. with passwords.  So this leaves FILE_CREATE_PIPE_INSTANCE out
+   of GENERIC_WRITE, and Windows allows clients to ask for that nevertheless. */
+#define PIPE_DACL "D:(A;;FA;;;OW)(A;;0x12019b;;;WD)"
+
+/* Clients only trust a pipe if it belongs to SYSTEM, to the administrators or
+   to their own user.  So if cygserver has administrator's rights, let it belong
+   to these, and not to the user who has started it. */
+static bool
+init_pipe_sec ()
+{
+  BOOL is_admin;
+  return CheckTokenMembership (NULL, admininstrator_group_sid, &is_admin)
+	 && ConvertStringSecurityDescriptorToSecurityDescriptorA
+	      (is_admin ? "O:BA" PIPE_DACL : PIPE_DACL, SDDL_REVISION_1,
+	       &pipe_sec.lpSecurityDescriptor, NULL);
+}
 
 int
 transport_layer_pipes::listen ()
@@ -105,6 +129,13 @@ transport_layer_pipes::listen ()
 
   debug ("Try to create named pipe: %ls", _pipe_name);
 
+  if (!init_pipe_sec ())
+    {
+      system_printf ("failed to create security descriptor, error = %u",
+		     GetLastError ());
+      return -1;
+    }
+
   /* We have to create the first instance of the listening pipe here, and
      we also have to create at least one instance of the client side to avoid
      a race condition.
@@ -113,7 +144,7 @@ transport_layer_pipes::listen ()
     CreateNamedPipeW (_pipe_name,
 		      PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
 		      PIPE_MODE, PIPE_UNLIMITED_INSTANCES,
-		      0, 0, 1000, &sec_all_nih);
+		      0, 0, 1000, &pipe_sec);
   if (listen_pipe != INVALID_HANDLE_VALUE)
     {
       connect_pipe = CreateFileW (_pipe_name, GENERIC_READ | GENERIC_WRITE, 0,
@@ -147,7 +178,7 @@ transport_layer_pipes::accept (bool *const recoverable)
   const HANDLE accept_pipe =
     CreateNamedPipeW (_pipe_name, PIPE_ACCESS_DUPLEX,
 		      PIPE_MODE, PIPE_UNLIMITED_INSTANCES,
-		      0, 0, 1000, &sec_all_nih);
+		      0, 0, 1000, &pipe_sec);
 
   if (accept_pipe == INVALID_HANDLE_VALUE)
     {
