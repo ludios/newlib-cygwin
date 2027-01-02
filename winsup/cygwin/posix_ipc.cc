@@ -117,7 +117,10 @@ public:
     fl.l_whence = SEEK_SET;
     fl.l_start = 0;
     fl.l_len = size;
-    return fcntl (fd, F_SETLKW, &fl);
+    int ret;
+    while ((ret = fcntl (fd, F_SETLKW, &fl)) == -1 && errno == EINTR)
+      ;
+    return ret;
   }
   int unlock (int fd)
   {
@@ -380,7 +383,6 @@ sem_open (const char *name, int oflag, ...)
   struct stat statbuff;
   sem_t *sem = SEM_FAILED;
   sem_finfo sf;
-  bool wasopen = false;
   ipc_flock file;
 
   size_t len = strlen (name);
@@ -402,7 +404,7 @@ sem_open (const char *name, int oflag, ...)
 	  va_end (ap);
 
 	  /* Open and specify O_EXCL and user-execute */
-	  fd = open (semname, oflag | O_EXCL | O_RDWR | O_CLOEXEC,
+	  fd = open (semname, oflag | O_EXCL | O_RDWR | O_CLOEXEC | O_BINARY,
 		     mode | S_IXUSR);
 	  if (fd < 0)
 	    {
@@ -417,8 +419,8 @@ sem_open (const char *name, int oflag, ...)
 	  sf.hash = hash_path_name (0, semname);
 	  if (write (fd, &sf, sizeof sf) != sizeof sf)
 	    __leave;
-	  sem = semaphore::open (sf.hash, sf.luid, fd, oflag, mode, value,
-				 wasopen);
+	  sem = semaphore::open (semname, sf.hash, sf.luid, oflag, mode,
+				 value);
 	  if (sem == SEM_FAILED)
 	    __leave;
 	  /* Initialization complete, turn off user-execute bit.  Keep the
@@ -426,13 +428,14 @@ sem_open (const char *name, int oflag, ...)
 	  if (fstat (fd, &statbuff) == -1
 	      || fchmod (fd, statbuff.st_mode & 0777 & ~S_IXUSR) == -1)
 	    __leave;
-	  /* Don't close (fd); */
+	  close (fd);
 	  return sem;
 	}
 
     exists:
       /* Open the file and fetch the semaphore name. */
-      if ((fd = open (semname, O_RDWR | O_CLOEXEC | O_NOFOLLOW)) < 0)
+      if ((fd = open (semname, O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_BINARY))
+	  < 0)
 	{
 	  if (errno == ENOENT && (oflag & O_CREAT))
 	    goto again;
@@ -464,17 +467,11 @@ sem_open (const char *name, int oflag, ...)
 	__leave;
       if (read (fd, &sf, sizeof sf) != sizeof sf)
 	__leave;
-      sem = semaphore::open (sf.hash, sf.luid, fd, oflag, mode, sf.value,
-			     wasopen);
+      sem = semaphore::open (semname, sf.hash, sf.luid, oflag, mode, sf.value);
       file.unlock (fd);
       if (sem == SEM_FAILED)
 	__leave;
-      /* If wasopen is set, the semaphore was already opened and we already have
-	 an open file descriptor pointing to the file.  This means, we have to
-	 close the file descriptor created in this call.  It won't be stored
-	 anywhere anyway. */
-      if (wasopen)
-	close (fd);
+      close (fd);
       return sem;
     }
   __except (EFAULT) {}
@@ -499,21 +496,38 @@ int
 _sem_close (sem_t *sem, bool do_close)
 {
   sem_finfo sf;
-  int fd, ret = -1;
+  unsigned long long hash;
+  LUID luid;
+  struct stat st;
+  int fd, ret = 0;
   ipc_flock file;
 
-  if (semaphore::getinternal (sem, &fd, &sf.hash, &sf.luid, &sf.value) == -1)
+  const char *semname = semaphore::getinternal (sem, &hash, &luid);
+  if (!semname)
     return -1;
-  if (!file.lock (fd, sizeof sf)
-      && lseek (fd, 0LL, SEEK_SET) != (off_t) -1
-      && write (fd, &sf, sizeof sf) == sizeof sf)
-    ret = do_close ? semaphore::close (sem) : 0;
 
-  /* Don't let following function calls change errno */
-  save_errno save;
-  file.unlock (fd);
-  close (fd);
+  /* Store the value for the next sem_open, unless the file is gone.  By now,
+     another user can have created another one with that name, so check that it
+     belongs to this semaphore before doing anything that might wait. */
+  fd = open (semname, O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_BINARY);
+  if (fd >= 0
+      && fstat (fd, &st) == 0 && S_ISREG (st.st_mode)
+      && read (fd, &sf, sizeof sf) == sizeof sf
+      && sf.hash == hash
+      && sf.luid.HighPart == luid.HighPart && sf.luid.LowPart == luid.LowPart
+      && file.lock (fd, sizeof sf) == 0
+      /* Not before, or an older value could replace that of another process. */
+      && semaphore::getvalue (sem, (int *) &sf.value) == 0
+      && lseek (fd, 0, SEEK_SET) == 0)
+    write (fd, &sf, sizeof sf);
 
+  if (do_close)
+    ret = semaphore::close (sem);
+  if (fd >= 0)
+    {
+      file.unlock (fd);
+      close (fd);
+    }
   return ret;
 }
 

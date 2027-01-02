@@ -711,8 +711,8 @@ public:
   /* API calls */
   static int init (sem_t *sem, int pshared, unsigned int value);
   static int destroy (sem_t *sem);
-  static sem_t *open (unsigned long long hash, LUID luid, int fd, int oflag,
-		      mode_t mode, unsigned int value, bool &wasopen);
+  static sem_t *open (const char *path, unsigned long long hash, LUID luid,
+		      int oflag, mode_t mode, unsigned int value);
   static int close (sem_t *sem);
   static int wait (sem_t *sem);
   static int post (sem_t *sem);
@@ -721,20 +721,22 @@ public:
   static int clockwait (sem_t *sem, clockid_t clock_id,
 			const struct timespec *abstime);
 
-  static int getinternal (sem_t *sem, int *sfd, unsigned long long *shash,
-			  LUID *sluid, unsigned int *sval);
+  static const char *getinternal (sem_t *sem, unsigned long long *shash,
+				  LUID *sluid);
 
   HANDLE win32_obj_id;
   int shared;
   LONG currentvalue;
   LONG startvalue;
-  int fd;
+  /* Only for named semaphores, otherwise NULL or 0: */
+  char *path;		/* of the file that keeps the value */
   unsigned long long hash;
   LUID luid;
   sem_t *sem;
 
   semaphore (int, unsigned int);
-  semaphore (unsigned long long, LUID, int, sem_t *, int, mode_t, unsigned int);
+  semaphore (const char *, unsigned long long, LUID, sem_t *, int, mode_t,
+	     unsigned int);
   ~semaphore ();
 
   class semaphore * next;

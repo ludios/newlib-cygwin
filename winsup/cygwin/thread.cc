@@ -2558,7 +2558,7 @@ semaphore::semaphore (int pshared, unsigned int value)
   shared (pshared),
   currentvalue (-1),
   startvalue (value),
-  fd (-1),
+  path (NULL),
   hash (0ULL),
   sem (NULL),
   next (NULL), prev (NULL)
@@ -2572,13 +2572,13 @@ semaphore::semaphore (int pshared, unsigned int value)
   semaphores.insert (this);
 }
 
-semaphore::semaphore (unsigned long long shash, LUID sluid, int sfd,
+semaphore::semaphore (const char *spath, unsigned long long shash, LUID sluid,
 		      sem_t *ssem, int oflag, mode_t mode, unsigned int value)
 : verifyable_object (SEM_MAGIC),
   shared (PTHREAD_PROCESS_SHARED),
   currentvalue (-1),		/* Unused for named semaphores. */
   startvalue (value),
-  fd (sfd),
+  path (strdup (spath)),
   hash (shash),
   luid (sluid),
   sem (ssem),
@@ -2589,7 +2589,7 @@ semaphore::semaphore (unsigned long long shash, LUID sluid, int sfd,
   __small_sprintf (name, "semaphore/%016X%08x%08x",
 		   hash, luid.HighPart, luid.LowPart);
   this->win32_obj_id = ::CreateSemaphore (&sec_all, value, INT32_MAX, name);
-  if (!this->win32_obj_id)
+  if (!this->win32_obj_id || !path)
     magic = 0;
   if (GetLastError () == ERROR_ALREADY_EXISTS && (oflag & O_EXCL))
     {
@@ -2605,6 +2605,7 @@ semaphore::~semaphore ()
 {
   if (win32_obj_id)
     CloseHandle (win32_obj_id);
+  free (path);
 
   semaphores.remove (this);
 }
@@ -2757,7 +2758,7 @@ semaphore::destroy (sem_t *sem)
     }
 
   /* It's invalid to destroy a semaphore not opened with sem_init. */
-  if ((*sem)->fd != -1)
+  if ((*sem)->path)
     {
       set_errno(EINVAL);
       return -1;
@@ -2780,7 +2781,7 @@ semaphore::close (sem_t *sem)
     }
 
   /* It's invalid to close a semaphore not opened with sem_open. */
-  if ((*sem)->fd == -1)
+  if (!(*sem)->path)
     {
       set_errno(EINVAL);
       return -1;
@@ -2792,8 +2793,8 @@ semaphore::close (sem_t *sem)
 }
 
 sem_t *
-semaphore::open (unsigned long long hash, LUID luid, int fd, int oflag,
-		 mode_t mode, unsigned int value, bool &wasopen)
+semaphore::open (const char *path, unsigned long long hash, LUID luid,
+		 int oflag, mode_t mode, unsigned int value)
 {
   if (value > SEM_VALUE_MAX)
     {
@@ -2806,17 +2807,15 @@ semaphore::open (unsigned long long hash, LUID luid, int fd, int oflag,
      the semaphore hasn't been closed or unlinked in the meantime. */
   semaphores.mx.lock ();
   for (semaphore *sema = semaphores.head; sema; sema = sema->next)
-    if (sema->fd >= 0 && sema->hash == hash
+    if (sema->path && sema->hash == hash
 	&& sema->luid.HighPart == luid.HighPart
 	&& sema->luid.LowPart == luid.LowPart)
       {
-	wasopen = true;
 	semaphores.mx.unlock ();
 	return sema->sem;
       }
   semaphores.mx.unlock ();
 
-  wasopen = false;
   sem_t *sem = new sem_t;
   if (!sem)
     {
@@ -2824,7 +2823,7 @@ semaphore::open (unsigned long long hash, LUID luid, int fd, int oflag,
       return NULL;
     }
 
-  *sem = new semaphore (hash, luid, fd, sem, oflag, mode, value);
+  *sem = new semaphore (path, hash, luid, sem, oflag, mode, value);
 
   if (!is_good_object (sem))
     {
@@ -2918,27 +2917,23 @@ semaphore::getvalue (sem_t *sem, int *sval)
   return -1;
 }
 
-int
-semaphore::getinternal (sem_t *sem, int *sfd, unsigned long long *shash,
-			LUID *sluid, unsigned int *sval)
+/* Return the path of a named semaphore, otherwise NULL. */
+const char *
+semaphore::getinternal (sem_t *sem, unsigned long long *shash, LUID *sluid)
 {
   __try
     {
-      if (!is_good_object (sem))
-	__leave;
-      if ((*sfd = (*sem)->fd) < 0)
-	__leave;
-      *shash = (*sem)->hash;
-      *sluid = (*sem)->luid;
-      /* POSIX defines the value in calls to sem_init/sem_open as unsigned,
-	 but the sem_getvalue gets a pointer to int to return the value.
-	 Go figure! */
-      return (*sem)->_getvalue ((int *)sval);
+      if (is_good_object (sem) && (*sem)->path)
+	{
+	  *shash = (*sem)->hash;
+	  *sluid = (*sem)->luid;
+	  return (*sem)->path;
+	}
     }
   __except (NO_ERROR) {}
   __endtry
   set_errno (EINVAL);
-  return -1;
+  return NULL;
 }
 
 /* pthread_null */

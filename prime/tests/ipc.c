@@ -2,6 +2,7 @@
 
 #include "test.h"
 #include <mqueue.h>
+#include <sched.h>
 #include <semaphore.h>
 #include <sys/mman.h>
 
@@ -91,4 +92,128 @@ FIX (semaphore_umask, 20, "sem_open() and shm_open() apply the umask")
   umask (0);
   CHECK (sem_open (NAME, O_CREAT | O_EXCL, 0666, 1) != SEM_FAILED);
   CHECK (take_permissions (SEM_FILE) == 0666);
+}
+
+/*** What named semaphores do with their file ***/
+
+static sem_t *
+open_semaphore (int flags, int value)
+{
+  sem_t *semaphore = sem_open (NAME, flags, 0600, value);
+  CHECK (semaphore != SEM_FAILED);
+  return semaphore;
+}
+
+static int
+get_value (sem_t *semaphore)
+{
+  int value;
+  CHECK (sem_getvalue (semaphore, &value) == 0);
+  return value;
+}
+
+static const char text[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+
+/* Use a semaphore, and close all descriptors, as daemons do. */
+static void
+use_semaphore (void *closes)
+{
+  sem_t *semaphore = open_semaphore (O_CREAT, 1);
+  for (int fd = 3; fd < 50; fd++)
+    {
+      close (fd);
+    }
+  int fd = open ("file", O_RDWR | O_CREAT | O_TRUNC, 0600);
+  CHECK (write (fd, text, sizeof text) == sizeof text);
+  CHECK (sem_post (semaphore) == 0);
+  if (closes)
+    {
+      CHECK (sem_close (semaphore) == 0);
+      CHECK (write (fd, text, sizeof text) == sizeof text);
+    }
+  exit (0);
+}
+
+FIX (semaphore_descriptor, 20, "closing a semaphore doesn't touch other files")
+{
+  for (int closes = 0; closes < 2; closes++)
+    {
+      char data[sizeof text];
+      sem_unlink (NAME);
+      CHECK (succeeds (start_child (use_semaphore, closes ? &closes : NULL)));
+      int fd = open ("file", O_RDONLY);
+      CHECK (read (fd, data, sizeof data) == sizeof data);
+      CHECK (strcmp (data, text) == 0);
+      /* Nobody has it open anymore, but its value is still there. */
+      CHECK (get_value (open_semaphore (0, 0)) == 2);
+    }
+  CHECK (sem_unlink (NAME) == 0);
+}
+
+TEST (deleted_semaphore, 20, "closing a deleted semaphore doesn't change others")
+{
+  sem_unlink (NAME);
+  sem_t *old = open_semaphore (O_CREAT | O_EXCL, 5);
+  CHECK (sem_unlink (NAME) == 0);
+  CHECK (sem_close (open_semaphore (O_CREAT | O_EXCL, 7)) == 0);
+  CHECK (sem_post (old) == 0 && get_value (old) == 6 && sem_close (old) == 0);
+
+  old = open_semaphore (0, 0);
+  CHECK (get_value (old) == 7 && sem_unlink (NAME) == 0);
+  int fifo = mkfifo (SEM_FILE, 0600);
+  CHECK (fifo == 0 && sem_close (old) == 0 && unlink (SEM_FILE) == 0);
+}
+
+enum { PROCESSES = 4, ROUNDS = 300 };
+
+/* Wait until all processes have called this as often as this one. */
+static void
+meet (int *calls)
+{
+  static int mine;
+  mine++;
+  __atomic_add_fetch (calls, 1, __ATOMIC_SEQ_CST);
+  while (__atomic_load_n (calls, __ATOMIC_SEQ_CST) < mine * PROCESSES)
+    {
+      sched_yield ();
+    }
+}
+
+static bool posts;
+
+static void
+close_together (void *calls)
+{
+  for (int i = 0; i < ROUNDS; i++)
+    {
+      sem_t *semaphore = open_semaphore (0, 0);
+      meet (calls);
+      spin_ms (rand () % 20 / 1e3);
+      CHECK (!posts || sem_post (semaphore) == 0);
+      CHECK (sem_close (semaphore) == 0);
+      meet (calls);
+      if (posts)
+	{
+	  semaphore = open_semaphore (0, 0);
+	  CHECK (get_value (semaphore) == i + 1 && sem_close (semaphore) == 0);
+	}
+      meet (calls);
+    }
+}
+
+FIX (last_value, 30, "if all close a semaphore at once, its last value stays")
+{
+  int *calls = mmap (NULL, sizeof *calls, PROT_READ | PROT_WRITE,
+		     MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+  CHECK (calls != MAP_FAILED);
+  sem_unlink (NAME);
+  CHECK (sem_close (open_semaphore (O_CREAT | O_EXCL, 0)) == 0);
+  for (int i = 1; i < PROCESSES; i++)
+    {
+      srand (i);
+      start_child (close_together, calls);
+    }
+  posts = true;
+  close_together (calls);
+  CHECK (sem_unlink (NAME) == 0);
 }
