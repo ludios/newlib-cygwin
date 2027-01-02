@@ -33,6 +33,7 @@ These are in header files, so programs only get them if the headers get installe
 
 - `envz.h` lacked `extern "C"`, so C++ programs couldn't be linked.
 - `putc()` in a text stream ignored an error of the `\r` (stdio.h).
+- `exp10l()` and `pow10l()` were declared with float, so each call crashed or wrote to a wrong address (math.h).
 
 ## Ideas
 

@@ -57,7 +57,7 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 
 [Known bugs in winsup](Known%20bugs%20in%20winsup.md) lists many more.
 
-- If the process that made a pty closes the master during a flood of output, while another one has it open, but neither reads nor closes it, `close()` waits, because its threads still forward the output. (If all of them close it, they discard the output. The others don't wait.)
+- If the process that made a pty closes the master while a Windows program writes all the time, and another one has it open, but neither reads nor closes it, `close()` waits, because its threads still forward the output. (If all of them close it, they discard the output. The others don't wait.)
 - `select()` and `poll()` don't notice that another thread closed or replaced a timerfd or a signalfd: nothing wakes them up, as they wait for its handle without a thread that looks at the descriptor. Linux doesn't notice it, either.
 - If a thread keeps an fhandler alive in a system call and never returns from it normally, the fhandler is never freed after `close()`. That happens if the thread is cancelled, if a signal handler calls `longjmp()`, if a pointer from the program is invalid (EFAULT), and in the child if another thread forks meanwhile. That costs little memory each time. A list of the references of each thread could fix it, but would have to know which of them are gone after `longjmp()`, also if the program switches stacks.
 - Except for sockets, a closed handle can still be used, and Windows may have given its value to another object by then. When waiting for the input of a terminal, `waited_for_closed_handle()` at least releases the mutex if it was one.
@@ -70,7 +70,7 @@ A program loads the `cygwin1.dll` in its own directory first. So make a private 
 - After the peer has reset a connection, the first `recv()` fails with ECONNABORTED, not ECONNRESET, because `WSAEnumNetworkEvents()` says so. (The next one fails with ECONNRESET, while Linux returns 0.)
 - After a failed `connect()`, `poll()` only reports POLLOUT, not POLLERR and POLLHUP.
 - FIFOs: `poll()` with a timeout of 0, or a nonblocking `read()`, can miss what a new writer has just written, or what is there when another reader has just finished. `open()` for reading can hang if a writer opens and closes the FIFO at once.
-- `flock()` locks: one that a grandchild takes is lost when it and its parent end. One that the parent takes after `fork()` is lost when the parent closes it, though the child has the descriptor. If a shared lock can't become exclusive, it stays shared. If several threads wait for OFD locks, `fcntl()` can fail with EDEADLK for no reason.
+- `flock()` locks: one that a grandchild takes is lost when it and its parent end. One that the parent takes after `fork()` is lost when the parent closes it, though the child has the descriptor. If a shared lock can't become exclusive, it stays shared. If others wait for its locks, `fcntl()` with F_SETLKW or F_OFD_SETLKW can fail with EDEADLK for no reason.
 - `mmap()` beyond the end of a file doesn't reserve the pages behind it, so `munmap()` of the whole length can remove another mapping.
 - A nonblocking `read()` or `write()` on a pipe can fail with EAGAIN if another thread is in the same call.
 - The last output of a Windows program can get lost if the Cygwin program that started it ends right after it.

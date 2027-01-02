@@ -30,7 +30,7 @@ An entry looks like `- LINE (severity): what goes wrong. Fix: an idea. [PROGRAM]
 - All but 14 of the 1183 bugs had a program or script that showed the bug on Windows 11 with the DLL and utilities of 235c9b06c8e2. After the fixes, all of these ran again, except those of the utilities and the tests, and what printed `ok` was removed, if a fix explains it. Some races need several runs, or a busy VM, such as flock.cc:1110.
 - The other 14 say that they only showed with a changed DLL or a copy of the code on Linux, or were only read.
 - The programs in C also ran on Linux. Two thirds print `ok` there, and the others use Windows functions or need something that the sandbox lacked, such as root, a network or a locale. None of them contradicts an entry.
-- Two agents found 84 of the bugs on their own.
+- 84 of the bugs were found by two agents, each on its own.
 - Nobody has read every entry critically, so a severity, a cause or a fix may be wrong. Reviewers already found a few fixes that would do harm, and these are corrected, but there may be more. Run the program before you fix something.
 
 ## The programs and the details
@@ -58,8 +58,6 @@ Signals, processes and threads:
 
 Crashes: strptime.cc:787, glob.cc:503, mqueue.cc:542.
 
-Utilities: strace.cc:243 drops the double quotes in arguments. The fork doesn't build strace.exe.
-
 ## Opportunities to simplify
 
 - `cygserver` no longer needs its cache of processes (process.cc and process.h, 677 lines), since it has a handle of the client during each request. It only refuses more than 62 processes (cygserver-process/cache.c). Without it, `msg.cc`, `sem.cc` and `shm.cc` don't need `cache->process()` and `client->release()`, and `cygserver.cc` needn't wait for `cache.running()`. The options -c and -p and the settings `kern.srv.cleanup_threads` and `kern.srv.process_cache_size` must still be accepted, because an unknown one in `cygserver.conf` ends `cygserver`.
@@ -78,18 +76,18 @@ Utilities: strace.cc:243 drops the double quotes in arguments. The fork doesn't 
 
 Nobody has written programs for these. The first ones matter for security:
 
-- fifo.cc: only Cygwin's own `open()` checks the mode of a FIFO. The named pipe behind it is open to everybody. Only read.
 - Any user can keep `cygserver` from starting, by creating its pipe first. Programs don't trust that pipe, so they work as if there were no `cygserver`.
-- posix_ipc.cc: a FIFO as `/dev/shm/sem.NAME` lets `sem_open()` hang. Only read.
 - Without `/etc/resolv.conf`, the resolver asks Windows, which returns the dots in a label unescaped, so a name from a hostile DNS server can look like another one.
 - `getpeereid()` of a socket whose peer has another DLL looks at the process that made the TCP connection. If that passes on what others send, as `ssh -D` does, they count as its user.
+- socket_local.cc: if a server of a Unix domain socket is killed, somebody who has opened its semaphore `socket-user.PORT.0` before can listen on the same port. Clients that still connect to the old socket file then take them for the user of the server. Only read.
 
 The others:
 
+- fifo.cc: other users can't open a FIFO, whatever its mode is, because the named pipe behind it only lets its creator, administrators and SYSTEM in.
+- posix_timer.cc: `exec()` ends the timer of `alarm()` and `setitimer()`, unless a Windows program has started the process.
 - posix_ipc.cc: `shm_open()` with O_CREAT and O_EXCL on a symbolic link fails with ELOOP instead of EEXIST.
 - net.cc: `send()`, `recv()`, `sendto()` etc. cut lengths to 32 bits. `MAX_RW_COUNT` and `limit_iovec()` in miscfuncs.h would do.
 - socket_local.cc: if a child connects a datagram socket, the parent's isn't connected. `chmod()` of a socket's file by SYSTEM fails with EBADF.
-- select.cc: `peek_console()` returns EINTR also for a signal that is ignored or blocked.
 - pty.cc: two programs that change the size of a terminal at the same moment can leave the pseudo console with a wrong one. If two processes write to the same master, half a line can get stuck in one of them.
 - cygserver.cc: if an elevated user starts it on a busy machine, it ends right away with status 0 and no message, about once in 500 times.
 - pinfo.cc: `_pinfo::cwd()` writes before its buffer if a Windows program has an empty working directory. Only read. While a Windows program is being started, its `/proc/PID/environ` is that of its parent.
