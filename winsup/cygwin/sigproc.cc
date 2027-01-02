@@ -205,16 +205,6 @@ pid_exists (pid_t pid)
   return p && p->exists ();
 }
 
-/* Return true if this is one of our children, false otherwise.  */
-static inline bool
-mychild (int pid)
-{
-  for (int i = 0; i < chld_procs.count (); i++)
-    if (chld_procs[i]->pid == pid)
-      return true;
-  return false;
-}
-
 /* Handle all subprocess requests
  */
 int
@@ -283,11 +273,6 @@ proc_subproc (DWORD what, uintptr_t val)
      * (usually called from the main thread)
      */
     case PROC_WAIT:
-      wval->ev = NULL;		// Don't know event flag yet
-
-      if (wval->pid != -1 && wval->pid && !mychild (wval->pid))
-	goto out;		// invalid pid.  flag no such child
-
       wval->status = 0;		// Don't know status yet
       sigproc_printf ("wval->pid %d, wval->options %d", wval->pid, wval->options);
 
@@ -371,7 +356,6 @@ proc_subproc (DWORD what, uintptr_t val)
 	  continue;
   }
 
-out:
   sync_proc_subproc.release ();	// Release the lock
 out1:
   sigproc_printf ("returning %d", rc);
@@ -1236,8 +1220,23 @@ child_info_fork::abort (const char *fmt, ...)
   return false;
 }
 
+/* Check whether a waiting thread waits for this child. */
+static bool
+waits_for (waitq *w, _pinfo *child)
+{
+  sigproc_printf ("considering pid %d, pgid %d, w->pid %d", child->pid, child->pgid, w->pid);
+  if (w->pid == -1)
+    return true;
+  if (w->pid == 0)
+    return child->pgid == myself->pgid;
+  if (w->pid < 0)
+    return child->pgid == -w->pid;
+  return w->pid == child->pid;
+}
+
 /* Check the state of all of our children to see if any are stopped or
- * terminated.
+ * terminated.  Returns 1 if that released the waiting thread, -1 if it has to
+ * wait for a child, and 0 if it waits for none of our children.
  */
 static int
 checkstate (waitq *parent_w)
@@ -1248,17 +1247,20 @@ checkstate (waitq *parent_w)
 
   /* Check already dead processes first to see if they match the criteria
    * given in w->next.  */
-  int res;
   for (int i = 0; i < chld_procs.count (); i++)
-    if ((res = stopped_or_terminated (parent_w, chld_procs[i])))
-      {
-	remove_proc (i);
-	potential_match = 1;
-	goto out;
-      }
+    {
+      if (!waits_for (parent_w->next, chld_procs[i]))
+	continue;
+      if (stopped_or_terminated (parent_w, chld_procs[i]))
+	{
+	  remove_proc (i);
+	  potential_match = 1;
+	  goto out;
+	}
+      potential_match = -1;
+    }
 
   sigproc_printf ("no matching terminated children found");
-  potential_match = -!!chld_procs.count ();
 
 out:
   sigproc_printf ("returning %d", potential_match);
@@ -1305,22 +1307,7 @@ remove_proc (int ci)
 static bool
 stopped_or_terminated (waitq *parent_w, _pinfo *child)
 {
-  int might_match;
   waitq *w = parent_w->next;
-
-  sigproc_printf ("considering pid %d, pgid %d, w->pid %d", child->pid, child->pgid, w->pid);
-  if (w->pid == -1)
-    might_match = 1;
-  else if (w->pid == 0)
-    might_match = child->pgid == myself->pgid;
-  else if (w->pid < 0)
-    might_match = child->pgid == -w->pid;
-  else
-    might_match = (w->pid == child->pid);
-
-  if (!might_match)
-    return false;
-
   int terminated;
 
   if (!((terminated = (child->process_state == PID_EXITED))
