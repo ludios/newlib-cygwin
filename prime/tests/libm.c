@@ -124,6 +124,24 @@ FIX (sincos, 5, "sincos() returns the same as sin() and cos()")
   CHECK (fabs (c - 0.5232147853951389) < 1e-15);
 }
 
+FIX (expm1l, 5, "expm1l() is exact close to 0")
+{
+  static const struct { long double x, result; } cases[]
+    = { { 0.5L, 0.648721270700128146848651L },
+	{ -0.5L, -0.393469340287366576396200L },
+	{ 0.69L, 0.993715533243082328899646L },
+	{ -0.69L, -0.498423930933944466082919L },
+	{ 1e-10L, 1.00000000005000000000167e-10L },
+	{ 0x1p-16445L, 0x1p-16445L }, { -0x1p-16382L, -0x1p-16382L },
+	{ 1, 1.71828182845904523536029L } };
+  for (size_t i = 0; i < sizeof cases / sizeof *cases; i++)
+    {
+      volatile long double x = cases[i].x;
+      long double error = fabsl (expm1l (x) - cases[i].result);
+      CHECK (error <= 2 * LDBL_EPSILON * fabsl (cases[i].result));
+    }
+}
+
 static const int modes[] =
   { FE_TONEAREST, FE_TOWARDZERO, FE_UPWARD, FE_DOWNWARD };
 
