@@ -310,7 +310,7 @@ _msleep (void *ident, struct mtx *mtx, int priority,
     {
       evt,
       msleep_glob_evt,
-      td->client->handle (),
+      td->client,
       td->ipcblk->signal_arrived
     };
   /* PCATCH handling.  If PCATCH is given and signal_arrived is a valid

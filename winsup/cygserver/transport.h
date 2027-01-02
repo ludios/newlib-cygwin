@@ -29,6 +29,7 @@ public:
 #ifndef __INSIDE_CYGWIN__
   virtual bool impersonate_client ();
   virtual bool revert_to_self ();
+  virtual HANDLE client_process (DWORD winpid);
 #endif
 
   virtual ~transport_layer_base ();

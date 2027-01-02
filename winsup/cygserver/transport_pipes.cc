@@ -58,6 +58,12 @@ transport_layer_pipes::transport_layer_pipes (const HANDLE hPipe)
   assert (_hPipe);
   assert (_hPipe != INVALID_HANDLE_VALUE);
   _pipe_name[0] = L'\0';
+
+  /* Ask Windows who the client is, because it might lie.  Do it now, because
+     no other process can get the client's pid while this handle is open. */
+  ULONG winpid;
+  if (GetNamedPipeClientProcessId (_hPipe, &winpid))
+    _client_process = OpenProcess (PROCESS_ALL_ACCESS, FALSE, winpid);
 }
 
 #endif /* !__INSIDE_CYGWIN__ */
@@ -176,6 +182,8 @@ transport_layer_pipes::close ()
 	  (void) FlushFileBuffers (_hPipe); // Blocks until client reads.
 	  (void) DisconnectNamedPipe (_hPipe);
 	  (void) CloseHandle (_hPipe);
+	  if (_client_process)
+	    (void) CloseHandle (_client_process);
 	}
       else
 	(void) CloseHandle (_hPipe);
@@ -335,6 +343,20 @@ transport_layer_pipes::revert_to_self ()
       return false;
     }
   return true;
+}
+
+/* Return a handle to the process at the other end of the pipe, which is valid
+   as long as the connection.  Return NULL if the process isn't winpid. */
+HANDLE
+transport_layer_pipes::client_process (DWORD winpid)
+{
+  if (!_client_process || GetProcessId (_client_process) != winpid)
+    {
+      syscall_printf ("the client isn't process %u, or can't be opened",
+		      winpid);
+      return NULL;
+    }
+  return _client_process;
 }
 
 #endif /* !__INSIDE_CYGWIN__ */

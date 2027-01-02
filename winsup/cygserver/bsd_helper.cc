@@ -37,7 +37,7 @@ int
 win_copyin (struct thread *td, const void *client_src,
 	    void *server_tgt, size_t len)
 {
-  if (!ReadProcessMemory (td->client->handle (), client_src, server_tgt,
+  if (!ReadProcessMemory (td->client, client_src, server_tgt,
 			  len, NULL))
     return cygwin_internal (CW_GET_ERRNO_FROM_WINERROR,
 			    GetLastError (), EINVAL);
@@ -52,7 +52,7 @@ int
 win_copyout (struct thread *td, const void *server_src,
 	     void *client_tgt, size_t len)
 {
-  if (!WriteProcessMemory (td->client->handle (), client_tgt, server_src,
+  if (!WriteProcessMemory (td->client, client_tgt, server_src,
 			   len, NULL))
     return cygwin_internal (CW_GET_ERRNO_FROM_WINERROR,
 			    GetLastError (), EINVAL);
@@ -194,7 +194,7 @@ ipcexit_creat_hookthread (struct thread *td)
 
   DWORD tid;
   ipc_hookthread_storage *shs = new ipc_hookthread_storage;
-  if (!DuplicateHandle (GetCurrentProcess (), td->client->handle (),
+  if (!DuplicateHandle (GetCurrentProcess (), td->client,
 			GetCurrentProcess (), &shs->process_hdl,
 			0, FALSE, DUPLICATE_SAME_ACCESS))
     {
@@ -460,7 +460,7 @@ vm_object_duplicate (struct thread *td, vm_object_t object)
 {
   vm_object_t dup_object;
   if (!DuplicateHandle (GetCurrentProcess (), object,
-		        td->client->handle (), &dup_object,
+		        td->client, &dup_object,
 		        0, TRUE, DUPLICATE_SAME_ACCESS))
     panic ("!DuplicateHandle in vm_object_duplicate failed, %u", GetLastError ());
   return dup_object;

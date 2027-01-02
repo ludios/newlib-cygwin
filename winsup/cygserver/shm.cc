@@ -52,6 +52,13 @@ client_request_shm::serve (transport_layer_base *const conn,
       msglen (sizeof (_parameters.out));
       return;
     }
+  const HANDLE hclient = conn->client_process (_parameters.in.ipcblk.winpid);
+  if (!hclient)
+    {
+      error_code (EACCES);
+      msglen (0);
+      return;
+    }
   process *const client = cache->process (_parameters.in.ipcblk.cygpid,
 					  _parameters.in.ipcblk.winpid);
   if (!client)
@@ -79,7 +86,7 @@ client_request_shm::serve (transport_layer_base *const conn,
   conn->revert_to_self ();
   /* sysv_shm.cc takes care of itself. */
   client->release ();
-  thread td (client, &_parameters.in.ipcblk, false);
+  thread td (hclient, &_parameters.in.ipcblk, false);
   int res;
   shmop_t shmop = _parameters.in.shmop; /* Get's overwritten otherwise. */
   switch (shmop)

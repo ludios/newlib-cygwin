@@ -479,7 +479,7 @@ void
 thread::dup_signal_arrived ()
 {
   if (ipcblk && ipcblk->signal_arrived
-      && !DuplicateHandle (client->handle (), ipcblk->signal_arrived,
+      && !DuplicateHandle (client, ipcblk->signal_arrived,
 			   GetCurrentProcess (), &ipcblk->signal_arrived,
 			   0, FALSE, DUPLICATE_SAME_ACCESS))
       {

@@ -41,6 +41,12 @@ transport_layer_base::revert_to_self ()
   return true;
 }
 
+HANDLE
+transport_layer_base::client_process (DWORD)
+{
+  return NULL;
+}
+
 #endif /* !__INSIDE_CYGWIN__ */
 
 transport_layer_base::~transport_layer_base ()

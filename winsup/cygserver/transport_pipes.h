@@ -31,6 +31,7 @@ public:
 #ifndef __INSIDE_CYGWIN__
   virtual bool impersonate_client ();
   virtual bool revert_to_self ();
+  virtual HANDLE client_process (DWORD winpid);
 #endif
 
   transport_layer_pipes ();
@@ -41,6 +42,9 @@ private:
   HANDLE _hPipe;
   const bool _is_accepted_endpoint;
   bool _is_listening_endpoint;
+#ifndef __INSIDE_CYGWIN__
+  HANDLE _client_process = NULL;
+#endif
 
   transport_layer_pipes (HANDLE hPipe);
 };

@@ -80,11 +80,11 @@ private:
   void dup_signal_arrived ();
   void close_signal_arrived ();
 public:
-  class process *client;
+  HANDLE client;
   proc *ipcblk;
   ipc_retval td_retval[2];
 
-  thread (class process *_client, proc *_proc, bool _init_m1)
+  thread (HANDLE _client, proc *_proc, bool _init_m1)
   : client (_client), ipcblk (_proc)
   {
     /* As an int, -1 would only set half of it. */

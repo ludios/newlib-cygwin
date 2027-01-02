@@ -1,5 +1,5 @@
 /* cygserver.c: message queues, semaphores and shared memory of System V, for
-   which Cygwin needs cygserver */
+   which Cygwin needs cygserver, and what cygserver allows its clients */
 
 #include "test.h"
 #include <sys/ipc.h>
@@ -556,3 +556,40 @@ FIX (shmdt_error, 10, "shmdt() fails for an address that isn't attached")
   CHECK (shmdt (memory) == -1 && errno == EINVAL);
   remove_segment (id);
 }
+
+#ifdef __CYGWIN__
+/*** What cygserver allows ***/
+
+/* What GetCurrentProcessId() reads */
+static void
+set_winpid (DWORD winpid)
+{
+  asm volatile ("movl %0, %%gs:0x40" : : "r" (winpid));
+}
+
+static struct message secret = { .type = 1 };
+
+static void
+keep_secret (void *fd)
+{
+  strcpy (secret.text, "secret");
+  CHECK (write (*(int *) fd, "x", 1) == 1);
+  pause ();
+}
+
+FIX (other_process, 10, "cygserver doesn't read the memory of other processes")
+{
+  char c;
+  int fds[2];
+  start_server (NULL, NULL);
+  CHECK (pipe (fds) == 0);
+  pid_t pid = start_child (keep_secret, &fds[1]);
+  CHECK (read (fds[0], &c, 1) == 1);
+  int id = make_queue (0600);
+  set_winpid (cygwin_internal (CW_CYGWIN_PID_TO_WINPID, pid));
+  int result = msgsnd (id, &secret, 100, 0), error = errno;
+  set_winpid (cygwin_internal (CW_CYGWIN_PID_TO_WINPID, getpid ()));
+  CHECK (result == -1 && error == EACCES);
+  CHECK (msgsnd (id, &secret, 100, 0) == 0);
+}
+#endif
