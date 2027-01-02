@@ -1983,6 +1983,11 @@ __aclfromtext (const char *acltextp, int *aclcnt, bool posix)
 	case group_s:
 	  qualifier = bufp;
 	  bufp = strchrnul (bufp, ':');
+	  if (!*bufp)
+	    {
+	      set_errno (EINVAL);
+	      return NULL;
+	    }
 	  *bufp++ = '\0';
 	  /* No qualifier?  USER_OBJ or GROUP_OBJ */
 	  if (!*qualifier)

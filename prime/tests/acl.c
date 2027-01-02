@@ -516,4 +516,16 @@ FIX (long_text, 30, "acl_from_text() refuses a text with too many entries")
   read_long_text (NULL);
   CHECK (ends (start_thread (read_long_text, NULL), 20000));
 }
+
+FIX (incomplete_text, 30, "acl_from_text() refuses incomplete entries")
+{
+  static const char *const texts[] = { "u::rwx,o::---,g:", "u::rwx,o::---,g" };
+  for (size_t i = 0; i < sizeof texts / sizeof *texts; i++)
+    {
+      CHECK (acl_from_text ("u::rwx,o::---,g::rwx"));
+      CHECK (!acl_from_text (texts[i]) && errno == EINVAL);
+    }
+  CHECK (acl_from_text ("u::rwx,g::r-x,o::---,u:18:rwx"));
+  CHECK (!acl_from_text ("u::rwx,g::r-x,o::---,u:18") && errno == EINVAL);
+}
 #endif
