@@ -1448,7 +1448,7 @@ lf_setlock (lockf_t *lock, inode_t *node, lockf_t **clean, HANDLE fhdl)
       if (proc)
 	CloseHandle (proc);
       node->LOCK ();
-      /* Never close lock object handle outside of node lock! */
+      /* Never close the event outside of node lock! */
       NtClose (obj);
       if (ret == WAIT_SIGNAL_ARRIVED)
 	{
