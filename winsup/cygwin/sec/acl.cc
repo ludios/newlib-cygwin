@@ -31,9 +31,9 @@ details. */
      permissions so that group and other perms don't spill into the owner perms.
      The same for what an additional USER entry of the owner allows.
 
-       USER_OBJ deny ACE   == ~USER_OBJ & (CLASS_OBJ | OTHER_OBJ)
+       USER_OBJ deny ACE   == ~USER_OBJ & (CLASS_OBJ | OTHER_OBJ | USER)
      or
-       USER_OBJ deny ACE   == ~USER_OBJ & (GROUP_OBJ | OTHER_OBJ)
+       USER_OBJ deny ACE   == ~USER_OBJ & (GROUP_OBJ | OTHER_OBJ | USER)
 
    - USER deny.  If a user has more permissions than CLASS_OBJ, or if the
      user has less permissions than OTHER_OBJ or than the groups, of which they
@@ -277,7 +277,7 @@ set_posix_access (mode_t attr, uid_t uid, gid_t gid,
 		if (strncmp (pw->pw_gecos, BUILTIN, strlen (BUILTIN)) != 0
 		    && strncmp (pw->pw_gecos, NT_AUTH, strlen (NT_AUTH)) != 0
 		    && strncmp (pw->pw_gecos, NT_SVC, strlen (NT_SVC)) != 0)
-		  aclsid[idx] = (PSID) ((pg_pwd *) pw)->sid;
+		  aclsid[idx] = sidfrompw (pw);
 	      }
 	  }
 	break;
@@ -676,6 +676,15 @@ getace (aclent_t &acl, int type, int id, DWORD win_ace_mask,
     }
 }
 
+/* Return whether a SID is that of SYSTEM, the Administrators group, a service
+   etc., but not that of a user or a group of a machine or a domain. */
+static bool
+is_windows_account (PSID sid)
+{
+  return sid_id_auth (sid) == 5 /* SECURITY_NT_AUTHORITY */
+	 && sid_sub_auth (sid, 0) != SECURITY_NT_NON_UNIQUE;
+}
+
 /* From the SECURITY_DESCRIPTOR given in psd, compute user, owner, posix
    attributes, as well as the POSIX acl.  The function returns the number
    of entries returned in aclbufp, or -1 in case of error.
@@ -935,9 +944,10 @@ get_posix_access (PSECURITY_DESCRIPTOR psd,
 	      /* If we get a second entry for the owner SID, it's either a
 		 GROUP_OBJ entry for the same SID, if owner SID == group SID,
 		 or it's an additional USER entry.  The latter can happen
-		 when chown'ing a file.  If the owner is SYSTEM or the
-		 Administrators group, it's a GROUP entry, as for any other
-		 owner.  set_posix_access refuses them as USER. */
+		 when chown'ing a file.  If the owner is an account of Windows
+		 like SYSTEM or the Administrators group, it's a GROUP entry,
+		 as for any other owner.  set_posix_access refuses them as
+		 USER. */
 	      if (saw_user_obj)
 		{
 		  if (owner_eq_group && !saw_group_obj)
@@ -952,12 +962,14 @@ get_posix_access (PSECURITY_DESCRIPTOR psd,
 		      if (ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE)
 			saw_group_obj = true;
 		    }
-		  else
+		  else if (is_windows_account (ace_sid))
 		    {
 		      id = ace_sid.get_id (TRUE, &type, &cldap);
 		      if (!type)
 			continue;
 		    }
+		  else
+		    type = USER;
 		}
 	      else if (ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE)
 		saw_user_obj = true;
@@ -1025,12 +1037,14 @@ get_posix_access (PSECURITY_DESCRIPTOR psd,
 		      type = GROUP_OBJ;
 		      id = ACL_UNDEFINED_ID;
 		    }
-		  else
+		  else if (is_windows_account (ace_sid))
 		    {
 		      id = ace_sid.get_id (TRUE, &type, &cldap);
 		      if (!type)
 			continue;
 		    }
+		  else
+		    type = USER;
 		}
 	      else if (ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE)
 		saw_def_user_obj = true;
