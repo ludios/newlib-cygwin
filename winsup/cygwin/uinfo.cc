@@ -578,6 +578,10 @@ pwdgrp::add_line (char *eptr)
 	  pwdgrp_buf = crealloc_abort (pwdgrp_buf,
 				       max_lines * pwdgrp_buf_elem_size);
 	}
+      /* Entries from before the file has changed are still in the buffer.
+	 If the new line has no SID, it must not get that of an old one. */
+      memset ((char *) pwdgrp_buf + curr_lines * pwdgrp_buf_elem_size, 0,
+	      pwdgrp_buf_elem_size);
       lptr = eptr;
       if (!(this->*parse) ())
 	return NULL;

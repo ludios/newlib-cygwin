@@ -192,4 +192,32 @@ FIX (comments, 30, "/etc/passwd and group can have comments and empty lines")
   write_file ("etc/nsswitch.conf", "db_enum: files\n");
   run_inside ("comments");
 }
+
+INSIDE (no_sid)
+{
+  /* S-1-5-32-546 */
+  struct
+  {
+    BYTE revision, count, authority[6];
+    DWORD rids[2];
+  } guests = { 1, 2, { 0, 0, 0, 0, 0, 5 }, { 32, 546 } };
+
+  CHECK (getgrnam ("guests"));
+  CHECK (cygwin_internal (CW_GET_GID_FROM_SID, &guests) == 7000);
+  /* Cygwin reads the file again if its time is another one. */
+  sleep_ms (1100);
+  write_file ("/etc/group", "posix::5000:\nguests:S-1-5-32-546:7000:\n");
+  CHECK (getgrnam ("posix"));
+  CHECK (cygwin_internal (CW_GET_GID_FROM_SID, &guests) == 7000);
+
+  CHECK (close (creat ("/file", 0600)) == 0);
+  CHECK (chown ("/file", -1, 5000) == -1 && errno == EINVAL);
+}
+
+FIX (no_sid, 30, "A new group without a SID doesn't get that of another one")
+{
+  make_cygwin ();
+  write_file ("etc/group", "guests:S-1-5-32-546:7000:\n");
+  run_inside ("no_sid");
+}
 #endif

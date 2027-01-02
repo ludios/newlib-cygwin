@@ -251,26 +251,29 @@ public:
   inline void endgrent () { endent (true); }
 };
 
+/* Entries of /etc/passwd and /etc/group may lack a SID.  Then the sid member,
+   which begins with the revision of the SID, is all 0. */
+inline PSID sidfrompw (const struct passwd *pw)
+  {
+    PBYTE sid = pw ? ((pg_pwd *) pw)->sid : NULL;
+    return sid && *sid ? (PSID) sid : NO_SID;
+  }
+inline PSID sidfromgr (const struct group *gr)
+  {
+    PBYTE sid = gr ? ((pg_grp *) gr)->sid : NULL;
+    return sid && *sid ? (PSID) sid : NO_SID;
+  }
+
 /* These inline methods have to be defined here so that pg_pwd and pg_grp
    are defined. */
 inline BOOL cygsid::getfrompw (const struct passwd *pw)
-  { return (*this = pw ? (PSID) ((pg_pwd *) pw)->sid : NO_SID) != NO_SID; }
+  { return (*this = sidfrompw (pw)) != NO_SID; }
 
 inline BOOL cygsid::getfromgr (const struct group *gr)
-  { return (*this = gr ? (PSID) ((pg_grp *) gr)->sid : NO_SID) != NO_SID; }
+  { return (*this = sidfromgr (gr)) != NO_SID; }
 
 /* Use these functions if you just need the PSID. */
 inline PSID sidfromuid (uid_t uid, cyg_ldap *pldap)
-  {
-    struct passwd *pw = internal_getpwuid (uid, pldap);
-    if (pw)
-      return (PSID) ((pg_pwd *) pw)->sid;
-    return NO_SID;
-  }
+  { return sidfrompw (internal_getpwuid (uid, pldap)); }
 inline PSID sidfromgid (gid_t gid, cyg_ldap *pldap)
-  {
-    struct group *gr = internal_getgrgid (gid, pldap);
-    if (gr)
-      return (PSID) ((pg_grp *) gr)->sid;
-    return NO_SID;
-  }
+  { return sidfromgr (internal_getgrgid (gid, pldap)); }
