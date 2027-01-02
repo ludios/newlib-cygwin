@@ -120,6 +120,30 @@ TEST (order, 20, "pending signals arrive in order when they are unblocked")
     }
 }
 
+static void *
+unblock_and_count (void *arg UNUSED)
+{
+  sigset_t set = set_of (SIGUSR1, SIGUSR1);
+  CHECK (pthread_sigmask (SIG_UNBLOCK, &set, NULL) == 0);
+  CHECK (pthread_kill (pthread_self (), SIGUSR1) == 0);
+  while (signals < 1)
+    {
+      sleep_ms (1);
+    }
+  return NULL;
+}
+
+FIX (pending_elsewhere, 10, "a thread gets a signal that another one has blocked")
+{
+  sigset_t set = set_of (SIGUSR1, SIGUSR1);
+  handle_signal (SIGUSR1, count_signal, 0);
+  CHECK (pthread_sigmask (SIG_BLOCK, &set, NULL) == 0);
+  CHECK (pthread_kill (pthread_self (), SIGUSR1) == 0);
+  CHECK (is_pending (SIGUSR1) && signals == 0);
+  pthread_t thread = start_thread (unblock_and_count, NULL);
+  CHECK (ends (thread, 5000) && signals == 1 && is_pending (SIGUSR1));
+}
+
 /* Stop signals and SIGCONT */
 
 /* Send two signals to this process, which has blocked the first one, and
@@ -161,6 +185,42 @@ TEST (stop_discards_cont, 10, "SIGSTOP discards a pending SIGCONT")
   CHECK (waitpid (pid, &status, WUNTRACED) == pid && WIFSTOPPED (status));
   CHECK (!readable (fds[0], 200));
   CHECK (kill (pid, SIGCONT) == 0 && succeeds (pid));
+}
+
+/* Catch SIGTSTP, and write to the descriptor all the time. */
+static void
+write_forever (void *fd)
+{
+  static const char data[4096];
+  leave_group ();
+  handle_signal (SIGTSTP, count_signal, SA_RESTART);
+  for (;;)
+    {
+      CHECK (write (*(int *) fd, data, sizeof data) == sizeof data);
+    }
+}
+
+TEST (cont_before_stop, 20, "SIGCONT works if SIGTSTP comes at the same time")
+{
+  int fds[2];
+  char buffer[65536];
+  CHECK (pipe (fds) == 0);
+  pid_t pid = start_child (write_forever, &fds[1]);
+  CHECK (read (fds[0], buffer, 1) == 1);
+  for (int i = 0; i < 200; i++)
+    {
+      CHECK (kill (pid, SIGSTOP) == 0);
+      spin_ms (rand () % 100 / 1e3);
+      CHECK (kill (pid, SIGCONT) == 0);
+      CHECK (kill (pid, SIGTSTP) == 0);
+      /* Read what it has written before. */
+      for (int length = 0; length < 200000; )
+	{
+	  CHECK (readable (fds[0], 5000));
+	  length += read (fds[0], buffer, sizeof buffer);
+	}
+    }
+  CHECK (can_be_killed (pid));
 }
 
 /* What the threads of the following test have done, in shared memory */

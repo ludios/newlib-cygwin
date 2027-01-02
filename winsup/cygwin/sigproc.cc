@@ -1428,7 +1428,8 @@ pending_signals::add (sigpacket& pack)
   for (int stop : stop_signals)
     if (pack.si.si_signo == SIGCONT)
       clear (stop, true);
-    else if (pack.si.si_signo == stop)
+    /* If the process is stopping, SIGCONT hasn't continued it yet. */
+    else if (pack.si.si_signo == stop && !ISSTATE (myself, PID_STOPPED))
       clear (SIGCONT, true);
 
   lock ();
@@ -1459,7 +1460,8 @@ pending_signals::add (sigpacket& pack)
 	   generating function that supports the specification of an
 	   application-defined value (when sig is already pending) shall
 	   be queued in FIFO order until delivered or accepted;" */
-	if (queue_once && q->si.si_signo == pack.si.si_signo)
+	if (queue_once && q->si.si_signo == pack.si.si_signo
+	    && q->sigtls == pack.sigtls)
 	  {
 	    unlock ();
 	    return;
