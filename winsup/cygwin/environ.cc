@@ -852,6 +852,8 @@ environ_init (char **envp, int envc)
 
 int sawTERM = 0;
 
+/* Convert a Windows environment.  Without posify, it's the one of another
+   process, so convert no paths, and don't let it change this process. */
 char **
 win32env_to_cygenv (PWCHAR rawenv, bool posify)
 {
@@ -882,18 +884,20 @@ win32env_to_cygenv (PWCHAR rawenv, bool posify)
         *newp = '!';
       char *eq = strchrnul (newp, '=');
       ucenv (newp, eq);    /* uppercase env vars which need it */
+      if (!posify)
+        continue;
       if (*newp == 'T' && strncmp (newp, "TERM=", 5) == 0)
         sawTERM = 1;
       else if (*newp == 'C' && strncmp (newp, "CYGWIN=", 7) == 0)
         parse_options (newp + 7);
-      if (*eq && posify)
+      if (*eq)
         posify_maybe (envp + i, *++eq ? eq : --eq, tmpbuf);
       debug_printf ("%p: %s", envp[i], envp[i]);
     }
 
   /* If console has 24 bit color capability, TERM=xterm-256color,
      otherwise, TERM=cygwin */
-  if (!sawTERM)
+  if (posify && !sawTERM)
     envp[i++] = strdup (wincap.has_con_24bit_colors () ? xterm : cygterm);
 
   envp[i] = NULL;

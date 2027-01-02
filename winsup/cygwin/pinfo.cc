@@ -1200,6 +1200,7 @@ _pinfo::environ (size_t& n)
       RTL_USER_PROCESS_PARAMETERS rupp;
       HANDLE proc = open_commune_proc_parms (dwProcessId, &rupp);
 
+      n = 0;
       if (!proc)
         return NULL;
 
@@ -1212,22 +1213,30 @@ _pinfo::environ (size_t& n)
           return NULL;
         }
 
-      SIZE_T read;
+      /* The memory region can be much larger than the environment in it.  More
+	 than 3 MB wouldn't fit into a block of the cygheap afterwards. */
       envsize = (ptrdiff_t) mbi.RegionSize
                 - ((ptrdiff_t) rupp.Environment - (ptrdiff_t) mbi.BaseAddress);
-      envblock = (PWCHAR) cmalloc_abort (HEAP_COMMUNE, envsize);
+      envsize = MIN (envsize, 3 * 1024 * 1024);
+      envblock = (PWCHAR) calloc (1, envsize + 2 * sizeof (WCHAR));
 
-      if (ReadProcessMemory (proc, rupp.Environment, envblock, envsize, &read))
+      if (envblock && ReadProcessMemory (proc, rupp.Environment, envblock,
+					 envsize, NULL))
 	{
 	  char **env = win32env_to_cygenv (envblock, false);
 
-	  n = 0;
 	  for (char **e = env; *e; e++)
 	    n += strlen (*e) + 1;
-	  char *p = s = (char *) cmalloc_abort (HEAP_COMMUNE, n);
+	  char *p = s = (char *) cmalloc (HEAP_COMMUNE, n);
 	  for (char **e = env; *e; e++)
-	    p = stpcpy (p, *e) + 1;
+	    {
+	      if (s)
+		p = stpcpy (p, *e) + 1;
+	      free (*e);
+	    }
+	  free (env);
 	}
+      free (envblock);
       NtClose (proc);
     }
   else if (pid != myself->pid)

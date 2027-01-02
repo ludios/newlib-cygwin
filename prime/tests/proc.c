@@ -2,6 +2,10 @@
    something else, and that this does no harm */
 
 #include "test.h"
+#ifdef __CYGWIN__
+#include <malloc.h>
+#endif
+
 static char contents[1 << 22];
 
 /* Read /proc/PID/NAME into contents, and return its length. */
@@ -239,3 +243,78 @@ FIX (changing_environment, 30, "/proc/PID/environ while it changes")
       CHECK (reads > 0 && (empty == 0 || i == 1));
     }
 }
+
+#ifdef __CYGWIN__
+/* Return whether contents contains a variable. */
+static bool
+has_variable (const char *variable, ssize_t length)
+{
+  for (char *s = contents; s < contents + length; s += strlen (s) + 1)
+    {
+      if (strncmp (s, variable, strlen (variable)) == 0)
+	{
+	  return true;
+	}
+    }
+  return false;
+}
+
+/* Return whether symlink() makes a shortcut, as it does with
+   CYGWIN=winsymlinks:lnk. */
+static bool
+makes_shortcut (void)
+{
+  struct stat st;
+  CHECK (symlink ("nowhere", "link") == 0);
+  bool result = lstat ("link.lnk", &st) == 0;
+  CHECK (unlink ("link") == 0);
+  return result;
+}
+
+static long
+used_memory (void)
+{
+  struct mallinfo info = mallinfo ();
+  return info.uordblks + info.hblkhd;
+}
+
+FIX (native_environment, 20, "/proc/PID/environ of a Windows program")
+{
+  int input[2];
+  CHECK (pipe (input) == 0);
+  CHECK (!makes_shortcut ());
+  pid_t child = fork ();
+  CHECK (child >= 0);
+  if (child == 0)
+    {
+      CHECK (setenv ("CYGWIN", "winsymlinks:lnk", 1) == 0);
+      CHECK (setenv ("Variable", "b\u00e4r", 1) == 0);
+      CHECK (unsetenv ("TERM") == 0);
+      dup2 (input[0], 0);
+      dup2 (open ("/dev/null", O_WRONLY), 1);
+      execl ("/cygdrive/c/Windows/System32/cmd.exe", "cmd", NULL);
+      _exit (FAILED);
+    }
+  /* It waits for input.  Before its name is there, this would be the
+     environment of the process that starts it. */
+  do
+    {
+      sleep_ms (10);
+      read_proc (child, "winexename");
+    }
+  while (!strstr (contents, "cmd.exe"));
+  ssize_t length = read_proc (child, "environ");
+  CHECK (has_variable ("CYGWIN=winsymlinks:lnk", length));
+  CHECK (has_variable ("Variable=b\u00e4r", length));
+  CHECK (has_variable ("PATH=", length));
+  CHECK (!makes_shortcut ());
+  CHECK (!has_variable ("TERM=", length));
+
+  long before = used_memory ();
+  for (int i = 0; i < 20; i++)
+    {
+      CHECK (read_proc (child, "environ") == length);
+    }
+  CHECK (used_memory () - before < 20000);
+}
+#endif
