@@ -697,7 +697,12 @@ shmget_existing(struct thread *td, struct shmget_args *uap, int mode, int segnum
 	int error;
 
 	shmseg = &shmsegs[segnum];
-	if (shmseg->shm_perm.mode & SHMSEG_REMOVED) {
+	if ((shmseg->shm_perm.mode & SHMSEG_REMOVED)
+#ifdef __CYGWIN__
+	    /* Nobody knows the shmid yet, so this is really a removed one. */
+	    && !(uap->shmflg & IPC_KEY_IS_SHMID)
+#endif
+	    ) {
 		/*
 		 * This segment is in the process of being allocated.  Wait
 		 * until it's done, and look the key up again (in case the
@@ -838,7 +843,11 @@ shmget(struct thread *td, struct shmget_args *uap)
 		return (ENOSYS);
 	mtx_lock(&Giant);
 	mode = uap->shmflg & ACCESSPERMS;
+#ifdef __CYGWIN__
+	if (uap->key != IPC_PRIVATE || (uap->shmflg & IPC_KEY_IS_SHMID)) {
+#else
 	if (uap->key != IPC_PRIVATE) {
+#endif
 	again:
 #ifdef __CYGWIN__
 		if (uap->shmflg & IPC_KEY_IS_SHMID)

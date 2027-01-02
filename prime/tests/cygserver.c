@@ -587,6 +587,32 @@ FIX (attach_in_child, 10, "a child can attach what its parent has only made")
   remove_segment (id);
 }
 
+static void
+attach_from_pipe (void *fd)
+{
+  int id;
+  CHECK (read (*(int *) fd, &id, sizeof id) == sizeof id);
+  attach (id, 0);
+}
+
+FIX (attach_removed, 10, "shmat() can attach a removed segment, if configured")
+{
+#ifdef __CYGWIN__
+  int file = open ("conf", O_WRONLY | O_CREAT, 0600);
+  CHECK (dprintf (file, "kern.ipc.shm_allow_removed yes\n") > 0);
+  close (file);
+#endif
+  start_server ("-f", "conf");
+  int fds[2];
+  CHECK (pipe (fds) == 0);
+  pid_t pid = start_child (attach_from_pipe, &fds[0]);
+  int id = make_segment (IPC_PRIVATE, 0600);
+  attach (id, 0);
+  remove_segment (id);
+  CHECK (write (fds[1], &id, sizeof id) == sizeof id);
+  CHECK (succeeds (pid));
+}
+
 #ifdef __CYGWIN__
 /*** What cygserver allows ***/
 
