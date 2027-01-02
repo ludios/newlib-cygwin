@@ -1,10 +1,11 @@
-/* cygserver.c: message queues and shared memory of System V, for which
-   Cygwin needs cygserver */
+/* cygserver.c: message queues, semaphores and shared memory of System V, for
+   which Cygwin needs cygserver */
 
 #include "test.h"
 #include <sys/ipc.h>
 #include <sys/mman.h>
 #include <sys/msg.h>
+#include <sys/sem.h>
 #include <sys/shm.h>
 
 static pid_t server UNUSED;
@@ -213,6 +214,105 @@ RARE (stat_queue, 20, "msgctl() doesn't describe another queue")
       CHECK (waitpid (pid[i], NULL, WNOHANG) == 0);
     }
   CHECK (msgctl ((int) *queue, IPC_RMID, NULL) == 0);
+}
+
+/*** Semaphores ***/
+
+union semun
+{
+  int val;
+  struct semid_ds *buf;
+  unsigned short *array;
+};
+
+/* Make semaphores, which are 0. */
+static int
+make_semaphores (int count)
+{
+  int id = semget (IPC_PRIVATE, count, 0600);
+  CHECK (id >= 0);
+  return id;
+}
+
+/* Call semop() for one semaphore, and return whether that worked. */
+static bool
+add (int id, int number, int n, int flags)
+{
+  struct sembuf operation = { number, n, flags };
+  return semop (id, &operation, 1) == 0;
+}
+
+/* Read semaphores before they exist. */
+static void
+get_early (void *id)
+{
+  unsigned short values[60];
+  for (;;)
+    {
+      semctl (*(volatile int64_t *) id, 0, GETALL,
+	      (union semun) { .array = values });
+    }
+}
+
+RARE (get_semaphores, 10, "semctl(GETALL) copes with a set that has just grown")
+{
+  volatile int64_t *next = make_shared_variable ();
+  start_server (NULL, NULL);
+  for (int i = 0; i < 8; i++)
+    {
+      start_child (get_early, (void *) next);
+    }
+  for (double end = now () + 3000; now () < end;)
+    {
+      /* On Cygwin, the next set gets the same place. */
+      int id = make_semaphores (1);
+      *next = id + 0x10000;
+      CHECK (semctl (id, 0, IPC_RMID) == 0);
+      id = make_semaphores (60);
+      CHECK (semctl (id, 0, IPC_RMID) == 0);
+    }
+  CHECK (server_runs ());
+}
+
+static void *
+get_all (void *id)
+{
+  unsigned short values[2];
+  for (;;)
+    {
+      CHECK (semctl (*(int *) id, 0, GETALL,
+		     (union semun) { .array = values }) == 0);
+    }
+  return NULL;
+}
+
+/* Try to take two semaphores at once, of which one is never free. */
+static void
+take_both (void *id)
+{
+  struct sembuf both[] = { { 0, -1, IPC_NOWAIT }, { 1, -1, IPC_NOWAIT } };
+  start_thread (get_all, id);
+  start_thread (get_all, id);
+  for (;;)
+    {
+      CHECK (semop (*(int *) id, both, 2) == -1 && errno == EAGAIN);
+    }
+}
+
+RARE (two_threads, 20, "a thread doesn't release the lock of another one")
+{
+  /* The output for -d makes cygserver slower, and this likelier. */
+  start_server ("-d", NULL);
+  int id = make_semaphores (2);
+  CHECK (add (id, 0, 1, 0));
+  pid_t pid = start_child (take_both, &id);
+  for (double end = now () + 5000; now () < end;)
+    {
+      CHECK (add (id, 0, -1, IPC_NOWAIT));
+      CHECK (add (id, 0, 1, 0));
+    }
+  CHECK (kill (pid, SIGKILL) == 0 && waitpid (pid, NULL, 0) == pid);
+  CHECK (semctl (id, 0, IPC_RMID) == 0);
 }
 
 /*** Shared memory ***/

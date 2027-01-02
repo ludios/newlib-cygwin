@@ -629,9 +629,10 @@ __semctl(struct thread *td, struct __semctl_args *uap)
 		}
 		if ((error = ipcperm(td, &semaptr->sem_perm, IPC_R)))
 			goto done2;
+		sbuf = *semaptr;
 		mtx_unlock(sema_mtxp);
-		error = copyout(semaptr, real_arg.buf, sizeof(struct semid_ds));
-		rval = IXSEQ_TO_IPCID(semid,semaptr->sem_perm);
+		error = copyout(&sbuf, real_arg.buf, sizeof(struct semid_ds));
+		rval = IXSEQ_TO_IPCID(semid, sbuf.sem_perm);
 		if (error == 0)
 			td->td_retval[0] = rval;
 		return (error);
@@ -644,14 +645,28 @@ __semctl(struct thread *td, struct __semctl_args *uap)
 	semaptr = &sema[semid];
 	sema_mtxp = &sema_mtx[semid];
 		
-	error = 0;
+	switch (cmd) {
+	case IPC_SET:
+	case IPC_STAT:
+	case GETALL:
+	case SETVAL:
+	case SETALL:
+		if ((error = copyin(arg, &real_arg, sizeof(real_arg))) != 0)
+			return (error);
+		if (cmd == IPC_SET &&
+		    (error = copyin(real_arg.buf, &sbuf, sizeof(sbuf))) != 0)
+			return (error);
+		break;
+	}
+
 	rval = 0;
+
+	mtx_lock(sema_mtxp);
+	if ((error = semvalid(uap->semid, semaptr)) != 0)
+		goto done2;
 
 	switch (cmd) {
 	case IPC_RMID:
-		mtx_lock(sema_mtxp);
-		if ((error = semvalid(uap->semid, semaptr)) != 0)
-			goto done2;
 		if ((error = ipcperm(td, &semaptr->sem_perm, IPC_M)))
 			goto done2;
 #ifdef __CYGWIN__
@@ -678,13 +693,6 @@ __semctl(struct thread *td, struct __semctl_args *uap)
 		break;
 
 	case IPC_SET:
-		if ((error = copyin(arg, &real_arg, sizeof(real_arg))) != 0)
-			goto done2;
-		if ((error = copyin(real_arg.buf, &sbuf, sizeof(sbuf))) != 0)
-			goto done2;
-		mtx_lock(sema_mtxp);
-		if ((error = semvalid(uap->semid, semaptr)) != 0)
-			goto done2;
 		if ((error = ipcperm(td, &semaptr->sem_perm, IPC_M)))
 			goto done2;
 		semaptr->sem_perm.uid = sbuf.sem_perm.uid;
@@ -695,23 +703,16 @@ __semctl(struct thread *td, struct __semctl_args *uap)
 		break;
 
 	case IPC_STAT:
-		if ((error = copyin(arg, &real_arg, sizeof(real_arg))) != 0)
-			goto done2;
-		mtx_lock(sema_mtxp);
-		if ((error = semvalid(uap->semid, semaptr)) != 0)
-			goto done2;
 		if ((error = ipcperm(td, &semaptr->sem_perm, IPC_R)))
 			goto done2;
 		sbuf = *semaptr;
 		mtx_unlock(sema_mtxp);
-		error = copyout(semaptr, real_arg.buf,
+		error = copyout(&sbuf, real_arg.buf,
 				sizeof(struct semid_ds));
+		mtx_lock(sema_mtxp);
 		break;
 
 	case GETNCNT:
-		mtx_lock(sema_mtxp);
-		if ((error = semvalid(uap->semid, semaptr)) != 0)
-			goto done2;
 		if ((error = ipcperm(td, &semaptr->sem_perm, IPC_R)))
 			goto done2;
 		if (semnum < 0 || semnum >= semaptr->sem_nsems) {
@@ -722,9 +723,6 @@ __semctl(struct thread *td, struct __semctl_args *uap)
 		break;
 
 	case GETPID:
-		mtx_lock(sema_mtxp);
-		if ((error = semvalid(uap->semid, semaptr)) != 0)
-			goto done2;
 		if ((error = ipcperm(td, &semaptr->sem_perm, IPC_R)))
 			goto done2;
 		if (semnum < 0 || semnum >= semaptr->sem_nsems) {
@@ -735,9 +733,6 @@ __semctl(struct thread *td, struct __semctl_args *uap)
 		break;
 
 	case GETVAL:
-		mtx_lock(sema_mtxp);
-		if ((error = semvalid(uap->semid, semaptr)) != 0)
-			goto done2;
 		if ((error = ipcperm(td, &semaptr->sem_perm, IPC_R)))
 			goto done2;
 		if (semnum < 0 || semnum >= semaptr->sem_nsems) {
@@ -748,26 +743,19 @@ __semctl(struct thread *td, struct __semctl_args *uap)
 		break;
 
 	case GETALL:
-		if ((error = copyin(arg, &real_arg, sizeof(real_arg))) != 0)
+		if ((error = ipcperm(td, &semaptr->sem_perm, IPC_R)))
 			goto done2;
 		array = (u_short *) sys_malloc(sizeof(*array) * semaptr->sem_nsems, M_TEMP,
 		    M_WAITOK);
-		mtx_lock(sema_mtxp);
-		if ((error = semvalid(uap->semid, semaptr)) != 0)
-			goto done2;
-		if ((error = ipcperm(td, &semaptr->sem_perm, IPC_R)))
-			goto done2;
 		for (i = 0; i < semaptr->sem_nsems; i++)
 			array[i] = semaptr->sem_base[i].semval;
 		mtx_unlock(sema_mtxp);
 		error = copyout(array, real_arg.array,
 		    i * sizeof(real_arg.array[0]));
+		mtx_lock(sema_mtxp);
 		break;
 
 	case GETZCNT:
-		mtx_lock(sema_mtxp);
-		if ((error = semvalid(uap->semid, semaptr)) != 0)
-			goto done2;
 		if ((error = ipcperm(td, &semaptr->sem_perm, IPC_R)))
 			goto done2;
 		if (semnum < 0 || semnum >= semaptr->sem_nsems) {
@@ -778,11 +766,6 @@ __semctl(struct thread *td, struct __semctl_args *uap)
 		break;
 
 	case SETVAL:
-		if ((error = copyin(arg, &real_arg, sizeof(real_arg))) != 0)
-			goto done2;
-		mtx_lock(sema_mtxp);
-		if ((error = semvalid(uap->semid, semaptr)) != 0)
-			goto done2;
 		if ((error = ipcperm(td, &semaptr->sem_perm, IPC_W)))
 			goto done2;
 		if (semnum < 0 || semnum >= semaptr->sem_nsems) {
@@ -801,19 +784,14 @@ __semctl(struct thread *td, struct __semctl_args *uap)
 		break;
 
 	case SETALL:
-		mtx_lock(sema_mtxp);
 raced:
-		if ((error = semvalid(uap->semid, semaptr)) != 0)
-			goto done2;
 		count = semaptr->sem_nsems;
 		mtx_unlock(sema_mtxp);
-		if ((error = copyin(arg, &real_arg, sizeof(real_arg))) != 0)
-			goto done2;
 		array = (u_short *) sys_malloc(sizeof(*array) * count, M_TEMP, M_WAITOK);
 		error = copyin(real_arg.array, array, count * sizeof(*array));
+		mtx_lock(sema_mtxp);
 		if (error)
 			break;
-		mtx_lock(sema_mtxp);
 		if ((error = semvalid(uap->semid, semaptr)) != 0)
 			goto done2;
 		/* we could have raced? */
@@ -846,8 +824,7 @@ raced:
 	if (error == 0)
 		td->td_retval[0] = rval;
 done2:
-	if (mtx_owned(sema_mtxp, td->td_proc->winpid))
-		mtx_unlock(sema_mtxp);
+	mtx_unlock(sema_mtxp);
 	if (array != NULL)
 		sys_free(array, M_TEMP);
 	return(error);
