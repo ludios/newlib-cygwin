@@ -392,6 +392,14 @@ fhandler_socket_wsock::evaluate_events (const long event_mask, long &events,
 	  SetEvent (wsock_evt);
 	}
     }
+  /* If all that has arrived are datagrams that recv () would throw away,
+     select () has to go on waiting. */
+  if (!erase && (wsock_events->events & event_mask & FD_READ)
+      && !af_local_datagram ())
+    {
+      wsock_events->events &= ~FD_READ;
+      hidden |= FD_READ;
+    }
   if ((events = events_now & ~hidden) != 0
       || (events = (wsock_events->events & event_mask & ~hidden)) != 0)
     {

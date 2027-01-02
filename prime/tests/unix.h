@@ -114,6 +114,16 @@ reads (int fd, const char *text)
   return true;
 }
 
+/* Is this the next datagram? */
+static inline bool
+reads_datagram (int fd, const char *text)
+{
+  char data[100];
+  return readable (fd, 10000)
+	 && read (fd, data, sizeof data) == (ssize_t) strlen (text)
+	 && memcmp (data, text, strlen (text)) == 0;
+}
+
 static inline bool
 writes (int fd, const char *text)
 {

@@ -599,9 +599,20 @@ struct handshake_part
   struct ucred cred;
 };
 
+/* What precedes each datagram of a Unix socket.  Any process can send something
+   to its port, but the secret of a socket is only known to those who can open
+   its file, and to those that it has sent something to, so that they can
+   answer. */
+struct datagram_header
+{
+  int receiver[4];
+  int sender[4];
+};
+
 /* The client's side of the handshake.  All descriptors and processes that use
    the socket share it, so that each of them can go on with it, and nobody else
-   can access it. */
+   can access it.  A datagram socket only uses server.secret, for the secret of
+   the socket that it is connected to. */
 struct handshake_info
 {
   handshake_state state;
@@ -734,6 +745,7 @@ class fhandler_socket_wsock: public fhandler_socket
 {
  protected:
   virtual int af_local_connect () = 0;
+  virtual bool af_local_datagram () = 0;
 
  protected:
   wsa_event *wsock_events;
@@ -848,7 +860,7 @@ class fhandler_socket_wsock: public fhandler_socket
 
  protected:
   virtual ssize_t recv_internal (struct _WSAMSG *wsamsg, bool use_recvmsg) = 0;
-  ssize_t send_internal (struct _WSAMSG *wsamsg, int flags);
+  virtual ssize_t send_internal (struct _WSAMSG *wsamsg, int flags);
 
  public:
   fhandler_socket_wsock ();
@@ -889,6 +901,7 @@ class fhandler_socket_inet: public fhandler_socket_wsock
   int set_keepalive (int keepidle, int keepcnt, int keepintvl);
  protected:
   int af_local_connect () { return 0; }
+  bool af_local_datagram () { return true; }
 
  protected:
   ssize_t recv_internal (struct _WSAMSG *wsamsg, bool use_recvmsg);
@@ -954,7 +967,7 @@ class fhandler_socket_local: public fhandler_socket_wsock
   BYTE sec_peer_sid[SECURITY_MAX_SID_SIZE];
 
   bool prove_user (USHORT, USHORT);
-  void af_local_set_secret (char *);
+  bool init_handshake ();
   void af_local_setblocking (bool &, bool &);
   void af_local_unsetblocking (bool, bool);
   void af_local_set_cred ();
@@ -965,12 +978,14 @@ class fhandler_socket_local: public fhandler_socket_wsock
   bool af_local_send_cred ();
   int af_local_accept ();
   int af_local_connect ();
+  bool af_local_datagram ();
   void af_local_copy_server ();
   int af_local_set_no_getpeereid ();
   void af_local_set_sockpair_cred ();
 
  protected:
   ssize_t recv_internal (struct _WSAMSG *wsamsg, bool use_recvmsg);
+  ssize_t send_internal (struct _WSAMSG *wsamsg, int flags);
 
  protected:
   struct status_flags
@@ -1008,6 +1023,7 @@ class fhandler_socket_local: public fhandler_socket_wsock
 
   int open (int flags, mode_t mode = 0);
   int close (int flag = -1);
+  int ioctl (unsigned int cmd, void *);
   int fcntl (int cmd, intptr_t);
   int fstat (struct stat *buf);
   int fstatvfs (struct statvfs *buf);

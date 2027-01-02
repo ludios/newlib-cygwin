@@ -648,6 +648,75 @@ TEST (datagrams, 20, "datagram sockets keep the messages apart")
   CHECK (recv (pair[1], data, sizeof data, 0) == 4);
 }
 
+TEST (datagram_sizes, 20, "a datagram can have any size up to 65000 bytes")
+{
+  static char sent[65000], received[65000], byte;
+  int sizes[] = { 0, 1, 2, 1000, 65000 }, fds[2];
+  CHECK (socketpair (AF_UNIX, SOCK_DGRAM, 0, fds) == 0);
+  memset (sent, 'x', sizeof sent);
+  for (int i = 0; i < 5; i++)
+    {
+      int size = sizes[i];
+      struct iovec out[] = { { sent, size / 3 }, { sent, size - size / 3 } };
+      struct iovec in[] = { { received, size / 2 }, { NULL, 0 },
+			    { received + size / 2, sizeof received / 2 } };
+      struct msghdr to = { .msg_iov = out, .msg_iovlen = 2 };
+      struct msghdr from = { .msg_iov = in, .msg_iovlen = 3 };
+      memset (received, 0, sizeof received);
+      CHECK (sendmsg (fds[0], &to, 0) == size && writes (fds[0], "next"));
+      CHECK (readable (fds[1], 10000));
+      CHECK (recv (fds[1], &byte, 1, MSG_PEEK) == (size > 0));
+      CHECK (recvmsg (fds[1], &from, 0) == size);
+      CHECK (memcmp (received, sent, size) == 0);
+      CHECK (size == sizeof received || received[size] == 0);
+      CHECK (readable (fds[1], 10000) && read (fds[1], received, 10) == 4);
+    }
+}
+
+FIX (datagram_fionread, 20, "FIONREAD returns the size of the next datagram")
+{
+  char data[10];
+  int fds[2], size = -1;
+  CHECK (socketpair (AF_UNIX, SOCK_DGRAM, 0, fds) == 0);
+  CHECK (ioctl (fds[1], FIONREAD, &size) == 0 && size == 0);
+  CHECK (writes (fds[0], "first") && writes (fds[0], "second"));
+  CHECK (readable (fds[1], 10000));
+  CHECK (ioctl (fds[1], FIONREAD, &size) == 0 && size == 5);
+  CHECK (ioctl (fds[1], FIONREAD, invalid) == -1 && errno == EFAULT);
+  CHECK (read (fds[1], data, 10) == 5 && read (fds[1], data, 10) == 6);
+  CHECK (ioctl (fds[1], FIONREAD, &size) == 0 && size == 0);
+}
+
+TEST (datagram_reply, 20, "a datagram server can reply to its clients")
+{
+  struct sockaddr_un name;
+  struct sockaddr *from = (struct sockaddr *) &name;
+  socklen_t size = sizeof name;
+  int server = new_datagram_socket ("server");
+  int client = new_datagram_socket ("client");
+
+  CHECK (connect_to (client, "server") == 0 && writes (client, "ab"));
+  CHECK (recvfrom (server, &(char) { 0 }, 1, 0, from, &size) == 1);
+  CHECK (sendto (server, "sendto", 6, 0, from, size) == 6);
+  CHECK (reads_datagram (client, "sendto"));
+  CHECK (connect (server, from, size) == 0);
+  pid_t pid = fork ();
+  CHECK (pid >= 0);
+  if (pid == 0)
+    {
+      _exit (!writes (dup (server), "write"));
+    }
+  CHECK (succeeds (pid) && reads_datagram (client, "write"));
+}
+
+FIX (datagram_to_stream, 20, "sendto() fails if that isn't a datagram socket")
+{
+  int server = new_server ("server", 0), fd = new_datagram_socket (NULL);
+  CHECK (send_to (fd, "server") == -1 && errno == EPROTOTYPE);
+  CHECK (connect_to (fd, "server") == -1 && errno == EPROTOTYPE);
+  CHECK (!readable (server, 0));
+}
+
 TEST (messages, 20, "recvmsg() and recv() respect their flags and vectors")
 {
   int fds[2], available;

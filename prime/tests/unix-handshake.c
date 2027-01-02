@@ -1,5 +1,6 @@
 /* unix-handshake.c: what client and server send to each other before connect()
-   and accept() return, see unix.h.  Linux has nothing like it. */
+   and accept() return, see unix.h, and what precedes each datagram.  Linux has
+   nothing like it. */
 
 #include "unix.h"
 
@@ -7,6 +8,7 @@
 
 #include <netinet/in.h>
 #include <pwd.h>
+#include <sys/ioctl.h>
 #include <winternl.h>
 
 /* What each side sends to the other */
@@ -399,6 +401,101 @@ FIX (claims, 20, "nobody can lie about who he is")
   accepted = accept_one (server);
   CHECK (write (accepted, &part, sizeof part) == sizeof part);
   CHECK (end_connect (fd) == 0 && has_no_credentials (fd));
+}
+
+/* A datagram socket, one that is connected to it, and a UDP socket that is,
+   too, but doesn't know the secret */
+static int receiver, sender, stranger;
+
+static void
+send_forged (int size)
+{
+  static char forged[1000];
+  CHECK (write (stranger, forged, size) == size);
+}
+
+static void
+ignore_strangers (void *unused UNUSED)
+{
+  char data[10];
+  int size = -1;
+  struct iovec buffer = { data, 3 };
+  struct msghdr message = { .msg_iov = &buffer, .msg_iovlen = 1 };
+
+  send_forged (0);
+  send_forged (32);
+  send_forged (1000);
+  CHECK (!readable (receiver, 200));
+  send_forged (1000);
+  CHECK (recvmsg (receiver, &message, MSG_DONTWAIT) == -1 && errno == EAGAIN);
+  send_forged (32);
+  CHECK (ioctl (receiver, FIONREAD, &size) == 0 && size == 0);
+
+  send_forged (1000);
+  CHECK (writes (sender, "first"));
+  send_forged (1000);
+  CHECK (writes (sender, "second"));
+  send_forged (32);
+  CHECK (readable (receiver, 10000));
+  CHECK (ioctl (receiver, FIONREAD, &size) == 0 && size == 5);
+  CHECK (recvmsg (receiver, &message, MSG_PEEK) == 3);
+  CHECK (recvmsg (receiver, &message, 0) == 3);
+  CHECK (recvmsg (receiver, &message, 0) == 3 && memcmp (data, "sec", 3) == 0);
+  CHECK (!readable (receiver, 0));
+}
+
+/* Make the three sockets. */
+static void
+make_receiver (void)
+{
+  char text[200];
+  int port;
+  receiver = socket (AF_UNIX, SOCK_DGRAM, 0);
+  sender = socket (AF_UNIX, SOCK_DGRAM, 0);
+  stranger = socket (AF_INET, SOCK_DGRAM, 0);
+  CHECK (with_path (bind, receiver, "server") == 0);
+  CHECK (connect_to (sender, "server") == 0);
+  read_file ("server", text, sizeof text);
+  CHECK (sscanf (text, "!<socket >%d d", &port) == 1);
+  struct sockaddr_in name = local_port (port);
+  CHECK (connect (stranger, (struct sockaddr *) &name, sizeof name) == 0);
+}
+
+FIX (datagram_strangers, 20, "others can't send to a datagram socket")
+{
+  make_receiver ();
+  CHECK (succeeds (start_child (ignore_strangers, NULL)));
+  ignore_strangers (NULL);
+}
+
+static void *
+send_forged_forever (void *unused UNUSED)
+{
+  for (;;)
+    {
+      send_forged (1);
+    }
+  return NULL;
+}
+
+FIX (datagram_flood, 20, "datagrams that don't count don't keep recv() waiting")
+{
+  char c;
+  struct timeval timeout = { 0, 200000 };
+  make_receiver ();
+  for (int i = 0; i < 2; i++)
+    {
+      start_thread (send_forged_forever, NULL);
+    }
+  sleep_ms (100);
+  for (int i = 0; i < 5; i++)
+    {
+      CHECK (!readable (receiver, 0) && !readable (receiver, 100));
+      CHECK (recv (receiver, &c, 1, MSG_DONTWAIT) == -1 && errno == EAGAIN);
+    }
+  CHECK (setsockopt (receiver, SOL_SOCKET, SO_RCVTIMEO, &timeout,
+		     sizeof timeout) == 0);
+  CHECK (recv (receiver, &c, 1, 0) == -1 && errno == EAGAIN);
 }
 
 static void *

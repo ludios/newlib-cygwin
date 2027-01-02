@@ -44,6 +44,7 @@
 #include "shared_info.h"
 #include "wininfo.h"
 #include "ntdll.h"
+#include "tls_pbuf.h"
 
 extern "C" {
   int sscanf (const char *, const char *, ...);
@@ -64,6 +65,11 @@ adjust_socket_file_mode (mode_t mode)
   return mode | ((mode & (S_IWUSR | S_IWGRP | S_IWOTH)) << 1);
 }
 
+/* The name that recv_internal () gives to the sender of a datagram, similar to
+   that of an abstract socket: "\0d", its port, its secret, and a NUL */
+#define SENDER_NAME	"d%04x%08x%08x%08x%08x"
+#define SENDER_NAME_LEN	(2 + 4 + 4 * 8 + 1)
+
 /* cygwin internal: map sockaddr into internet domain address */
 int
 get_inet_addr_local (const struct sockaddr *in, int inlen,
@@ -76,13 +82,16 @@ get_inet_addr_local (const struct sockaddr *in, int inlen,
   /* Check for abstract socket. These are generated for AF_LOCAL datagram
      sockets in recv_internal, to allow a datagram server to use sendto
      after recvfrom. */
-  if (inlen >= (int) sizeof (in->sa_family) + 7
-      && in->sa_data[0] == '\0' && in->sa_data[1] == 'd'
-      && in->sa_data[6] == '\0')
+  const char *name = in->sa_data;
+  unsigned port;
+  if (inlen >= (int) sizeof (in->sa_family) + SENDER_NAME_LEN
+      && name[0] == '\0' && name[SENDER_NAME_LEN - 1] == '\0'
+      && sscanf (name + 1, SENDER_NAME, &port, secret_ptr, secret_ptr + 1,
+		 secret_ptr + 2, secret_ptr + 3) == 5)
     {
       struct sockaddr_in addr;
       addr.sin_family = AF_INET;
-      sscanf (in->sa_data + 2, "%04hx", &addr.sin_port);
+      addr.sin_port = port;
       addr.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
       *outlen = sizeof addr;
       memcpy (out, &addr, *outlen);
@@ -234,6 +243,23 @@ fhandler_socket_local::~fhandler_socket_local ()
     cfree (peer_sun_path);
 }
 
+/* Make what all descriptors and processes that use the socket share, and the
+   secret that others need to connect to it, or to send a datagram to it. */
+bool
+fhandler_socket_local::init_handshake ()
+{
+  handshake_hdl = CreateFileMappingW (INVALID_HANDLE_VALUE, &sec_none,
+				      PAGE_READWRITE, 0, sizeof *handshake,
+				      NULL);
+  if (!handshake_hdl || !map_handshake ()
+      || !RtlGenRandom (connect_secret, sizeof connect_secret))
+    {
+      __seterrno ();
+      return false;
+    }
+  return true;
+}
+
 int
 fhandler_socket_local::socket (int af, int type, int protocol, int flags)
 {
@@ -250,17 +276,8 @@ fhandler_socket_local::socket (int af, int type, int protocol, int flags)
       set_errno (EPROTONOSUPPORT);
       return -1;
     }
-  if (type == SOCK_STREAM)
-    {
-      handshake_hdl = CreateFileMappingW (INVALID_HANDLE_VALUE, &sec_none,
-					  PAGE_READWRITE, 0,
-					  sizeof *handshake, NULL);
-      if (!handshake_hdl || !map_handshake ())
-	{
-	  __seterrno ();
-	  goto err;
-	}
-    }
+  if (!init_handshake ())
+    goto err;
   sock = ::socket (AF_INET, type, protocol);
   if (sock == INVALID_SOCKET)
     {
@@ -411,6 +428,15 @@ fhandler_socket_local::socketpair (int af, int type, int protocol, int flags,
       af_local_set_sockpair_cred ();
       fh_out->af_local_set_sockpair_cred ();
     }
+  else
+    {
+      if (!init_handshake () || !fh_out->init_handshake ())
+	goto err;
+      memcpy (handshake->server.secret, fh_out->connect_secret,
+	      sizeof connect_secret);
+      memcpy (fh_out->handshake->server.secret, connect_secret,
+	      sizeof connect_secret);
+    }
   if (set_socket_handle (insock, af, type, flags) < 0
       || fh_out->set_socket_handle (outsock, af, type, flags) < 0)
     goto err;
@@ -426,6 +452,11 @@ err:
     ::closesocket (insock);
   if (outsock != INVALID_SOCKET)
     ::closesocket (outsock);
+  if (handshake_hdl)
+    NtClose (handshake_hdl);
+  if (fh_out->handshake_hdl)
+    NtClose (fh_out->handshake_hdl);
+  handshake_hdl = fh_out->handshake_hdl = NULL;
   return -1;
 }
 
@@ -820,14 +851,42 @@ fhandler_socket_local::af_local_copy (fhandler_socket_local *sock)
   sock->no_getpeereid (no_getpeereid ());
 }
 
-void
-fhandler_socket_local::af_local_set_secret (char *buf)
+/* Call WSARecv () like recv (). */
+static int
+wsock_recv (SOCKET sock, void *ptr, ULONG len, DWORD flags)
 {
-  if (!RtlGenRandom (connect_secret, sizeof (connect_secret)))
-    bzero ((char*) connect_secret, sizeof (connect_secret));
-  __small_sprintf (buf, "%08x-%08x-%08x-%08x",
-		   connect_secret [0], connect_secret [1],
-		   connect_secret [2], connect_secret [3]);
+  WSABUF buf = { len, (char *) ptr };
+  DWORD ret;
+
+  return WSARecv (sock, &buf, 1, &ret, &flags, NULL, NULL) ? SOCKET_ERROR
+							    : (int) ret;
+}
+
+/* Is there a datagram for recv ()?  Throw away those that don't contain our
+   secret.  If another thread receives at the same time, this can be the wrong
+   one, but who sends such datagrams can also fill the buffer, so that others
+   get lost. */
+bool
+fhandler_socket_local::af_local_datagram ()
+{
+  if (get_socket_type () != SOCK_DGRAM)
+    return true;
+  for (int i = 0; i < 1000; i++)
+    {
+      datagram_header header;
+      int ret = wsock_recv (get_socket (), &header, sizeof header, MSG_PEEK);
+
+      /* Let recv () return any other error. */
+      if (ret < 0 && WSAGetLastError () != WSAEMSGSIZE)
+	return WSAGetLastError () != WSAEWOULDBLOCK;
+      if ((ret < 0 || ret == sizeof header)
+	  && !memcmp (header.receiver, connect_secret, sizeof connect_secret))
+	return true;
+      wsock_recv (get_socket (), &header, sizeof header, 0);
+    }
+  /* Somebody sends them all the time.  Let the caller look at the clock.  If
+     there are more, Winsock sets FD_READ again. */
+  return false;
 }
 
 int
@@ -873,6 +932,35 @@ fhandler_socket_local::fcntl (int cmd, intptr_t arg)
     return fhandler_base::fcntl (cmd, arg);
   else
     return fhandler_socket_wsock::fcntl (cmd, arg);
+}
+
+int
+fhandler_socket_local::ioctl (unsigned int cmd, void *p)
+{
+  if (get_socket_type () != SOCK_DGRAM
+      || (cmd != FIONREAD && cmd != _IOR('f', 127, u_long)))
+    return fhandler_socket_wsock::ioctl (cmd, p);
+
+  /* Winsock adds up the sizes of all datagrams, including the headers.  As on
+     Linux, return that of the next one. */
+  tmp_pathbuf tp;
+  int ret = af_local_datagram ()
+	    ? wsock_recv (get_socket (), tp.w_get (),
+			  NT_MAX_PATH * sizeof (WCHAR), MSG_PEEK)
+	    : (int) sizeof (datagram_header);
+  if (ret < 0)
+    {
+      set_winsock_errno ();
+      return -1;
+    }
+  __try
+    {
+      *(int *) p = ret - sizeof (datagram_header);
+      return 0;
+    }
+  __except (EFAULT) {}
+  __endtry
+  return -1;
 }
 
 int
@@ -1068,10 +1156,12 @@ fhandler_socket_local::bind (const struct sockaddr *name, int namelen)
       if (pc.has_acls ())
 	set_created_file_access (fh, pc, mode);
       char buf[sizeof (SOCKET_COOKIE) + 80];
-      __small_sprintf (buf, "%s%u %c ", SOCKET_COOKIE, sin.sin_port,
+      __small_sprintf (buf, "%s%u %c %08x-%08x-%08x-%08x", SOCKET_COOKIE,
+		       sin.sin_port,
 		       get_socket_type () == SOCK_STREAM ? 's'
-		       : get_socket_type () == SOCK_DGRAM ? 'd' : '-');
-      af_local_set_secret (strchr (buf, '\0'));
+		       : get_socket_type () == SOCK_DGRAM ? 'd' : '-',
+		       connect_secret[0], connect_secret[1],
+		       connect_secret[2], connect_secret[3]);
       DWORD blen = strlen (buf) + 1;
       status = NtWriteFile (fh, NULL, NULL, NULL, &io, buf, blen, NULL, 0);
       if (!NT_SUCCESS (status))
@@ -1164,6 +1254,8 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
     {
       if (reset)
 	connect_state (unconnected);
+      else if (get_socket_type () == SOCK_DGRAM && handshake)
+	memcpy (handshake->server.secret, client.secret, sizeof client.secret);
     }
   else if (WSAGetLastError () == WSAEWOULDBLOCK
 	   && !(is_nonblocking () && async_io ()))
@@ -1377,6 +1469,16 @@ fhandler_socket_local::recv_internal (LPWSAMSG wsamsg, bool use_recvmsg)
   ULONG &wsacnt = wsamsg->dwBufferCount;
   static NO_COPY LPFN_WSARECVMSG WSARecvMsg;
   int orig_namelen = wsamsg->namelen;
+  datagram_header header = {};
+  WSABUF with_header[wsacnt + 1];
+
+  if (get_socket_type () == SOCK_DGRAM)
+    {
+      with_header[0] = { sizeof header, (char *) &header };
+      memcpy (with_header + 1, wsabuf, wsacnt * sizeof *wsabuf);
+      wsabuf = with_header;
+      ++wsacnt;
+    }
 
   /* CV 2014-10-26: Do not check for the connect_state at this point.  In
      certain scenarios there's no way to check the connect state reliably.
@@ -1470,6 +1572,23 @@ fhandler_socket_local::recv_internal (LPWSAMSG wsamsg, bool use_recvmsg)
 	res = WSARecvFrom (get_socket (), wsabuf, wsacnt, &wret,
 			   &dwFlags, wsamsg->name, &wsamsg->namelen,
 			   NULL, NULL);
+      if (get_socket_type () == SOCK_DGRAM
+	  && (!res || WSAGetLastError () == WSAEMSGSIZE))
+	{
+	  /* See af_local_datagram (). */
+	  if (wret < sizeof header || memcmp (header.receiver, connect_secret,
+					      sizeof connect_secret))
+	    {
+	      /* WSARecvMsg () might have added MSG_TRUNC. */
+	      if (wsamsg->dwFlags &= MSG_PEEK)
+		wsock_recv (get_socket (), &header, sizeof header, 0);
+	      /* From now on, let evaluate_events () look at them, too.  That
+		 keeps to the timeout, even if more and more arrive. */
+	      wait_flags |= MSG_PEEK;
+	      continue;
+	    }
+	  wret -= sizeof header;
+	}
       if (!res)
 	{
 	  ret += wret;
@@ -1530,11 +1649,14 @@ fhandler_socket_local::recv_internal (LPWSAMSG wsamsg, bool use_recvmsg)
 	{
 	  if (get_socket_type () == SOCK_DGRAM)
 	    {
-	      if (len >= 7)
+	      if (len >= SENDER_NAME_LEN)
 		{
-		  __small_sprintf (un->sun_path + 1, "d%04x",
-			       ((struct sockaddr_in *) wsamsg->name)->sin_port);
-		  wsamsg->namelen = offsetof (struct sockaddr_un, sun_path) + 7;
+		  __small_sprintf (un->sun_path + 1, SENDER_NAME,
+			       ((struct sockaddr_in *) wsamsg->name)->sin_port,
+			       header.sender[0], header.sender[1],
+			       header.sender[2], header.sender[3]);
+		  wsamsg->namelen = offsetof (struct sockaddr_un, sun_path)
+				    + SENDER_NAME_LEN;
 		}
 	      else
 		wsamsg->namelen = offsetof (struct sockaddr_un, sun_path) + 1;
@@ -1558,12 +1680,51 @@ fhandler_socket_local::recv_internal (LPWSAMSG wsamsg, bool use_recvmsg)
   return ret;
 }
 
+/* WSAMSG->name is the name of a socket's file, or NULL. */
+ssize_t
+fhandler_socket_local::send_internal (LPWSAMSG wsamsg, int flags)
+{
+  struct sockaddr_storage sst;
+  datagram_header header = {};
+  int type = SOCK_DGRAM;
+
+  if (wsamsg->name)
+    {
+      if (get_inet_addr_local (wsamsg->name, wsamsg->namelen, &sst,
+			       &wsamsg->namelen, &type, header.receiver)
+	  == SOCKET_ERROR)
+	return SOCKET_ERROR;
+      wsamsg->name = (struct sockaddr *) &sst;
+    }
+  if (get_socket_type () != SOCK_DGRAM)
+    return fhandler_socket_wsock::send_internal (wsamsg, flags);
+
+  /* Don't tell the secret of a stream socket to whoever has the UDP port with
+     the same number. */
+  if (type != SOCK_DGRAM)
+    {
+      set_errno (EPROTOTYPE);
+      return SOCKET_ERROR;
+    }
+  if (!wsamsg->name && handshake)
+    memcpy (header.receiver, handshake->server.secret, sizeof header.receiver);
+  memcpy (header.sender, connect_secret, sizeof header.sender);
+
+  WSABUF with_header[wsamsg->dwBufferCount + 1];
+  with_header[0] = { sizeof header, (char *) &header };
+  memcpy (with_header + 1, wsamsg->lpBuffers,
+	  wsamsg->dwBufferCount * sizeof *with_header);
+  wsamsg->lpBuffers = with_header;
+  ++wsamsg->dwBufferCount;
+  ssize_t ret = fhandler_socket_wsock::send_internal (wsamsg, flags);
+  return ret < 0 ? ret : ret - sizeof header;
+}
+
 ssize_t
 fhandler_socket_local::sendto (const void *in_ptr, size_t len, int flags,
 			       const struct sockaddr *to, int tolen)
 {
   char *ptr = (char *) in_ptr;
-  struct sockaddr_storage sst;
 
   /* Out-of-band data not supported by AF_LOCAL */
   if (flags & MSG_OOB)
@@ -1572,14 +1733,11 @@ fhandler_socket_local::sendto (const void *in_ptr, size_t len, int flags,
       return SOCKET_ERROR;
     }
 
-  if (to && get_inet_addr_local (to, tolen, &sst, &tolen) == SOCKET_ERROR)
-    return SOCKET_ERROR;
-
   /* size_t is 64 bit, but the len member in WSABUF is 32 bit.
      Split buffer if necessary. */
   DWORD bufcnt = len / UINT32_MAX + ((!len || (len % UINT32_MAX)) ? 1 : 0);
   WSABUF wsabuf[bufcnt];
-  WSAMSG wsamsg = { to ? (struct sockaddr *) &sst : NULL, tolen,
+  WSAMSG wsamsg = { (struct sockaddr *) to, tolen,
 		    wsabuf, bufcnt,
 		    { 0,  NULL },
 		    0 };
@@ -1599,20 +1757,12 @@ fhandler_socket_local::sendmsg (const struct msghdr *msg, int flags)
 {
   /* TODO: Descriptor passing on AF_LOCAL sockets. */
 
-  struct sockaddr_storage sst;
-  int len = 0;
-
   /* Out-of-band data not supported by AF_LOCAL */
   if (flags & MSG_OOB)
     {
       set_errno (EOPNOTSUPP);
       return SOCKET_ERROR;
     }
-
-  if (msg->msg_name
-      && get_inet_addr_local ((struct sockaddr *) msg->msg_name,
-			      msg->msg_namelen, &sst, &len) == SOCKET_ERROR)
-    return SOCKET_ERROR;
 
   WSABUF wsabuf[msg->msg_iovlen];
   WSABUF *wsaptr = wsabuf;
@@ -1627,7 +1777,7 @@ fhandler_socket_local::sendmsg (const struct msghdr *msg, int flags)
   DWORD controllen = (DWORD) (get_socket_type () == SOCK_STREAM
 			      || get_addr_family () == AF_LOCAL
 			      ? 0 : msg->msg_controllen);
-  WSAMSG wsamsg = { msg->msg_name ? (struct sockaddr *) &sst : NULL, len,
+  WSAMSG wsamsg = { (struct sockaddr *) msg->msg_name, (int) msg->msg_namelen,
 		    wsabuf, (DWORD) msg->msg_iovlen,
 		    { controllen, (char *) msg->msg_control },
 		    0 };
