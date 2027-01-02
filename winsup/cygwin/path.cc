@@ -2521,24 +2521,26 @@ symlink_info::check_sysfile (HANDLE h)
   if (path_flags () & PATH_SYMLINK)
     {
       status = NtReadFile (h, NULL, NULL, NULL, &io, srcbuf,
-			   NT_MAX_PATH, &off, NULL);
+			   NT_MAX_PATH - 1, &off, NULL);
       if (!NT_SUCCESS (status))
 	{
 	  debug_printf ("ReadFile2 failed");
 	  if (status != STATUS_END_OF_FILE)
 	    set_error (EIO);
 	}
-      else if (*(PWCHAR) srcbuf == 0xfeff	/* BOM */
-	       || interix_symlink)
+      else if (interix_symlink
+	       || (io.Information >= sizeof (WCHAR)
+		   && *(PWCHAR) srcbuf == 0xfeff))	/* BOM */
 	{
-	  /* Add trailing 0 to Interix symlink target.  Skip BOM in Cygwin
-	     symlinks. */
-	  if (interix_symlink)
-	    ((PWCHAR) srcbuf)[io.Information / sizeof (WCHAR)] = L'\0';
-	  else
-	    srcbuf += 2;
+	  size_t nwc = io.Information / sizeof (WCHAR);
+	  /* Skip BOM in Cygwin symlinks. */
+	  if (!interix_symlink)
+	    {
+	      srcbuf += 2;
+	      --nwc;
+	    }
 	  char *tmpbuf = tp.c_get ();
-	  if (sys_wcstombs (tmpbuf, NT_MAX_PATH, (PWCHAR) srcbuf)
+	  if (sys_wcstombs (tmpbuf, NT_MAX_PATH, (PWCHAR) srcbuf, nwc)
 	      > SYMLINK_MAX)
 	    debug_printf ("symlink string too long");
 	  else
@@ -2547,7 +2549,11 @@ symlink_info::check_sysfile (HANDLE h)
       else if (io.Information > SYMLINK_MAX + 1)
 	debug_printf ("symlink string too long");
       else
-	res = posixify (srcbuf);
+	{
+	  /* The file might have been written without the trailing NUL. */
+	  srcbuf[io.Information] = '\0';
+	  res = posixify (srcbuf);
+	}
     }
   return res;
 }

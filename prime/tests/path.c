@@ -400,4 +400,22 @@ FIX (long_junction, 20, "a junction can lead to a directory with a very long pat
   leave_deep_directory ();
   CHECK (good);
 }
+
+FIX (old_link, 10, "an old symlink file doesn't need a NUL after its target")
+{
+  static const char file[] = "!<symlink>foo";
+  write_file ("old", file, strlen (file));
+  CHECK (SetFileAttributesW (windows_path ("old"), FILE_ATTRIBUTE_SYSTEM));
+  for (int i = 0; i < 3; i++)
+    {
+      /* This leaves its long target in the buffers of the DLL. */
+      char target[PATH_MAX], name[10];
+      memset (target, 'A', 1000);
+      target[1000] = 0;
+      snprintf (name, sizeof name, "link%d", i);
+      CHECK (symlink (target, name) == 0);
+      check_link (name, target);
+      check_link ("old", "foo");
+    }
+}
 #endif
