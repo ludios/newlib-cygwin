@@ -88,6 +88,17 @@ FIX (newline, 10, "a newline doesn't end an argument")
   check ("a\nb c", "[a\nb][c]");
 }
 
+FIX (long_argument, 20, "an argument can have more than 8 KB")
+{
+  static char line[32000], expected[32000];
+  for (int length = 8000; length < 31000; length += 5000)
+    {
+      sprintf (line, "\"%0*d\" b", length, 0);
+      sprintf (expected, "[%0*d][b]", length, 0);
+      check (line, expected);
+    }
+}
+
 FIX (apostrophe, 10, "the name of the program can have an apostrophe")
 {
   check_line ("C:\\O'Brien\\printf", "a b", "[a][b]");

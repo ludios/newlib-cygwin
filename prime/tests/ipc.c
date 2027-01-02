@@ -212,6 +212,22 @@ TEST (close_without_descriptor, 20, "sem_close() doesn't lose the value")
 
 enum { PROCESSES = 4, ROUNDS = 300 };
 
+#ifdef __CYGWIN__
+FIX (semaphore_text_mode, 20, "sem_open() doesn't open its file in text mode")
+{
+  extern int _fmode;
+  _fmode = O_TEXT;
+  /* It would change 10 and 26. */
+  for (int value = 0; value < 30; value++)
+    {
+      sem_unlink (NAME);
+      CHECK (sem_close (open_semaphore (O_CREAT | O_EXCL, value)) == 0);
+      sem_t *semaphore = open_semaphore (0, 0);
+      CHECK (get_value (semaphore) == value && sem_close (semaphore) == 0);
+    }
+}
+#endif
+
 /* Wait until all processes have called this as often as this one. */
 static void
 meet (int *calls)

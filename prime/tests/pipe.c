@@ -116,6 +116,43 @@ FIX (slow_reader, 20, "a signal ends write() while another process reads")
 }
 
 static void
+read_sometimes (void *fd)
+{
+  for (;;)
+    {
+      CHECK (read (*(int *) fd, received, 30000) > 0);
+      sleep_ms (1000);
+    }
+}
+
+static void
+write_forever (void *fd)
+{
+  for (;;)
+    {
+      CHECK (write (*(int *) fd, data, LENGTH) > 0);
+    }
+}
+
+RARE (nonblocking_writer, 20, "a nonblocking write() doesn't wait for others")
+{
+  char name[40];
+  int fds[2];
+  CHECK (pipe (fds) == 0);
+  start_child (read_sometimes, &fds[0]);
+  start_child (write_forever, &fds[1]);
+  /* On Linux, processes that share a descriptor also share O_NONBLOCK. */
+  snprintf (name, sizeof name, "/proc/self/fd/%d", fds[1]);
+  int fd = open (name, O_WRONLY);
+  CHECK (fd >= 0 && fcntl (fd, F_SETFL, O_NONBLOCK) == 0);
+  for (double end = now () + 3000, begin; (begin = now ()) < end;)
+    {
+      write (fd, "x", 1);
+      CHECK (now () - begin < 600);
+    }
+}
+
+static void
 write_record (void *fd)
 {
   CHECK (write (*(int *) fd, "record", 6) == 6);

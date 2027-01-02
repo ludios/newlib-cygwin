@@ -6,6 +6,7 @@
 
 #ifdef __CYGWIN__
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/soundcard.h>
 
 /* How many bytes /dev/dsp plays or records per second, unless told otherwise */
@@ -118,6 +119,26 @@ use_dsp (void *fd)
   CHECK (write (*(int *) fd, sound, 100) == 100);
   CHECK (ioctl (*(int *) fd, SNDCTL_DSP_RESET, NULL) == 0);
   return NULL;
+}
+
+FIX (long_write, 30, "write() can get more than 4 GB, and takes what fits")
+{
+  const size_t sizes[] = { INT_MAX, 3ULL << 30, (4ULL << 30) + 4 };
+  audio_buf_info info;
+  /* A sparse file needs no memory. */
+  int file = open ("sound", O_RDWR | O_CREAT, 0600);
+  CHECK (ftruncate (file, sizes[2]) == 0);
+  void *long_sound = mmap (NULL, sizes[2], PROT_READ, MAP_SHARED, file, 0);
+  CHECK (long_sound != MAP_FAILED);
+  for (int i = 0; i < 3; i++)
+    {
+      int fd = open_dsp (O_WRONLY | O_NONBLOCK);
+      CHECK (write (fd, long_sound, 4) == 4);
+      ssize_t written = write (fd, long_sound, sizes[i]);
+      CHECK (ioctl (fd, SNDCTL_DSP_GETOSPACE, &info) == 0);
+      CHECK (written > 4 && written <= info.fragstotal * info.fragsize);
+      CHECK (ioctl (fd, SNDCTL_DSP_RESET, NULL) == 0 && close (fd) == 0);
+    }
 }
 
 FIX (invalid_pointers, 30, "invalid pointers don't crash the program")

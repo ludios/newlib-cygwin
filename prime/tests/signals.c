@@ -4,6 +4,7 @@
    in singlestep-*.c and signal-fork-handler.c.  */
 
 #include "test.h"
+#include <malloc.h>
 #include <sys/mman.h>
 
 static sigset_t
@@ -388,6 +389,51 @@ FIX (timer_attributes, 20,
   check_timer ();
   CHECK (timer_delete (timer) == 0);
 }
+
+FIX (new_timer, 20, "timer_gettime() returns 0 if nobody has set the timer")
+{
+  enum { TIMERS = 100 };
+  const struct itimerspec zero = { }, later = { { 1000, 0 }, { 1000, 0 } };
+  struct itimerspec time;
+  timer_t timers[TIMERS];
+  /* The second time, they get the memory of the first ones. */
+  for (int round = 0; round < 2; round++)
+    {
+      for (int i = 0; i < TIMERS; i++)
+	{
+	  CHECK (timer_create (CLOCK_MONOTONIC, NULL, &timers[i]) == 0);
+	  CHECK (timer_gettime (timers[i], &time) == 0);
+	  CHECK (memcmp (&time, &zero, sizeof time) == 0);
+	  CHECK (timer_settime (timers[i], 0, &later, &time) == 0);
+	  CHECK (memcmp (&time, &zero, sizeof time) == 0);
+	}
+      for (int i = 0; i < TIMERS; i++)
+	{
+	  CHECK (timer_delete (timers[i]) == 0);
+	}
+    }
+}
+
+#ifdef __CYGWIN__		/* glibc has no other mallinfo() anymore. */
+FIX (timer_memory, 30, "the threads of a timer don't leak memory")
+{
+  struct sigevent event = { .sigev_notify = SIGEV_THREAD,
+			    .sigev_value.sival_int = 7 };
+  event.sigev_notify_function = count_call;
+  start_timer (event, 2);
+  int before = 0;
+  for (int calls = 100; calls <= 600; calls += 500)
+    {
+      while (signals < calls)
+	{
+	  sleep_ms (1);
+	}
+      int used = mallinfo ().uordblks;
+      CHECK (before == 0 || used - before < 10000);
+      before = used;
+    }
+}
+#endif
 
 FIX (start_timer_often, 30,
      "timer_settime() doesn't hang if the signal is ignored")

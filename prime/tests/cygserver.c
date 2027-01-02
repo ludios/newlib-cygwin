@@ -799,6 +799,27 @@ FIX (restart, 20, "fork() keeps shared memory after a restart of cygserver")
 
 NTSTATUS NTAPI NtQuerySection (HANDLE, int, PVOID, SIZE_T, PSIZE_T);
 
+static void
+remove_segment_later (void *id)
+{
+  remove_segment (*(int *) id);
+}
+
+FIX (segment_memory, 20, "the memory of a removed segment isn't kept")
+{
+  struct shmid_ds status;
+  int before = 0;
+  start_server (NULL, NULL);
+  for (int i = 0; i < 12; i++)
+    {
+      int id = make_segment (IPC_PRIVATE, 0600);
+      CHECK (succeeds (start_child (remove_segment_later, &id)));
+      CHECK (shmctl (id, IPC_STAT, &status) == -1 && errno == EINVAL);
+      before = i == 1 ? count_handles () : before;
+    }
+  CHECK (count_handles () < before + 5);
+}
+
 FIX (exec_handles, 10, "programs don't inherit handles of shared memory")
 {
   char c;

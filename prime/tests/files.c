@@ -4,6 +4,7 @@
 #include "test.h"
 #include <aio.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/uio.h>
 
 #ifndef FALLOC_FL_KEEP_SIZE
@@ -532,10 +533,7 @@ FIX (long_transfers, 60, "a program can pass a buffer of more than 4 GB")
   struct aiocb aio = { .aio_fildes = fd, .aio_buf = memory, .aio_nbytes = size,
 		       .aio_offset = 4 };
   CHECK (aio_read (&aio) == 0);
-  while (aio_error (&aio) == EINPROGRESS)
-    {
-      sleep_ms (1);
-    }
+  wait_for (&aio);
   CHECK (aio_error (&aio) == 0 && aio_return (&aio) == 6);
 
   /* As much as fits into the pipe gets there. */
@@ -551,4 +549,14 @@ FIX (long_transfers, 60, "a program can pass a buffer of more than 4 GB")
   CHECK (read (fds[0], memory, size) == written);
   CHECK (memcmp (memory, data, written) == 0);
   CHECK (read (fds[0], memory, size) == -1 && errno == EAGAIN);
+
+#ifdef __CYGWIN__
+  fd = open ("/dev/null", O_WRONLY | O_TEXT);
+  CHECK (write (fd, memory, size) == 0x7ffff000);
+#endif
+
+  CHECK (socketpair (AF_UNIX, SOCK_STREAM, 0, fds) == 0);
+  CHECK (write (fds[0], "abcde", 5) == 5);
+  CHECK (readv (fds[1], &(struct iovec) { memory, size - 2 }, 1) == 5);
+  CHECK (memcmp (memory, "abcde", 5) == 0);
 }
