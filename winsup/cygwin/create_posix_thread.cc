@@ -326,7 +326,7 @@ create_posix_thread (LPTHREAD_START_ROUTINE thread_func, PVOID thread_arg,
       /* Reserve stack. */
       real_stackaddr = thr_alloc.alloc (real_stacksize);
       if (!real_stackaddr)
-	return NULL;
+	goto err;
       /* Set up committed region.  We set up the stack like the OS does,
 	 with a reserved region, the guard pages, and a commited region.
 	 We commit the stack commit size from the executable header, but
@@ -374,12 +374,14 @@ create_posix_thread (LPTHREAD_START_ROUTINE thread_func, PVOID thread_arg,
 			 thread_id);
 
 err:
-  if (!thread && real_stackaddr)
+  if (!thread)
     {
       /* Don't report the wrong error even though VirtualFree is very unlikely
 	 to fail. */
       DWORD err = GetLastError ();
-      VirtualFree (real_stackaddr, 0, MEM_RELEASE);
+      if (real_stackaddr)
+	VirtualFree (real_stackaddr, 0, MEM_RELEASE);
+      cfree (wrapper_arg);
       SetLastError (err);
     }
   return thread;
