@@ -8,6 +8,9 @@
 #include <alloca.h>
 #include <grp.h>
 #include <pwd.h>
+#ifdef __CYGWIN__
+#include <sys/msg.h>
+#endif
 
 /* Fill the stack with something that looks like the begin of a SID. */
 static void __attribute__ ((noinline))
@@ -242,5 +245,51 @@ FIX (no_home, 30, "\"db_home: /%H/cygwin\" is ignored for users without a home")
   make_cygwin ();
   write_file ("etc/nsswitch.conf", "db_home: /%H/cygwin\n");
   run_inside ("no_home");
+}
+
+/* A process only asks cygserver for users if cygserver was there when the
+   first of its parents started. */
+INSIDE (cygserver_runs)
+{
+  int queue = msgget (IPC_PRIVATE, 0600);
+  CHECK (queue >= 0 || errno == ENOSYS);
+  if (queue < 0)
+    {
+      _exit (SKIPPED);
+    }
+  CHECK (msgctl (queue, IPC_RMID, NULL) == 0);
+}
+
+INSIDE (long_names)
+{
+  enum { MAX = 5000 };
+  char name[MAX + 1];
+  CHECK (getpwuid (getuid ()) && getgrgid (getgid ()));
+  for (int length = 200; length <= MAX; length += length < 300 ? 1 : 500)
+    {
+      memset (name, 'a', length);
+      name[length] = 0;
+      CHECK (!getpwnam (name));
+      CHECK (!getgrnam (name));
+    }
+}
+
+FIX (long_names, 60, "cygserver isn't asked for names that are too long")
+{
+  make_cygwin ();
+  CHECK (system ("cp /usr/sbin/cygserver.exe bin") == 0);
+  start_inside ("bin\\cygserver.exe -E -Y");
+  double end = now () + 20000;
+  int status;
+  while ((status = status_inside ("cygserver_runs")) == SKIPPED)
+    {
+      if (now () > end)
+	{
+	  SKIP ("cygserver doesn't start");
+	}
+      sleep_ms (100);
+    }
+  CHECK (status == PASSED);
+  run_inside ("long_names");
 }
 #endif

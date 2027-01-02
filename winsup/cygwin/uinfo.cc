@@ -2850,7 +2850,8 @@ client_request_pwdgrp::client_request_pwdgrp (fetch_user_arg_t &arg, bool group)
   switch (arg.type)
     {
     case SID_arg:
-      RtlCopySid (sizeof (DBGSID), (PSID) &_parameters.in.arg.sid, *arg.sid);
+      RtlCopySid (sizeof _parameters.in.arg, (PSID) &_parameters.in.arg,
+		  *arg.sid);
       len = RtlLengthSid (*arg.sid);
       break;
     case NAME_arg:
@@ -2880,9 +2881,11 @@ pwdgrp::fetch_account_from_cygserver (fetch_user_arg_t &arg)
 	cygheap->pg.nss_disable_cygserver_caching ();
       return NULL;
     }
-  if (!request.line ())
+  const char *line = request.line ();
+  /* Don't rely on cygserver having terminated the line. */
+  if (!line || strnlen (line, request.msglen ()) == request.msglen ())
     return NULL;
-  return cstrdup (request.line ());
+  return cstrdup (line);
 }
 
 void *
@@ -2902,6 +2905,9 @@ pwdgrp::add_account_from_cygserver (cygpsid &sid)
 void *
 pwdgrp::add_account_from_cygserver (const char *name)
 {
+  /* Cygserver has no room for a longer name. */
+  if (strlen (name) > UNLEN)
+    return NULL;
   fetch_user_arg_t arg;
   arg.type = NAME_arg;
   arg.name = name;
