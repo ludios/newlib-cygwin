@@ -474,19 +474,19 @@ mmap_record::map_pages (SIZE_T len, int new_prot, off_t off)
      MAP_FIXED not given.  Moreover, we know when this function is
      called that this record contains enough unused pages starting at
      off to satisfy the request. */
-  DWORD old_prot;
   debug_printf ("map_pages (fd=%d, len=%lu, new_prot=%y)", get_fd (), len,
 		new_prot);
   len = PAGE_CNT (len);
 
+  /* unmap_pages has decommitted them, so they are filled with zeros again. */
   if (!noreserve ()
-      && !VirtualProtect (get_address ()
-			  + off * wincap.allocation_granularity (),
-			  len * wincap.allocation_granularity (),
-			  ::gen_protect (new_prot, get_flags ()),
-			  &old_prot))
+      && !VirtualAlloc (get_address ()
+			+ off * wincap.allocation_granularity (),
+			len * wincap.allocation_granularity (),
+			MEM_COMMIT,
+			::gen_protect (new_prot, get_flags ())))
     {
-      __seterrno ();
+      set_errno (ENOMEM);
       return false;
     }
 
@@ -501,9 +501,11 @@ mmap_record::map_pages (caddr_t addr, SIZE_T len, int new_prot)
   debug_printf ("map_pages (addr=%p, len=%lu, new_prot=%y)", addr, len,
 		new_prot);
   DWORD old_prot;
+  DWORD new_protect = ::gen_protect (new_prot, get_flags ());
   off_t off = addr - get_address ();
   off /= wincap.allocation_granularity ();
   len = PAGE_CNT (len);
+  SIZE_T size = len * wincap.allocation_granularity ();
   /* VirtualProtect can only be called on committed pages, so it's not
      clear how to change protection in the noreserve case.  In this
      case we will therefore require that the pages are unmapped, in
@@ -518,14 +520,32 @@ mmap_record::map_pages (caddr_t addr, SIZE_T len, int new_prot)
 	    return false;
 	  }
     }
-  else if (!VirtualProtect (get_address ()
-			    + off * wincap.allocation_granularity (),
-			    len * wincap.allocation_granularity (),
-			    ::gen_protect (new_prot, get_flags ()),
-			    &old_prot))
+  /* New memory has to be filled with zeros, whether the pages were still in
+     use or not. */
+  else if (priv ())
     {
-      __seterrno ();
-      return false;
+      if (!VirtualFree (addr, size, MEM_DECOMMIT)
+	  || !VirtualAlloc (addr, size, MEM_COMMIT, new_protect))
+	{
+	  set_errno (ENOMEM);
+	  return false;
+	}
+    }
+  else
+    {
+      /* Windows can't replace a part of shared memory.  If other processes
+	 still have the old mapping, they get the zeros, too. */
+      if (!VirtualProtect (addr, size, PAGE_READWRITE, &old_prot))
+	{
+	  __seterrno ();
+	  return false;
+	}
+      memset (addr, 0, size);
+      if (!VirtualProtect (addr, size, new_protect, &old_prot))
+	{
+	  __seterrno ();
+	  return false;
+	}
     }
   for (; len-- > 0; ++off)
     MAP_SET (off);
@@ -536,24 +556,27 @@ bool
 mmap_record::unmap_pages (caddr_t addr, SIZE_T len)
 {
   DWORD old_prot;
-  SIZE_T off = addr - get_address ();
-  if (noreserve ()
-      && !VirtualFree (get_address () + off, len, MEM_DECOMMIT))
-    debug_printf ("VirtualFree in unmap_pages () failed, %E");
-  else if (!VirtualProtect (get_address () + off, len, PAGE_NOACCESS,
-			    &old_prot))
-    debug_printf ("VirtualProtect in unmap_pages () failed, %E");
-
-  off /= wincap.allocation_granularity ();
-  len = PAGE_CNT (len);
-  for (; len-- > 0; ++off)
+  SIZE_T off = (addr - get_address ()) / wincap.allocation_granularity ();
+  for (SIZE_T cnt = PAGE_CNT (len); cnt-- > 0; ++off)
     MAP_CLR (off);
-  /* Return TRUE if all pages are free'd which may result in unmapping
-     the whole chunk. */
-  for (len = MAPSIZE (PAGE_CNT (get_len ())); len > 0; )
-    if (page_map[--len])
-      return false;
-  return true;
+
+  /* Return TRUE if all pages are free'd, so the caller has to unmap the
+     whole chunk.  Otherwise make these pages inaccessible.  If they are
+     private anonymous memory, also give them back to the system. */
+  bool in_use = false;
+  for (SIZE_T cnt = MAPSIZE (PAGE_CNT (get_len ())); cnt > 0 && !in_use; )
+    in_use = page_map[--cnt] != 0;
+  if (!in_use)
+    return true;
+
+  if (anonymous () && priv ())
+    {
+      if (!VirtualFree (addr, len, MEM_DECOMMIT))
+	debug_printf ("VirtualFree in unmap_pages () failed, %E");
+    }
+  else if (!VirtualProtect (addr, len, PAGE_NOACCESS, &old_prot))
+    debug_printf ("VirtualProtect in unmap_pages () failed, %E");
+  return false;
 }
 
 int
@@ -644,10 +667,12 @@ mmap_list::try_map (void *addr, size_t len, int new_prot, int flags, off_t off)
     {
       /* If MAP_FIXED isn't given, try to satisfy this mapping request
 	 by recycling unmapped pages in the chunk of an existing
-	 mapping. */
+	 mapping.  Don't do that with shared memory: other processes
+	 may still use these pages. */
       SIZE_T plen = PAGE_CNT (len);
       LIST_FOREACH (rec, &recs, mr_next)
-	if ((off = rec->find_unused_pages (plen)) != (off_t) -1
+	if (rec->priv ()
+	    && (off = rec->find_unused_pages (plen)) != (off_t) -1
 	    && rec->compatible_flags (flags))
 	  break;
       if (rec)
@@ -1306,7 +1331,10 @@ mprotect (void *addr, size_t len, int prot)
 	    ret = VirtualProtect (u_addr, u_len, new_prot, &old_prot);
 	  if (!ret)
 	    {
-	      __seterrno ();
+	      if (GetLastError () == ERROR_INVALID_ADDRESS)
+		set_errno (ENOMEM);	/* munmap has removed some pages. */
+	      else
+		__seterrno ();
 	      break;
 	    }
 	}
@@ -1866,9 +1894,14 @@ fixup_mmaps_after_fork (HANDLE parent)
 				 "address %p, %E", address);
 		  return -1;
 		}
-	      /* Just skip reserved pages. */
+	      /* Just skip reserved pages.  If munmap has decommitted them,
+		 they must not be accessible in the child either. */
 	      if (mbi.State == MEM_RESERVE)
-		continue;
+		{
+		  if (rec->priv ())
+		    VirtualFree (address, mbi.RegionSize, MEM_DECOMMIT);
+		  continue;
+		}
 	      /* Copy-on-write pages must be copied to the child to circumvent
 		 a strange notion how copy-on-write is supposed to work. */
 	      if (rec->priv ())

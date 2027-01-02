@@ -226,6 +226,103 @@ TEST (parts, 60, "parts of mappings can be unmapped and protected")
     }
 }
 
+/* Map anonymous memory. */
+static char *
+map_memory (int pages, int flags)
+{
+  return map (pages, PROT_READ | PROT_WRITE, flags | MAP_ANONYMOUS, -1, 0);
+}
+
+/* Cygwin's mmap() reuses the unmapped part, and its malloc() calls mmap(). */
+FIX (empty_memory, 60, "new memory is empty after munmap() of a part")
+{
+  char *memory = map_memory (32, MAP_PRIVATE);
+  memset (memory, 'x', 32 * PAGE);
+  CHECK (munmap (memory + 16 * PAGE, 16 * PAGE) == 0);
+  CHECK (is_filled (map_memory (1, MAP_PRIVATE), 0));
+  char *allocated = calloc (8, PAGE);
+  for (int i = 0; i < 7; i++)
+    {
+      CHECK (is_filled (allocated + i * PAGE, 0));
+    }
+  CHECK (is_filled (memory, 'x') && is_filled (memory + 15 * PAGE, 'x'));
+}
+
+FIX (replaced_memory, 60, "MAP_FIXED replaces memory with empty memory")
+{
+  static const int types[] = { MAP_PRIVATE, MAP_SHARED };
+  for (int i = 0; i < 2; i++)
+    {
+      int flags = types[i] | MAP_ANONYMOUS | MAP_FIXED;
+      char *memory = map_memory (4, types[i]);
+      memset (memory, 'x', 4 * PAGE);
+      CHECK (mprotect (memory + PAGE, PAGE, PROT_READ) == 0);
+      CHECK (munmap (memory + 2 * PAGE, PAGE) == 0);
+      CHECK (mmap (memory + PAGE, 2 * PAGE, PROT_READ | PROT_WRITE, flags, -1,
+		   0) == memory + PAGE);
+      CHECK (is_filled (memory, 'x') && is_filled (memory + PAGE, 0));
+      CHECK (is_filled (memory + 2 * PAGE, 0));
+      CHECK (is_filled (memory + 3 * PAGE, 'x'));
+      CHECK (touch (memory + PAGE, true) == 0);
+      CHECK (touch (memory + 2 * PAGE, true) == 0);
+      CHECK (mmap (memory, PAGE, PROT_NONE, flags, -1, 0) == memory);
+      CHECK (touch (memory, false) == SIGSEGV);
+      CHECK (mprotect (memory, PAGE, PROT_READ) == 0);
+      CHECK (is_filled (memory, 0));
+    }
+}
+
+FIX (shared_by_others, 60, "new shared memory isn't that of a child")
+{
+  int fds[2];
+  char *shared = map_memory (2, MAP_SHARED), c;
+  CHECK (pipe (fds) == 0);
+  pid_t pid = fork ();
+  CHECK (pid >= 0);
+  if (pid == 0)
+    {
+      CHECK (close (fds[1]) == 0 && read (fds[0], &c, 1) == 0);
+      memset (shared + PAGE, 'x', PAGE);
+      _exit (0);
+    }
+  CHECK (munmap (shared + PAGE, PAGE) == 0);
+  char *new = map_memory (1, MAP_SHARED);
+  CHECK (close (fds[0]) == 0 && close (fds[1]) == 0);
+  CHECK (succeeds (pid));
+  CHECK (is_filled (new, 0));
+}
+
+static void
+check_hole (void *memory)
+{
+  char *pages = memory;
+  CHECK (is_filled (pages, 'x') && is_filled (pages + 3 * PAGE, 'x'));
+  CHECK (touch (pages + PAGE, false) == SIGSEGV);
+  CHECK (touch (pages + 2 * PAGE, true) == SIGSEGV);
+  CHECK (touch (pages + 3 * PAGE, true) == 0);
+}
+
+TEST (hole_after_fork, 60, "a child doesn't get memory that isn't mapped")
+{
+  static const int types[] = { MAP_PRIVATE, MAP_SHARED };
+  for (int i = 0; i < 2; i++)
+    {
+      char *memory = map_memory (4, types[i]);
+      memset (memory, 'x', 4 * PAGE);
+      CHECK (munmap (memory + PAGE, 2 * PAGE) == 0);
+      CHECK (succeeds (start_child (check_hole, memory)));
+      check_hole (memory);
+    }
+}
+
+FIX (protect_hole, 60, "mprotect() fails for memory that isn't mapped")
+{
+  char *memory = map_memory (3, MAP_PRIVATE);
+  CHECK (munmap (memory + PAGE, PAGE) == 0);
+  CHECK (mprotect (memory, 3 * PAGE, PROT_READ) == -1 && errno == ENOMEM);
+  CHECK (touch (memory + PAGE, false) == SIGSEGV);
+}
+
 TEST (execute, 60, "code in a mapped file can run if the file is executable")
 {
   static const unsigned char code[] = {
