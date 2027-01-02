@@ -220,14 +220,17 @@ shmat (int shmid, const void *shmaddr, int shmflg)
 				    sizeof sbi, NULL);
   if (NT_SUCCESS (status))
     {
-      SIZE_T viewsize = sbi.MaximumSize.QuadPart;
-      /* alloc only looks for a free address, so let only one thread do it. */
-      SLIST_LOCK ();
-      ptr = attach_va ?: mmap_alloc.alloc (NULL, viewsize, false);
-      status = NtMapViewOfSection (hdl, NtCurrentProcess (), &ptr, 0, viewsize,
-				   NULL, &viewsize, ViewShare, MEM_TOP_DOWN,
-				   access);
-      SLIST_UNLOCK ();
+      /* alloc only looks for a free address, and another thread might take it,
+	 e.g. in mmap(). */
+      do
+	{
+	  SIZE_T viewsize = sbi.MaximumSize.QuadPart;
+	  ptr = attach_va ?: mmap_alloc.alloc (NULL, viewsize, false);
+	  status = NtMapViewOfSection (hdl, NtCurrentProcess (), &ptr, 0,
+				       viewsize, NULL, &viewsize, ViewShare,
+				       MEM_TOP_DOWN, access);
+	}
+      while (status == STATUS_CONFLICTING_ADDRESSES && !attach_va);
     }
   if (!NT_SUCCESS (status))
     {
