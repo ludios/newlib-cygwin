@@ -917,10 +917,10 @@ env_sort (const void *a, const void *b)
 char *
 getwinenveq (const char *name, size_t namelen, int x)
 {
-  WCHAR name0[namelen - 1];
+  WCHAR name0[namelen];
   WCHAR valbuf[32768]; /* Max size of an env.var including trailing '\0'. */
 
-  name0[sys_mbstowcs (name0, sizeof name0, name, namelen - 1)] = L'\0';
+  sys_mbstowcs (name0, namelen, name, namelen - 1);
   int totlen = GetEnvironmentVariableW (name0, valbuf, 32768);
   if (totlen > 0)
     {
