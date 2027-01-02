@@ -101,6 +101,18 @@ FIX (loop_before_parent, 10, "a symlink that leads to itself has no parent")
   CHECK (stat ("file/foo/..", &st) == -1 && errno == ENOTDIR);
 }
 
+FIX (long_disk_name, 10, "a disk's name can't have 256 characters or more")
+{
+  for (int length = 256; length < 4000; length += length / 4)
+    {
+      char path[PATH_MAX] = "/dev/disk/by-id/";
+      struct stat st;
+      memset (path + strlen (path), 'a', length);
+      CHECK (stat (path, &st) == -1);
+      CHECK (errno == ENAMETOOLONG || errno == ENOENT);
+    }
+}
+
 #ifdef __CYGWIN__
 /* Return the absolute path for functions of Windows. */
 static wchar_t *

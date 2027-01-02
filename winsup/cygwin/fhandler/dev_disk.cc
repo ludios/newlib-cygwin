@@ -337,7 +337,8 @@ partition_to_label_or_uuid(bool uuid, const UNICODE_STRING *drive_uname,
       int len = sanitize_label_string (ffvi->VolumeLabel);
       if (!len)
 	return false;
-      __small_sprintf (name, "%W", ffvi->VolumeLabel);
+      /* Leave room for the "#N" of duplicates. */
+      sys_wcstombs (name, NAME_MAX - 4, ffvi->VolumeLabel);
     }
   return true;
 }
@@ -711,6 +712,13 @@ fhandler_dev_disk::init_dev_disk ()
   if (!loc_is_link)
     return;
 
+  const char *name = path + dirlen + 1;
+  if (strlen (name) > NAME_MAX)
+    {
+      loc = invalid_loc;
+      return;
+    }
+
   /* Check whether "/dev/disk/by-.../LINK" exists. */
   by_id_entry *table;
   int table_size = get_by_id_table (table, loc);
@@ -721,7 +729,7 @@ fhandler_dev_disk::init_dev_disk ()
     }
 
   by_id_entry key;
-  strcpy (key.name, path + dirlen + 1);
+  strcpy (key.name, name);
   const void *found = bsearch (&key, table, table_size, sizeof (*table),
 			       by_id_compare_name);
   if (found)
