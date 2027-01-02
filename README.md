@@ -126,10 +126,10 @@ This needs Docker, and nothing else. It takes a few minutes the first time, and 
 ## 2. Install it, on Windows
 
 1. Copy the directory `dist/` to the Windows machine.
-2. Close all Cygwin programs, also mintty.
+2. Close all Cygwin programs, also mintty. Stop the services that use Cygwin, e.g. `cygserver` or `sshd`.
 3. Double-click `install.cmd` in `dist/`. It asks for administrator rights.
 
-The script finds your Cygwin by itself, whether it is in `C:\cygwin64`, `C:\cygwin`, or elsewhere. If it doesn't, give it the directory: `install.cmd D:\cygwin64`. It shows which programs still use Cygwin, if any, and can end them. It keeps the files that it replaces, and puts the DLL back by itself if Cygwin programs don't start with the new one. If you use `cygserver` as a service, start it again afterwards.
+The script finds your Cygwin by itself, whether it is in `C:\cygwin64`, `C:\cygwin`, or elsewhere. If it doesn't, give it the directory: `install.cmd D:\cygwin64`. It shows which programs still use Cygwin, if any, and can end them. It keeps the files that it replaces, and puts them back by itself if Cygwin programs don't start with the new DLL. Afterwards, start your services again.
 
 To check that the fixes work on your Windows, run `test/run-all` from `dist/` in a Cygwin terminal. It takes about 6 minutes. The most important part is `test/pty`, which takes about a minute. The other tests need a Windows VM: `./test-dll -h` tells about them. On Windows versions before 10 1809, some of the tests with Windows programs fail, and before 10 1803, the two of the speed of output, too.
 
@@ -137,7 +137,7 @@ To check which DLL you have, run `uname -r`. For this one, it prints something l
 
 ## Undo it
 
-Close all Cygwin programs, then double-click `undo.cmd` in `dist/`. It puts back the files that the last installation replaced: `bin\cygwin1-previous.dll`, `bin\setfacl-previous.exe` and `usr\sbin\cygserver-previous.exe`. If Cygwin's setup has installed a newer DLL since then, it asks first. To get the official files instead, reinstall the package `cygwin` with Cygwin's setup.
+Close all Cygwin programs and stop the services as above, then double-click `undo.cmd` in `dist/`. It puts back the files that the last installation replaced: `bin\cygwin1-previous.dll`, `bin\setfacl-previous.exe` and `usr\sbin\cygserver-previous.exe`. If Cygwin's setup has installed a newer DLL since then, it asks first. To get the official files instead, reinstall the package `cygwin` with Cygwin's setup.
 
 ## Later
 

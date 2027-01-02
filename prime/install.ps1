@@ -11,8 +11,8 @@ param([string] $Root, [switch] $Undo)
 
 $ErrorActionPreference = 'Stop'
 
-# The programs that come with the DLL, and where they belong
-$Programs = 'usr\sbin\cygserver.exe', 'bin\setfacl.exe'
+# What this script installs, and where it belongs
+$Files = 'bin\cygwin1.dll', 'bin\setfacl.exe', 'usr\sbin\cygserver.exe'
 
 # Returns the directories of the installed Cygwins: what Cygwin's setup noted in
 # the registry, and the usual ones.
@@ -61,7 +61,7 @@ function Read-Dll([string] $path) {
     [pscustomobject] @{ Is64 = $machine -eq 0x8664; Api = $api }
 }
 
-# Tells whether some process uses the DLL at $path. Windows doesn't let anyone
+# Tells whether some process uses the file at $path. Windows doesn't let anyone
 # open such a file for writing.
 function Test-InUse([string] $path) {
     try {
@@ -72,7 +72,7 @@ function Test-InUse([string] $path) {
     }
 }
 
-# Returns once no process uses the DLL at $path.
+# Returns once no process uses the file at $path.
 function Wait-UntilUnused([string] $path) {
     while (Test-InUse $path) {
         $users = @(Get-Process | Where-Object { $_.Modules.FileName -contains $path })
@@ -112,31 +112,6 @@ function Copy-Contents([string] $from, [string] $to) {
     [IO.File]::Copy($from, $to, $true)
 }
 
-# Returns where the file at $path is kept while ours is installed.
-function Get-Backup([string] $path) {
-    $path -replace '(\.\w+)$', '-previous$1'
-}
-
-# Installs our $Programs in $root, or with $undo, puts the previous ones back. An
-# old DLL works with them, too, so it doesn't matter if this fails halfway.
-function Install-Programs([string] $root, [bool] $undo) {
-    foreach ($program in $Programs) {
-        $installed = "$root\$program"
-        $backup    = Get-Backup $installed
-        $ours      = "$PSScriptRoot\$(Split-Path -Leaf $program)"
-        $new       = if ($undo) { $backup } else { $ours }
-        if (-not (Test-Path $installed) -or -not (Test-Path $new) -or (Test-Same $installed $new)) {
-            continue
-        }
-        Write-Host "Installing $new as $installed"
-        Wait-UntilUnused $installed
-        if (-not $undo) {
-            Copy-Contents $installed $backup
-        }
-        Copy-Contents $new $installed
-    }
-}
-
 # Returns the version that uname.exe in $bin prints. Throws if it doesn't run.
 function Get-RunningVersion([string] $bin) {
     $version = & "$bin\uname.exe" -srv
@@ -146,51 +121,67 @@ function Get-RunningVersion([string] $bin) {
     $version
 }
 
-# Installs our DLL in $bin, or with $undo, puts the previous one back. Returns
-# false if the user doesn't want that.
-function Install-Dll([string] $bin, [bool] $undo) {
-    $installed = "$bin\cygwin1.dll"
-    $backup    = Get-Backup $installed
-    $ours      = "$PSScriptRoot\cygwin1.dll"
-    $new       = if ($undo) { $backup } else { $ours }
-    foreach ($file in $installed, $new) {
+# Installs our $Files in $root, or with $undo, puts back those that the last
+# installation replaced.
+function Install-Files([string] $root, [bool] $undo) {
+    $all = foreach ($file in $Files) {
+        $installed = "$root\$file"
+        $backup    = $installed -replace '(\.\w+)$', '-previous$1'
+        $ours      = "$PSScriptRoot\$(Split-Path -Leaf $file)"
+        [pscustomobject] @{
+            Installed = $installed
+            Backup    = $backup
+            Ours      = $ours
+            New       = if ($undo) { $backup } else { $ours }
+        }
+    }
+    $dll = $all[0]
+    foreach ($file in @($dll.Installed) + @(if ($undo) { $dll.Backup } else { $all.Ours })) {
         if (-not (Test-Path $file)) {
             throw "$file does not exist."
         }
     }
-    if (Test-Same $installed $new) {
-        Write-Host "$installed is this DLL already."
-        return $true
+    # Leave programs alone that aren't installed, or weren't back then.
+    $present = $all | Where-Object { Test-Path $(if ($undo) { $_.Backup } else { $_.Installed }) }
+    $changed = @($present | Where-Object {
+        -not (Test-Path $_.Installed) -or -not (Test-Same $_.Installed $_.New) })
+    if (-not $changed) {
+        Write-Host "$root has these files already."
+        return
     }
+
     if (-not $undo) {
-        Assert-Replaceable $installed $new
-    } elseif (-not (Test-Same $installed $ours)) {
-        Write-Host "$installed isn't the DLL in $PSScriptRoot. Maybe Cygwin's setup has updated it."
+        Assert-Replaceable $dll.Installed $dll.Ours
+    } elseif (-not (Test-Same $dll.Installed $dll.Ours)) {
+        Write-Host "$($dll.Installed) isn't the DLL in $PSScriptRoot. Maybe Cygwin's setup has updated it."
         if ((Read-Host 'Type y and press Enter to put back the previous one anyway') -ne 'y') {
-            return $false
+            return
         }
     }
-    Write-Host "Installing $new as $installed"
-    Wait-UntilUnused $installed
+    $changed | Where-Object { Test-Path $_.Installed } | ForEach-Object { Wait-UntilUnused $_.Installed }
     if (-not $undo) {
-        Copy-Contents $installed $backup
+        # Keep the files of one installation together, also those that don't change.
+        $all.Backup | Where-Object { Test-Path $_ } | Remove-Item
+        $present | ForEach-Object { Copy-Contents $_.Installed $_.Backup }
     }
     try {
-        Copy-Contents $new $installed
-        Get-RunningVersion $bin | Out-Null
+        foreach ($file in $changed) {
+            Write-Host "Installing $($file.New) as $($file.Installed)"
+            Copy-Contents $file.New $file.Installed
+        }
+        $version = Get-RunningVersion "$root\bin"
     } catch {
         if ($undo) {
             throw "$_ Reinstall the package `"cygwin`" with Cygwin's setup."
         }
-        Copy-Contents $backup $installed
-        throw "$_ So the previous one is back."
+        $changed | ForEach-Object { Copy-Contents $_.Backup $_.Installed }
+        throw "$_ So the previous files are back."
     }
-    return $true
+    Write-Host "Done. This Cygwin is now: $version" -ForegroundColor Green
 }
 
 function Main {
     $Root = Select-Root $Root
-    $bin  = "$Root\bin"
 
     $me = [Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()
     if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -203,10 +194,7 @@ function Main {
         exit
     }
 
-    if (Install-Dll $bin $Undo) {
-        Install-Programs $Root $Undo
-        Write-Host "Done. This Cygwin is now: $(Get-RunningVersion $bin)" -ForegroundColor Green
-    }
+    Install-Files $Root $Undo
 }
 
 try {
