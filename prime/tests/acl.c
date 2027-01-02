@@ -483,4 +483,37 @@ FIX (two_entries_of_owner, 30, "chmod() works if a group owns a file, twice")
   CHECK (chmod ("file", 0640) == 0);
   CHECK (mode_of ("file") == 0640);
 }
+
+/* ---- Text ---- */
+
+/* Return the text of an ACL with so many entries. */
+static char *
+make_text (int count)
+{
+  char *text = malloc (count * 7 + 1), *end = text;
+  CHECK (text);
+  *text = 0;
+  for (int i = 0; i < count; i++)
+    {
+      end = stpcpy (end, i ? ",u::rwx" : "u::rwx");
+    }
+  return text;
+}
+
+static void *
+read_long_text (void *unused UNUSED)
+{
+  acl_t acl = acl_from_text (make_text (MAX_ACL_ENTRIES));
+  CHECK (acl && acl_entries (acl) == MAX_ACL_ENTRIES);
+  CHECK (!acl_from_text (make_text (MAX_ACL_ENTRIES + 1)) && errno == ENOMEM);
+  CHECK (!acl_from_text (make_text (9000)) && errno == ENOMEM);
+  return NULL;
+}
+
+/* In a new thread, nothing that Cygwin needs follows the buffer. */
+FIX (long_text, 30, "acl_from_text() refuses a text with too many entries")
+{
+  read_long_text (NULL);
+  CHECK (ends (start_thread (read_long_text, NULL), 20000));
+}
 #endif

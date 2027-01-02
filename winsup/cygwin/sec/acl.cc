@@ -1956,6 +1956,11 @@ __aclfromtext (const char *acltextp, int *aclcnt, bool posix)
        bufp;
        bufp = strtok_r (NULL, delim, &lasts))
     {
+      if (pos >= MAX_ACL_ENTRIES)
+	{
+	  set_errno (ENOMEM);
+	  return NULL;
+	}
       /* Handle default acl entries only for Solaris ACLs. */
       if (!posix && _CMP (default_s))
 	{
