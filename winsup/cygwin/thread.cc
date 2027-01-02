@@ -434,13 +434,14 @@ pthread::pthread ():verifyable_object (PTHREAD_MAGIC), win32_obj_id (0),
 
 pthread::~pthread ()
 {
+  /* First, as another thread could be suspending the threads in the list. */
+  if (this != pthread_null::get_null_pthread ())
+    threads.remove (this);
+
   if (win32_obj_id)
     CloseHandle (win32_obj_id);
   if (cancel_event)
     CloseHandle (cancel_event);
-
-  if (this != pthread_null::get_null_pthread ())
-    threads.remove (this);
 }
 
 bool
