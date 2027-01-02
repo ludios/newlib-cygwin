@@ -11,6 +11,15 @@
 
 #ifdef __CYGWIN__
 
+/* Create an executable file. */
+static void
+write_program (const char *name, const char *text)
+{
+  FILE *file = fopen (name, "w");
+  CHECK (file && fputs (text, file) >= 0 && fclose (file) == 0);
+  CHECK (chmod (name, 0755) == 0);
+}
+
 static bool
 is_impersonated (void)
 {
@@ -53,6 +62,23 @@ FIX (keep_user, 20, "after seteuid(), a process is still that user when it has"
   CHECK (close (fd) == 0);
   CHECK (execv ("./invalid.exe", args) == -1);
   CHECK (is_impersonated ());
+}
+
+FIX (not_in_path, 10, "spawnlp() doesn't look for a program in the current"
+     " directory")
+{
+  const char *args[] = { "program", NULL };
+  write_program ("program", "#!/bin/sh\nexit 7\n");
+  CHECK (spawnl (_P_WAIT, "./program", "program", NULL) == 7 << 8);
+  CHECK (spawnvp (_P_WAIT, "program", args) == -1 && errno == ENOENT);
+  CHECK (spawnlp (_P_WAIT, "program", "program", NULL) == -1
+	 && errno == ENOENT);
+  CHECK (spawnlpe (_P_WAIT, "program", "program", NULL, environ) == -1
+	 && errno == ENOENT);
+
+  CHECK (setenv ("PATH", "/bin:.", 1) == 0);
+  CHECK (spawnlp (_P_WAIT, "program", "program", NULL) == 7 << 8);
+  CHECK (spawnlpe (_P_WAIT, "program", "program", NULL, environ) == 7 << 8);
 }
 
 #endif

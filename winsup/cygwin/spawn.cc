@@ -1033,7 +1033,8 @@ spawnlp (int mode, const char *file, const char *arg0, ...)
 
   va_end (args);
 
-  return spawnve (mode | _P_PATH_TYPE_EXEC, find_exec (file, buf),
+  return spawnve (mode | _P_PATH_TYPE_EXEC,
+		  find_exec (file, buf, "PATH", FE_NNF) ?: "",
 		  (char * const *) argv, environ);
 }
 
@@ -1057,7 +1058,8 @@ spawnlpe (int mode, const char *file, const char *arg0, ...)
   envp = va_arg (args, const char * const *);
   va_end (args);
 
-  return spawnve (mode | _P_PATH_TYPE_EXEC, find_exec (file, buf),
+  return spawnve (mode | _P_PATH_TYPE_EXEC,
+		  find_exec (file, buf, "PATH", FE_NNF) ?: "",
 		  (char * const *) argv, envp);
 }
 
