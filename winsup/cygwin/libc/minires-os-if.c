@@ -31,11 +31,53 @@ details. */
 #undef DELETE
 
 /***********************************************************************
+ * get_windows_name: Undo the escapes like \. in a name for Windows, which
+   doesn't understand them. Return -1 if it is invalid, or if a label contains
+   a dot or a 0, because Windows can't look that up.
+ ***********************************************************************/
+
+static int get_windows_name(const char * name, char * ptr, int length)
+{
+  int c;
+
+  while (*name) {
+    if (*name == '.')
+      c = *name++;
+    else if ((c = minires_get_label_char(&name)) <= 0 || c == '.')
+      return -1;
+    if (--length < 1)
+      return -1;
+    *ptr++ = c;
+  }
+  *ptr = 0;
+  return 0;
+}
+
+/***********************************************************************
+ * comp_windows_name: dn_comp for a name from Windows, which doesn't escape
+   anything, so that a backslash is part of the name
+ ***********************************************************************/
+
+static int comp_windows_name(const char * name, unsigned char * ptr, int length,
+			     unsigned char ** dnptrs, unsigned char ** lastdnptr)
+{
+  char escaped[MAXDNAME], * eptr = escaped;
+
+  for (; *name && eptr < &escaped[sizeof(escaped) - 2]; name++) {
+    if (*name == '\\')
+      *eptr++ = '\\';
+    *eptr++ = *name;
+  }
+  *eptr = 0;
+  return dn_comp(escaped, ptr, length, dnptrs, lastdnptr);
+}
+
+/***********************************************************************
  * write_record: Translates a Windows DNS record into a compressed record
  ***********************************************************************/
 
 #define PUTDOMAIN(d,p)\
- {int res = dn_comp(d, p, EndPtr - p, dnptrs, lastdnptr); p += res < 0 ? (int) strlen(d) : res; }
+ {int res = comp_windows_name(d, p, EndPtr - p, dnptrs, lastdnptr); p += res < 0 ? (int) strlen(d) : res; }
 
 static unsigned char * write_record(unsigned char * ptr, PDNS_RECORD rr,
 				    unsigned char * EndPtr,
@@ -190,6 +232,7 @@ static int cygwin_query(res_state statp, const char * DomName, int Class, int Ty
   DWORD section;
   int len, counts[4] = {0, 0, 0, 0}, debug = statp->options & RES_DEBUG;
   unsigned char * dnptrs[256], * ptr;
+  char name[MAXDNAME];
   unsigned short Id = 0;
 
   dnptrs[0] = AnsPtr;
@@ -206,7 +249,13 @@ static int cygwin_query(res_state statp, const char * DomName, int Class, int Ty
     return -1;
   }
 
-  res = DnsQuery_A(DomName, Type, DNS_QUERY_TREAT_AS_FQDN,
+  if (get_windows_name(DomName, name, sizeof(name)) < 0) {
+    errno = EINVAL;
+    statp->res_h_errno = NETDB_INTERNAL;
+    return -1;
+  }
+
+  res = DnsQuery_A(name, Type, DNS_QUERY_TREAT_AS_FQDN,
 		   NULL, &pQueryResultsSet, NULL);
 #if 0
 #define NETDB_INTERNAL -1 /* see errno */
@@ -263,8 +312,8 @@ static int cygwin_query(res_state statp, const char * DomName, int Class, int Ty
     }
     if (!counts[0] && (rr->Flags.DW & 0x3)) {
       /* No question. Adopt the first name as the name in the question */
-      if ((len = dn_comp(rr->pName, ptr, AnsLength - 4,
-			 dnptrs, &dnptrs[DIM(dnptrs) - 1])) < 0) {
+      if ((len = comp_windows_name(rr->pName, ptr, AnsLength - 4, dnptrs,
+				   &dnptrs[DIM(dnptrs) - 1])) < 0) {
 	statp->res_h_errno = NETDB_INTERNAL;  /* dn_comp sets errno */
 	AnsLength = 0;
 	len = -1;

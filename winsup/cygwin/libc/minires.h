@@ -61,4 +61,5 @@ typedef int (os_query_t) (res_state, const char *, int, int, u_char *, int);
 /* Utility functions */
 void minires_dprintf(const char * format, ...);
 void minires_get_search(char * string, res_state statp);
+int minires_get_label_char(const char ** name);
 void get_dns_info(res_state statp);

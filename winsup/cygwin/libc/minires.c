@@ -825,13 +825,17 @@ int res_search( const char * DomName, int Class, int Type,
 
 /*****************************************************************
  * dn_expand
+
+ As in BIND and glibc, a dot that belongs to a label becomes \., and a
+ byte that isn't printable \000 etc. Otherwise, a name could look like
+ another one.
  *****************************************************************/
 
 int dn_expand(const unsigned char *msg, const unsigned char *eomorig,
 	      const unsigned char *comp_dn, char *exp_dn, int length)
 {
   unsigned int len, complen = 0, namelen = 0;
-  int pointerlen = 0;
+  int pointerlen = 0, special;
   const unsigned char *comp_dn_orig = comp_dn;
   const char *exp_dn_orig = exp_dn;
 
@@ -841,14 +845,26 @@ int dn_expand(const unsigned char *msg, const unsigned char *eomorig,
     if ((len = *comp_dn++) == 0)
       break;
     if (len <= MAXLABEL) {
-      if ((namelen += (len + 1)) < MAXCDNAME
-	  && (length -= (len + 1)) >= 0 /* Need space for final . */
-	  && comp_dn + len <= eomorig) {
-	do { *exp_dn++ = *comp_dn++; } while (--len != 0);
-	*exp_dn++ = '.';
-      }
-      else
+      if ((namelen += (len + 1)) >= MAXCDNAME || comp_dn + len > eomorig)
 	goto expand_fail;
+      do {
+	/* Always keep space for final . */
+	if (*comp_dn <= ' ' || *comp_dn > '~') {
+	  if ((length -= 4) < 1)
+	    goto expand_fail;
+	  exp_dn += sprintf(exp_dn, "\\%03u", *comp_dn++);
+	}
+	else {
+	  special = strchr("\".;\\()@$", *comp_dn) != NULL;
+	  if ((length -= 1 + special) < 1)
+	    goto expand_fail;
+	  if (special)
+	    *exp_dn++ = '\\';
+	  *exp_dn++ = *comp_dn++;
+	}
+      } while (--len != 0);
+      *exp_dn++ = '.';
+      length--;
     }
     else if (len >= (128+64)) {
       /* If the pointers are longer than the message, it's an endless loop. */
@@ -878,6 +894,37 @@ expand_fail:
 }
 
 /*****************************************************************
+ * minires_get_label_char
+
+ Return the next character of a label in a text name, and advance
+ *name. Return -1 at the end of the label, or -2 if what follows a
+ backslash is invalid.
+ *****************************************************************/
+int minires_get_label_char(const char **name)
+{
+  const unsigned char *ptr = (const unsigned char *) *name;
+  int i, c = *ptr++;
+
+  if (c == 0 || c == '.')
+    return -1;
+  if (c == '\\') {
+    if ((c = *ptr++) == 0)
+      return -2;
+    if (isdigit(c)) {
+      for (i = 0, c -= '0'; i < 2; i++) {
+	if (!isdigit(*ptr))
+	  return -2;
+	c = c * 10 + *ptr++ - '0';
+      }
+      if (c > 255)
+	return -2;
+    }
+  }
+  *name = (const char *) ptr;
+  return c;
+}
+
+/*****************************************************************
  *
  dn_comp
 
@@ -890,8 +937,10 @@ expand_fail:
 int dn_comp(const char * exp_dn, unsigned char * comp_dn, int length,
 	    unsigned char ** dnptrs, unsigned char ** lastdnptr)
 {
-  unsigned char *cptr = comp_dn, *dptr, *lptr, *rptr;
+  unsigned char *cptr = comp_dn, *dptr, *lptr;
+  const char *rptr;
   unsigned int i, len;
+  int c;
   unsigned char * const eptr = comp_dn + length - 1; /* Last valid */
 
   errno = EINVAL;
@@ -911,11 +960,11 @@ int dn_comp(const char * exp_dn, unsigned char * comp_dn, int length,
 	dptr = dnptrs[i];
 	if (dptr >= comp_dn) /* Handle name.name */
 	  continue;
-	rptr = (unsigned char *) exp_dn;
+	rptr = exp_dn;
 	len = *dptr++;
 	while (1) {
 	  do {
-	    if (*dptr++ != *rptr++)
+	    if (*dptr++ != minires_get_label_char(&rptr))
 	      goto next_dn;
 	  } while (--len);
 	  len = *dptr++;
@@ -948,16 +997,14 @@ int dn_comp(const char * exp_dn, unsigned char * comp_dn, int length,
     }
     /* Write label */
     lptr = cptr++; /* Length byte */
-    rptr = (unsigned char *) exp_dn;
-    do {
+    rptr = exp_dn;
+    for (len = 0; (c = minires_get_label_char(&rptr)) >= 0; len++)
       if (cptr <= eptr)
-	*cptr++ = *rptr;
-    } while ((*++rptr != '.') && (*rptr != 0));
-    len = rptr - (unsigned char *) exp_dn;
-    if (len > MAXLABEL)
+	*cptr++ = c;
+    if (c < -1 || len > MAXLABEL)
       return -1;
     *lptr = len;
-    exp_dn = (char *) rptr;
+    exp_dn = rptr;
     if (*exp_dn != 0)
       exp_dn++; /* Skip over . */
   }

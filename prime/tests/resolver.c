@@ -4,6 +4,9 @@
    test.h describes how to run them. */
 
 #include "socket.h"
+#ifdef __CYGWIN__
+#include <windns.h>
+#endif
 #include <arpa/nameser.h>
 #include <resolv.h>
 
@@ -105,6 +108,53 @@ FIX (long_name, 5, "dn_expand() fails if a name has more than 255 bytes")
   CHECK (!expand (message, sizeof message, 0));
 }
 
+/* Call dn_comp(), and compare the result.  size is -1 if it has to fail. */
+static void
+check_compress (const char *text, const void *expected, int size)
+{
+  unsigned char name[256];
+  CHECK (dn_comp (text, name, sizeof name, NULL, NULL) == size);
+  CHECK (size == -1 || memcmp (name, expected, size) == 0);
+}
+
+FIX (escapes, 5, "dn_expand() escapes characters, and dn_comp() decodes them")
+{
+  static const unsigned char name[] = "\22www.good.example\0x\4evil\4test";
+  static const char text[] = "www\\.good\\.example\\000x.evil.test";
+  const int size = sizeof name;
+  char buffer[sizeof text];
+
+  CHECK (strcmp (expand (name, size, 0), text) == 0);
+  check_compress (text, name, size);
+  CHECK (dn_expand (name, name + size, name, buffer, sizeof text) == size);
+  CHECK (dn_expand (name, name + size, name, buffer, sizeof text - 1) == -1);
+
+  for (int c = 0; c < 256; c++)
+    {
+      unsigned char label[] = { 1, c, 0 };
+      const char *s = expand (label, sizeof label, 0);
+      CHECK (strlen (s) == (c <= ' ' || c > '~' ? 4
+			    : strchr ("\".;\\()@$", c) ? 2 : 1));
+      check_compress (s, label, sizeof label);
+    }
+  check_compress ("\\a\\046b", "\3a.b", 5);
+  check_compress ("a\\", NULL, -1);
+  check_compress ("a\\04", NULL, -1);
+  check_compress ("a\\256", NULL, -1);
+}
+
+FIX (escaped_pointer, 5, "dn_comp() finds a name with escapes in the message")
+{
+  unsigned char message[64], *names[4] = { message };
+  unsigned char *p = message + 12, **end = names + 4;
+  memset (message, 0, sizeof message);
+  CHECK (dn_comp ("a\\.b.test", p, 40, names, end) == 10);
+  CHECK (dn_comp ("x.a\\046b.test", p + 10, 30, names, end) == 4);
+  CHECK (memcmp (p, "\3a.b\4test\0\1x\xc0\x0c", 14) == 0);
+  CHECK (dn_comp ("a.b.test", p + 14, 26, names, end) == 6);
+  CHECK (memcmp (p + 14, "\1a\1b\xc0\x10", 6) == 0);
+}
+
 #ifdef __CYGWIN__
 /* By default, the resolver asks Windows, which knows localhost itself. */
 
@@ -118,5 +168,66 @@ FIX (answer_id, 10, "the answer of res_send() has the id of the query")
   query[1] = 0x34;
   CHECK (res_send (query, size, answer, sizeof answer) > 0);
   CHECK (answer[0] == 0x12 && answer[1] == 0x34);
+}
+
+/* What the last query asked Windows for, and the records that it gets */
+static char queried_name[300];
+static DNS_RECORDA *windows_records;
+
+static DNS_STATUS WINAPI
+fake_query (PCSTR name, WORD type UNUSED, DWORD options UNUSED,
+	    PVOID extra UNUSED, PDNS_RECORD *records, PVOID *reserved UNUSED)
+{
+  snprintf (queried_name, sizeof queried_name, "%s", name);
+  *records = (PDNS_RECORD) windows_records;
+  return 0;
+}
+
+static void WINAPI
+fake_free (PVOID data UNUSED, DNS_FREE_TYPE type UNUSED)
+{
+}
+
+/* Let a function of Windows' resolver jump to another one, in this process. */
+static void
+replace (const char *name, void *function)
+{
+  char code[] = "\x48\xb8--------\xff\xe0";	/* mov rax, FUNCTION; jmp rax */
+  void *old = GetProcAddress (LoadLibraryA ("dnsapi.dll"), name);
+  DWORD protection;
+  CHECK (old);
+  memcpy (code + 2, &function, 8);
+  CHECK (VirtualProtect (old, 12, PAGE_EXECUTE_READWRITE, &protection));
+  memcpy (old, code, 12);
+}
+
+static void
+fake_windows (DNS_RECORDA *records)
+{
+  windows_records = records;
+  replace ("DnsQuery_A", fake_query);
+  replace ("DnsFree", fake_free);
+}
+
+FIX (windows_names, 10, "names get escaped from Windows, but not for it")
+{
+  DNS_RECORDA record = { .pName = "c.test", .wType = DNS_TYPE_PTR,
+			 .wDataLength = sizeof (DNS_PTR_DATAA),
+			 .Flags.DW = DnsSectionAnswer,
+			 .Data.PTR.pNameHost = "x\\046 y.test" };
+  unsigned char answer[512];
+  fake_windows (&record);
+  /* The first query takes the name out of a message, the second one not. */
+  for (int i = 0; i < 2; i++)
+    {
+      int size = res_query ("a\\032\\(b\\).test", ns_c_in, ns_t_ptr, answer,
+			    sizeof answer);
+      CHECK (size > 36);
+      CHECK (strcmp (queried_name, "a (b).test") == 0);
+      CHECK (strcmp (expand (answer, size, 36), "x\\\\046\\032y.test") == 0);
+    }
+  /* Windows would look up a.b.test. */
+  CHECK (res_query ("a\\.b.test", ns_c_in, ns_t_ptr, answer, sizeof answer)
+	 == -1);
 }
 #endif
