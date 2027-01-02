@@ -6,6 +6,7 @@
 #include <fenv.h>
 #include <float.h>
 #include <math.h>
+#include <semaphore.h>
 
 /* The compiler must not calculate the results itself. */
 static double
@@ -162,4 +163,66 @@ FIX (nextafter, 5, "nextafter() reaches infinity, and reports range errors")
 		   0x1p-1074);
   CHECK_NEXTAFTER (nextafterl, long double, INFINITY, LDBL_MAX, LDBL_MIN,
 		   LDBL_EPSILON, 0x1p-16445L);
+}
+
+/* What is different with another rounding mode or precision */
+struct thirds
+{
+  double rounded;
+  long double exact;
+  int mode;
+};
+
+static void *
+calculate_thirds (void *arg)
+{
+  struct thirds *thirds = arg;
+  volatile long double one = 1;
+  thirds->rounded = opaque (1) / 3;
+  thirds->exact = one / 3;
+  thirds->mode = fegetround ();
+  return NULL;
+}
+
+static bool
+are_same_thirds (const struct thirds *a, const struct thirds *b)
+{
+  return a->rounded == b->rounded && a->exact == b->exact && a->mode == b->mode;
+}
+
+FIX (thread_environment, 5, "a new thread calculates like the one before")
+{
+  struct thirds here = { 0 }, there = { 0 };
+  for (size_t i = 0; i < sizeof modes / sizeof *modes; i++)
+    {
+      CHECK (fesetround (modes[i]) == 0);
+      calculate_thirds (&here);
+      CHECK (ends (start_thread (calculate_thirds, &there), 4000));
+      CHECK (are_same_thirds (&here, &there));
+    }
+}
+
+static sem_t calculated;
+
+static void
+calculate_thirds_later (union sigval value)
+{
+  calculate_thirds (value.sival_ptr);
+  CHECK (sem_post (&calculated) == 0);
+}
+
+FIX (timer_environment, 5, "long double is precise in the thread of a timer")
+{
+  struct thirds here = { 0 }, there = { 0 };
+  struct sigevent event = { .sigev_notify = SIGEV_THREAD,
+			    .sigev_notify_function = calculate_thirds_later,
+			    .sigev_value.sival_ptr = &there };
+  struct itimerspec soon = { .it_value = milliseconds (1) };
+  timer_t timer;
+  CHECK (sem_init (&calculated, 0, 0) == 0);
+  CHECK (timer_create (CLOCK_MONOTONIC, &event, &timer) == 0);
+  CHECK (timer_settime (timer, 0, &soon, NULL) == 0);
+  CHECK (sem_wait (&calculated) == 0);
+  calculate_thirds (&here);
+  CHECK (are_same_thirds (&here, &there));
 }

@@ -7,9 +7,11 @@ Cygwin license.  Please consult the file "CYGWIN_LICENSE" for
 details. */
 
 #include "winsup.h"
+#include <fenv.h>
 #include <sys/param.h>
 #include "create_posix_thread.h"
 #include "cygheap_malloc.h"
+#include "cygtls.h"
 #include "ntdll.h"
 #include "mmap_alloc.h"
 
@@ -33,6 +35,7 @@ struct pthread_wrapper_arg
   PBYTE stackbase;
   PBYTE stacklimit;
   ULONG guardsize;
+  fenv_t fenv;
 };
 
 DWORD
@@ -48,6 +51,8 @@ pthread_wrapper (PVOID arg)
   /* Fetch thread wrapper info and free from cygheap. */
   pthread_wrapper_arg wrapper_arg = *(pthread_wrapper_arg *) arg;
   cfree (arg);
+
+  fesetenv (&wrapper_arg.fenv);
 
   /* Set stack values in TEB */
   PTEB teb = NtCurrentTeb ();
@@ -290,6 +295,12 @@ create_posix_thread (LPTHREAD_START_ROUTINE thread_func, PVOID thread_arg,
     }
   wrapper_arg->func = thread_func;
   wrapper_arg->arg = thread_arg;
+  /* POSIX says that a thread inherits the floating-point environment.  Our own
+     threads start that of SIGEV_THREAD, but have the environment of Windows,
+     in which long double is only as precise as double. */
+  if (_my_tls._ctinfo)
+    fesetenv (FE_DFL_ENV);
+  fegetenv (&wrapper_arg->fenv);
 
   if (stackaddr)
     {
