@@ -197,20 +197,38 @@ client_request_shutdown::client_request_shutdown ()
 }
 
 void
-client_request_shutdown::serve (transport_layer_base *, process_cache *)
+client_request_shutdown::serve (transport_layer_base *const conn,
+				process_cache *)
 {
   assert (!error_code ());
 
   if (msglen ())
     log (LOG_ERR, "unexpected request body ignored: %lu bytes", msglen ());
+  msglen (0);
+
+  /* Only do it for administrators and for the user that cygserver runs as. */
+  struct proc client = {};
+  bool allowed = false;
+  if (conn->impersonate_client ())
+    {
+      allowed = adjust_identity_info (&client)
+		&& (client.is_admin
+		    || (client.uid == getuid () && client.uid != (uid_t) -1));
+      conn->revert_to_self ();
+      free (client.gidlist);
+    }
+  if (!allowed)
+    {
+      log (LOG_WARNING, "Shutdown request of uid %u refused", client.uid);
+      error_code (EACCES);
+      return;
+    }
 
   /* FIXME: link upwards, and then this becomes a trivial method call to
    * only shutdown _this queue_
    */
 
   kill (getpid (), SIGINT);
-
-  msglen (0);
 }
 
 static sig_atomic_t shutdown_server = false;
@@ -435,6 +453,9 @@ main (const int argc, char *argv[])
        * version request, which is not much to the point.
        */
       cygserver_running = CYGSERVER_OK;
+
+      /* Print errors even if stderr isn't a terminal. */
+      log_stderr = TUN_TRUE;
 
       client_request_shutdown req;
 

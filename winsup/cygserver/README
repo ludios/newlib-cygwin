@@ -132,6 +132,7 @@ Cygserver command line options:
     Shutdown a running daemon and exit.  Other methods are sending a SIGHUP
     to the Cygserver PID or, if running as service under NT, calling
     `net stop cygserver' or `cygrunsrv -E cygserver'.
+    Only administrators and the user that the daemon runs as can do this.
 
   -h, --help
   

@@ -811,6 +811,37 @@ struct shmget_request
   struct process parent;
 };
 
+/* Return the name of cygserver's pipe, as another computer sees it. */
+static const wchar_t *
+pipe_name (const wchar_t *computer)
+{
+  static wchar_t name[80];
+  wchar_t installation[20];
+  cygwin_internal (CW_GET_INSTKEY, installation);
+  swprintf (name, 80, L"\\\\%ls\\pipe\\cygwin-%ls-lpc", computer,
+	    installation);
+  return name;
+}
+
+/* Connect to cygserver on that computer.  Return its pipe, or
+   INVALID_HANDLE_VALUE.  cygserver sees as whom this thread acts when it writes,
+   and not when it connects. */
+static HANDLE
+connect_to_server (const wchar_t *computer)
+{
+  const wchar_t *name = pipe_name (computer);
+  HANDLE pipe;
+  while ((pipe = CreateFileW (name, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+			      OPEN_EXISTING,
+			      SECURITY_SQOS_PRESENT | SECURITY_IMPERSONATION
+			      | SECURITY_CONTEXT_TRACKING, NULL))
+	   == INVALID_HANDLE_VALUE && GetLastError () == ERROR_PIPE_BUSY)
+    {
+      WaitNamedPipeW (name, 1000);
+    }
+  return pipe;
+}
+
 /* Send cygserver a request of our own, which the DLL wouldn't send.  Store the
    reply if there is one, and return the error.
    code: from request_code_t in cygserver.h */
@@ -819,17 +850,9 @@ send_request (int code, const void *request, size_t size, void *reply,
 	      size_t reply_size)
 {
   struct { size_t size; int code_or_error; } header = { size, code };
-  wchar_t installation[20], name[60];
   DWORD done;
-  cygwin_internal (CW_GET_INSTKEY, installation);
-  swprintf (name, 60, L"\\\\.\\pipe\\cygwin-%ls-lpc", installation);
-  HANDLE pipe;
-  while ((pipe = CreateFileW (name, GENERIC_READ | GENERIC_WRITE, 0, NULL,
-			      OPEN_EXISTING, 0, NULL)) == INVALID_HANDLE_VALUE)
-    {
-      CHECK (GetLastError () == ERROR_PIPE_BUSY);
-      WaitNamedPipeW (name, 1000);
-    }
+  HANDLE pipe = connect_to_server (L".");
+  CHECK (pipe != INVALID_HANDLE_VALUE);
   CHECK (WriteFile (pipe, &header, sizeof header, &done, NULL));
   CHECK (WriteFile (pipe, request, size, &done, NULL));
   CHECK (ReadFile (pipe, &header, sizeof header, &done, NULL));
@@ -957,6 +980,24 @@ FIX (other_process, 10, "cygserver doesn't read the memory of other processes")
   set_winpid (cygwin_internal (CW_CYGWIN_PID_TO_WINPID, getpid ()));
   CHECK (result == -1 && error == EACCES);
   CHECK (msgsnd (id, &secret, 100, 0) == 0);
+}
+
+FIX (shutdown_request, 20, "only some users can shut cygserver down")
+{
+  struct { size_t size; int code_or_error; } header = { 0, 2 };
+  DWORD done;
+  start_server (NULL, NULL);
+  HANDLE pipe = connect_to_server (L".");
+  CHECK (pipe != INVALID_HANDLE_VALUE);
+  CHECK (ImpersonateAnonymousToken (GetCurrentThread ()));
+  BOOL sent = WriteFile (pipe, &header, sizeof header, &done, NULL);
+  CHECK (RevertToSelf ());
+  CHECK (sent && ReadFile (pipe, &header, sizeof header, &done, NULL));
+  CHECK (header.code_or_error == EACCES);
+  sleep_ms (500);
+  CHECK (server_runs ());
+  CHECK (system ("/usr/sbin/cygserver -S") == 0);
+  CHECK (waitpid (server, NULL, 0) == server);
 }
 
 static void
