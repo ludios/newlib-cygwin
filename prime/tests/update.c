@@ -59,25 +59,27 @@ do_nothing (void *arg UNUSED)
 {
 }
 
-/* Call fork() after cygwin1.dll has been replaced, and the old one is now OLD.
-   Then put it back. */
+/* Put another cygwin1.dll next to this program, where no DLL is, so that a
+   child loads that one.  Call fork(), which has to fail with ERROR, and take it
+   away again. */
 static void
-fork_with_other_version (const char *old)
+fork_with_other_version (int error)
 {
-  CHECK (count_starts () == 1);
-  CHECK (succeeds (start_child (do_nothing, NULL)));
-  CHECK (rename ("/bin/cygwin1.dll", old) == 0);
   CHECK (rename ("/other.dll", "/bin/cygwin1.dll") == 0);
-  CHECK (fork () == -1 && errno == EAGAIN);
+  CHECK (fork () == -1 && errno == error);
   CHECK (count_starts () == 2);
   CHECK (rename ("/bin/cygwin1.dll", "/other.dll") == 0);
-  CHECK (rename (old, "/bin/cygwin1.dll") == 0);
-  CHECK (succeeds (start_child (do_nothing, NULL)));
 }
 
 INSIDE (renamed)
 {
-  fork_with_other_version ("/bin/cygwin1-old.dll");
+  CHECK (count_starts () == 1);
+  CHECK (access ("/other.dll", F_OK) == 0);	/* This isn't a real Cygwin. */
+  CHECK (succeeds (start_child (do_nothing, NULL)));
+  CHECK (rename ("/bin/cygwin1.dll", "/bin/cygwin1-old.dll") == 0);
+  fork_with_other_version (ENOMEM);
+  CHECK (rename ("/bin/cygwin1-old.dll", "/bin/cygwin1.dll") == 0);
+  CHECK (succeeds (start_child (do_nothing, NULL)));
 }
 
 FIX (renamed, 20, "fork() fails if cygwin1.dll was replaced")
@@ -87,19 +89,28 @@ FIX (renamed, 20, "fork() fails if cygwin1.dll was replaced")
   run_inside ("renamed");
 }
 
-INSIDE (moved)
+INSIDE (shadowed)
 {
-  fork_with_other_version ("/old/cygwin1.dll");
+  CHECK (count_starts () == 1);
+  CHECK (succeeds (start_child (do_nothing, NULL)));
+  fork_with_other_version (EAGAIN);
+  CHECK (succeeds (start_child (do_nothing, NULL)));
 }
 
-/* The parent only looks at the name of its DLL, so here, the child has to
-   notice it, as with a parent that uses a DLL without this fix. */
-FIX (moved, 20, "a child ends if its parent uses another cygwin1.dll")
+/* The DLL of the parent comes from the PATH and keeps its name, so the parent
+   doesn't notice anything.  The child has to, as with a parent that uses a DLL
+   without this fix. */
+FIX (shadowed, 20, "a child ends if its parent uses another cygwin1.dll")
 {
+  int status;
   make_cygwin ();
   make_other_version ("other.dll");
   CHECK (mkdir ("old", 0755) == 0);
-  run_inside ("moved");
+  CHECK (rename ("bin/cygwin1.dll", "old/cygwin1.dll") == 0);
+  CHECK (setenv ("INSIDE", "shadowed", 1) == 0);
+  pid_t pid = start_inside ("set PATH=old;%PATH%&& bin\\test.exe");
+  CHECK (waitpid (pid, &status, 0) == pid);
+  CHECK (WIFEXITED (status) && WEXITSTATUS (status) == PASSED);
 }
 
 #endif

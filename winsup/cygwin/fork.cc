@@ -58,28 +58,15 @@ resume_child (HANDLE forker_finished)
   return;
 }
 
-/* Whether cygwin1.dll has been renamed since we loaded it.  That's how it can be
-   updated while programs use it. */
-static bool
-dll_was_replaced ()
+/* Return a hash of the path of cygwin1.dll.  It changes if the file is renamed,
+   which is how the DLL can be updated while programs use it. */
+static ino_t
+dll_path_hash ()
 {
-  WCHAR loaded[2 * MAX_PATH];
-  DWORD len = GetModuleFileNameW (cygwin_hmodule, loaded,
-				  sizeof loaded / sizeof *loaded);
-  mapped_path path (cygwin_hmodule);
-  PUNICODE_STRING now = path;
-  UNICODE_STRING name;
-
-  if (!len || len == sizeof loaded / sizeof *loaded || !now->Length)
-    return false;
-  RtlInitUnicodeString (&name, wcsrchr (loaded, L'\\'));
-  if (now->Length > name.Length)
-    {
-      now->Buffer += (now->Length - name.Length) / sizeof (WCHAR);
-      now->Length = name.Length;
-    }
-  return !RtlEqualUnicodeString (now, &name, TRUE);
+  return hash_path_name (0, mapped_path (cygwin_hmodule));
 }
+
+static NO_COPY ino_t loaded_dll_path_hash = dll_path_hash ();
 
 /* Notify parent that it is time for the next step. */
 static void
@@ -389,10 +376,11 @@ frok::parent (volatile char * volatile stack_here)
     sa = &sec_none_nih;
 
   /* The child would load the new DLL, which can't go on where we are.  Other
-     versions don't even notice that, and run the program from its beginning. */
-  if (!dlls.have_forkables () && dll_was_replaced ())
+     versions don't even notice that, and run the program from its beginning.
+     This isn't EAGAIN, because shells try again then. */
+  if (!dlls.have_forkables () && dll_path_hash () != loaded_dll_path_hash)
     {
-      this_errno = EAGAIN;
+      this_errno = ENOMEM;
       error ("cygwin1.dll was replaced, so this program must be restarted");
       goto cleanup;
     }
