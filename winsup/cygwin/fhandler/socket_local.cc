@@ -833,8 +833,9 @@ fhandler_socket_local::af_local_connect ()
       debug_printf ("Received eid credentials: pid: %d, uid: %d, gid: %d",
 		    handshake->server.cred.pid, handshake->server.cred.uid,
 		    handshake->server.cred.gid);
-      find_process (handshake->server_port, 0, handshake->server.cred.pid,
-		    handshake->server_sid);
+      /* The server might not listen anymore. */
+      find_process (handshake->server_port, handshake->client_port,
+		    handshake->server.cred.pid, handshake->server_sid);
       af_local_copy_server ();
       handshake->state = handshake_done;
       drop_user_proof (true);
@@ -1910,6 +1911,12 @@ fhandler_socket_local::getpeereid (pid_t *pid, uid_t *euid, gid_t *egid)
 
   cygpsid sid (sec_peer_sid);
   uid_t peer_uid = sid.get_uid (NULL);
+  /* For many functions, -1 means to change nothing. */
+  if (peer_uid == ILLEGAL_UID)
+    {
+      set_errno (ENOTCONN);
+      return -1;
+    }
   /* Windows doesn't tell us the peer's groups.  So only believe what it has
      sent if it's our own user with our own group. */
   gid_t peer_gid = sec_peer_gid;
