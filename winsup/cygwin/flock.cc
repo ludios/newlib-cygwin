@@ -1407,8 +1407,16 @@ lf_setlock (lockf_t *lock, inode_t *node, lockf_t **clean, HANDLE fhdl)
       HANDLE proc = NULL;
       if (posix_block && (proc = OpenProcess (SYNCHRONIZE, FALSE, lf_wid)))
 	{
-	  w4[wait_count++] = proc;
-	  timeout = INFINITE;
+	  if (WaitForSingleObject (proc, 0) == WAIT_TIMEOUT)
+	    {
+	      w4[wait_count++] = proc;
+	      timeout = INFINITE;
+	    }
+	  else
+	    {
+	      CloseHandle (proc);
+	      proc = NULL;
+	    }
 	}
 
       DWORD WAIT_SIGNAL_ARRIVED = WAIT_OBJECT_0 + wait_count;
