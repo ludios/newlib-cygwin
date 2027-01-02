@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Usage: [T=SECONDS] [CC_ARGS="..."] [ADMIN=1] ./run DIRECTORY/PROGRAM.c [ARGUMENT]...
-#        [T=SECONDS] [ADMIN=1] ./run DIRECTORY/SCRIPT.sh
+#        [T=SECONDS] [ADMIN=1] ./run DIRECTORY/SCRIPT.sh...
 #        [T=SECONDS] [ADMIN=1] ./run -c 'SCRIPT'
+#        [CC_ARGS="..."] ./run -d DIRECTORY/DLL.c
 #        ./run -p FILE...
 #
-# Runs a program that shows a bug, or a bash script, on Windows, for at most T
-# seconds (default: 30). Then it ends everything that they have left behind.
-# CC_ARGS are more arguments for gcc, e.g. -lntdll. With ADMIN=1, the program
-# runs elevated, if Windows doesn't ask for that. -p only copies files there.
+# Runs a program that shows a bug, or bash scripts, on Windows, for at most T
+# seconds (default: 30). Then it ends everything that they have left behind, so
+# don't run it twice at once in the same Cygwin, nor while ./test-dll runs there.
+# One shell runs all of the scripts. CC_ARGS are more arguments for gcc, e.g.
+# -lntdll. With ADMIN=1, the program runs elevated, if Windows doesn't ask for
+# that. -d only compiles a DLL and copies it there, and -p only copies files.
 #
 # It uses the Cygwin of ./test-dll, and the DLL that ./test-dll has put there
 # last. TEST_SSH and TEST_ROOT choose another one, as they do for ./test-dll.
@@ -32,32 +35,52 @@ upload () {
 # different DLLs don't work together as parent and child.
 run_script () {
 	local id=script$$ bash="$windows_root\\bin\\bash.exe" run status=0
+	local kill="Get-Process | Where-Object Path -Like '$windows_root\\*' | Stop-Process -Force"
 	{ echo 'export PATH=/usr/local/bin:/bin:/usr/sbin:/sbin TMPDIR=/tmp TEMP=/tmp TMP=/tmp; cd /test'
 	  [[ -z ${ADMIN:-} ]] || echo "exec > /tmp/$id.out 2>&1"
 	  cat; } | ssh "${ssh[@]}" "cat > $root/tmp/$id"
 	if [[ -n ${ADMIN:-} ]]; then
-		run="powershell -NoProfile -Command \"(Start-Process -PassThru -WindowStyle Hidden -Verb RunAs '$bash' /tmp/$id).WaitForExit($seconds * 1000)\" > /dev/null"
+		# This script starts itself elevated, because only an elevated process can
+		# end another one. ExitCode needs the handle.
+		ssh "${ssh[@]}" "cat > $root/tmp/$id.ps1" <<-END
+			if (\$args) {
+				\$p = Start-Process -PassThru -WindowStyle Hidden '$bash' /tmp/$id
+			} else {
+				\$p = Start-Process -PassThru -WindowStyle Hidden -Verb RunAs powershell "-NoProfile -ExecutionPolicy Bypass -File \$PSCommandPath elevated"
+			}
+			\$null = \$p.Handle
+			\$status = if (\$p.WaitForExit(($seconds + 30 * !\$args) * 1000)) { \$p.ExitCode } else { 124 }
+			if (\$args) { $kill }
+			exit \$status
+		END
+		run="powershell -NoProfile -ExecutionPolicy Bypass -File '$windows_root\\tmp\\$id.ps1'"
 	else
 		run="timeout -k 1 $seconds cmd.exe /c '$bash /tmp/$id'"
 	fi
 	# ssh also waits for the processes that are left, because they have its output.
 	ssh -n "${ssh[@]}" "$run < /dev/null; status=\$?
-		powershell -NoProfile -Command 'Get-Process | Where-Object Path -Like \"$windows_root\\*\" | Stop-Process -Force'
+		powershell -NoProfile -Command \"$kill\"
 		cat $root/tmp/$id.out 2>/dev/null; rm -f $root/tmp/$id*; exit \$status" || status=$?
 	echo "exit status: $status"
 	return $status
 }
 
-if [[ $1 == -p ]]; then
+if [[ $# == 0 || $1 == -h ]]; then
+	sed -n '2,/^$/s/^# \?//p' "$0"
+	exit 1
+elif [[ $1 == -p ]]; then
 	shift
 	for file; do upload "$file"; done
 elif [[ $1 == -c ]]; then
 	run_script <<< "$2"
 elif [[ $1 == *.sh ]]; then
-	# The Python programs are for the scripts.
-	for file in "$(dirname "$1")"/*.py; do [[ ! -e $file ]] || upload "$file"; done
-	run_script < "$1"
+	for file in "$(dirname "$1")"/*.py; do
+		! grep -qF "${file##*/}" "$@" || upload "$file"
+	done
+	cat "$@" | run_script
 else
+	dll=
+	[[ $1 != -d ]] || { dll=1; shift; }
 	source=$(readlink -f "$1"); shift
 	name=$(basename "${source%.*}")
 	command=(x86_64-pc-cygwin-gcc -std=gnu17)
@@ -68,19 +91,20 @@ else
 		-isystem /src/newlib/libc/include
 		-L/build/x86_64-pc-cygwin/winsup/cygwin)
 	library=
-	if [[ $source == */*ltp-*/* ]]; then
+	if [[ $source == */ltp-*/* || $source == */ltp/* ]]; then
 		# These are about the tests in winsup/testsuite, which need its library.
 		libltp=/src/winsup/testsuite/libltp
 		command+=(-I$libltp/include -I$libltp/../winsup.api/ltp)
 		library="(cd /tmp && ${command[*]} -c $libltp/lib/*.c && x86_64-pc-cygwin-ar rcs ltp.a *.o) &&"
 		CC_ARGS="/tmp/ltp.a ${CC_ARGS:-}"
 	fi
-	command+=(-I/src/prime/tests)
+	command+=(-I/src/prime/tests ${dll:+-shared})
 	mkdir -p "$build/bugs"
-	output=$build/bugs/$name.exe
+	output=$name.$([[ $dll ]] && echo dll || echo exe)
 	docker run --rm -v "$repository:/src" -v "$build:/build" -v "$(dirname "$source"):/program" -w /program \
-		newlib-cygwin-build sh -c "$library ${command[*]} $name.${source##*.} ${CC_ARGS:-} -o /build/bugs/$name.exe"
-	upload "$output"
+		newlib-cygwin-build sh -c "$library ${command[*]} $name.${source##*.} ${CC_ARGS:-} -o /build/bugs/$output"
+	upload "$build/bugs/$output"
+	[[ ! $dll ]] || exit 0
 	printf -v command '%q ' "./$name" "$@"
 	run_script <<< "$command"
 fi

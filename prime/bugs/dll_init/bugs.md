@@ -118,7 +118,7 @@
 - Problem: Windows ignores what DllMain() returns for DLL_PROCESS_DETACH. But `_cygwin_dll_entry()` in include/cygwin/cygwin_dll.h only calls cygwin_detach_dll() if it was nonzero. Otherwise the destructors don't run, the unloaded DLL stays in the list, and the next fork() reads unmapped memory in populate_deps().
 - Example: A Cygwin DLL with "DllMain (...) { return reason == DLL_PROCESS_ATTACH; }": dlopen(), dlclose(), fork() kills the process with SIGSEGV; expected: the destructor runs and fork() succeeds.
 - Fix: In include/cygwin/cygwin_dll.h, call cygwin_detach_dll() for DLL_PROCESS_DETACH whatever Entry() returns. DLLs must be linked again to get the fix.
-- Run: `./run dll_init/detach0.c`
+- Run: `./run -d dll_init/dllsrc/detach0.c && ./run dll_init/detach0.c`
 - Printed:
 
 		BUG: fork() after dlclose() of detach0.dll: wait status 0xb, expected 0
