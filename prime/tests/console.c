@@ -253,6 +253,39 @@ CONSOLE (FIX, nul_in_sequence, 30,
   CHECK (strcmp (title, "title") == 0);
 }
 
+static void *
+type_slowly (void *text)
+{
+  for (const char *c = text; *c; c++)
+    {
+      sleep_ms (100);
+      press (*c, 0);
+    }
+  return NULL;
+}
+
+CONSOLE (FIX, read_goes_on, 30,
+	 "only signals with a handler interrupt read()")
+{
+  sigset_t set;
+  char c;
+  handle_signal (SIGINT, SIG_IGN, 0);
+  start_thread (type_slowly, "\3\3\3ok\r");
+  check_read ("ok\n");
+
+  sigemptyset (&set);
+  sigaddset (&set, SIGINT);
+  CHECK (sigprocmask (SIG_BLOCK, &set, NULL) == 0);
+  handle_signal (SIGINT, count_signal, 0);
+  start_thread (type_slowly, "\3\3\3ok\r");
+  check_read ("ok\n");
+
+  start_thread (type_slowly, "\3\3\3\3\3");
+  CHECK (sigprocmask (SIG_UNBLOCK, &set, NULL) == 0);
+  CHECK (read (0, &c, 1) == -1 && errno == EINTR);
+  CHECK (signals > 0);
+}
+
 /* Copy what the user types to a pipe. */
 static void
 copy_keys (void *pipe)

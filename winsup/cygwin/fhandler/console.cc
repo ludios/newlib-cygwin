@@ -1511,8 +1511,15 @@ wait_retry:
 	case input_winch:
 	  release_input_mutex ();
 	  fix_input_mode_if_necessary (); /* for win32_input_mode */
-	  if (global_sigs[get_ttyp ()->last_sig].sa_flags & SA_RESTART)
-	    continue;
+	  {
+	    /* As elsewhere, only a signal that calls a handler interrupts. */
+	    int sig = get_ttyp ()->last_sig;
+	    struct sigaction &sa = global_sigs[sig];
+	    if (sa.sa_handler == SIG_IGN || sa.sa_handler == SIG_DFL
+		|| (sa.sa_flags & SA_RESTART)
+		|| sigismember (&_my_tls.sigmask, sig))
+	      continue;
+	  }
 	  goto sig_exit;
 	case input_empty:
 	  /* Reaches here when the input buffer is empty even though
