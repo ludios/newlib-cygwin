@@ -349,10 +349,13 @@ normalize_posix_path (const char *src, char *dst, char *&tail)
 			     in a api_fatal call.  To avoid that, we're
 			     checking our remaining buffers and return an
 			     error code instead.  Note that this only happens
-			     if the path contains 15 or more relative native/NFS
-			     symlinks with a ".." in the target path. */
+			     if the path contains 14 or more relative native/NFS
+			     symlinks with a ".." in the target path.
+			     path_conv::check uses 3 buffers itself.  When it
+			     reads a symlink, symlink_info uses up to 3 more,
+			     and mount_info::conv_to_posix_path another one. */
 			  tmp_pathbuf tp;
-			  if (!tp.check_usage (4, 3))
+			  if (!tp.check_usage (7, 4))
 			    return ELOOP;
 			  path_conv head (dst, PC_SYM_FOLLOW | PC_POSIX);
 			  if (head.error)
