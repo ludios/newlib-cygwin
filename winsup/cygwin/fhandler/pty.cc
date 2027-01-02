@@ -2637,10 +2637,11 @@ fhandler_pty_master::wait_discarding_output (HANDLE object, bool only_last)
       /* A process has one handle of each kind while the master is open, and a
 	 second one for echo_w while it closes the master.  Other processes can
 	 inherit or close them between the two counts, and then it might look as
-	 if all of them were closing it.  So look twice. */
+	 if all of them were closing it.  So look twice.  Count handles that
+	 slaves never duplicate. */
       bool was_closing = all_closing;
       ULONG echoes = handle_count (echo_w);
-      ULONG masters = handle_count (get_output_handle ());
+      ULONG masters = handle_count (echo_r);
       all_closing = masters && echoes >= 2 * masters;
       if (!all_closing && only_last)
 	return false;
@@ -2681,7 +2682,7 @@ fhandler_pty_master::close (int flag)
 
 	  __small_sprintf (buf, "\\\\.\\pipe\\cygwin-%S-pty%d-master-ctl",
 			   &cygheap->installation_key, get_minor ());
-	  wait_discarding_output (output_mutex);
+	  bool owned = wait_discarding_output (output_mutex, true);
 	  if (master_ctl)
 	    {
 	      CallNamedPipe (buf, &req, sizeof req, &repl, sizeof repl, &len,
@@ -2691,7 +2692,8 @@ fhandler_pty_master::close (int flag)
 	      get_ttyp ()->set_master_ctl_closed ();
 	      master_ctl = NULL;
 	    }
-	  release_output_mutex ();
+	  if (owned)
+	    release_output_mutex ();
 	  get_ttyp ()->stop_fwd_thread = true;
 	  WriteFile (to_master_nat, "", 0, &len, NULL);
 	  wait_discarding_output (*master_fwd_thread);
@@ -2718,7 +2720,7 @@ fhandler_pty_master::close (int flag)
     {
       owned = wait_discarding_output (output_mutex, true);
       lock_ttys here; /* Only one process may see that it is the last one. */
-      masters = handle_count (get_output_handle ());
+      masters = handle_count (echo_r);
       if (masters == 1 && !owned)
 	continue; /* The others have closed it meanwhile. */
       /* Close the handles for echo_w first, lest others count too many. */
