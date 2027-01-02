@@ -1197,6 +1197,7 @@ _sys_mbstowcs (mbtowc_p f_mbtowc, wchar_t *dst, size_t dlen, const char *src,
 	      count += 2; /* Actually 3, but we already counted one when
 			     generating the high surrogate. */
 	      memset (&ps, 0, sizeof ps);
+	      got_high_surrogate = NULL;
 	      continue;
 	    }
 	  /* Never convert ASCII NUL */

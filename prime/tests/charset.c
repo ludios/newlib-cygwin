@@ -30,6 +30,26 @@ FIX (emoji_at_end_of_buffer, 20, "a long user name with an emoji doesn't exist")
     }
 }
 
+/* The first three bytes of an emoji, and one that isn't valid anywhere */
+FIX (cut_emoji, 10, "a file name with a part of an emoji")
+{
+  static const char name[] = "a\xf0\x9f\x98\xff" "b";
+  struct stat st;
+  CHECK (setlocale (LC_ALL, "C.UTF-8"));
+  int fd = open (name, O_RDWR | O_CREAT | O_EXCL, 0644);
+  CHECK (fd >= 0 && close (fd) == 0);
+  CHECK (stat (name, &st) == 0);
+  DIR *d = opendir (".");
+  struct dirent *e;
+  CHECK (d);
+  while ((e = readdir (d)))
+    {
+      CHECK (e->d_name[0] == '.' || strcmp (e->d_name, name) == 0);
+    }
+  CHECK (unlink (name) == 0);
+  openlog (name, 0, LOG_USER);
+}
+
 #ifdef __CYGWIN__
 FIX (empty_registry_value, 10, "a string without data in /proc/registry")
 {
