@@ -2,7 +2,7 @@
 
 `./test-dll` runs four kinds of tests. Each finds things that the others don't:
 
-- The programs in `prime/tests/`: 1059 tests, one topic each. Most of them also run on Linux, which shows that they expect the right thing. About 70 % are of the kind `FIX` or `RARE`: they fail with the official DLL, a `RARE` one only sometimes.
+- The programs in `prime/tests/`: 1061 tests, one topic each. Most of them also run on Linux, which shows that they expect the right thing. About 70 % are of the kind `FIX` or `RARE`: they fail with the official DLL, a `RARE` one only sometimes.
 - `random`: does random things with pipes, FIFOs, sockets, ptys and locks in several processes, and prints what happened. It has no threads within a process, because the order of what they do isn't the same each time. The output must be the same as on Linux. Run more of it after a big change, e.g. `./test-dll random 1000 10000`. If a number shows a difference, it does so again when repeated, unless it is a race.
 - `programs`: tmux, ssh, vim, bash, git, httpd etc., in terminals, with several Windows programs. Two of the 59 are skipped on Cygwin, because it no longer offers Python 2.7, and its `pinentry` opens a window.
 - `winsup`: Cygwin's own test suite, which knows little about what this fork changes, but much about the rest.
@@ -25,7 +25,7 @@ What they don't notice:
 - c8dfdef6320e: it only avoids waking up other processes.
 - What makes no difference by itself, because other commits also do it, or because it only changes comments, debugging information, or code that never mattered: 09fffbe8dfac, 484491be1aa1, 50f6d71a4c00, 544526663ba8, d6a405cec599, ed37907040d0.
 
-Not tested at all: the installer, other versions of Windows, a pty master in a Windows service, and gdb with a program that uses a pty. Most tests of `/dev/dsp` need a sound card, which the VM usually lacks (see [Testing a DLL and known bugs](Testing%20a%20DLL%20and%20known%20bugs.md)), so they are skipped.
+Not tested at all: the installer, and terminals of programs with different DLLs (for both, see [Replacing the DLL while programs use it](Replacing%20the%20DLL%20while%20programs%20use%20it.md)), other versions of Windows, a pty master in a Windows service, and gdb with a program that uses a pty. Most tests of `/dev/dsp` need a sound card, which the VM usually lacks (see [Testing a DLL and known bugs](Testing%20a%20DLL%20and%20known%20bugs.md)), so they are skipped.
 
 Also skipped: `cygserver false_server`, `acl two_entries_of_owner` and `inet udp_hops` only work elevated. After `./test-dll cygserver`, run the first one with `cd prime/bugs; ADMIN=1 ./run -c './cygserver false_server'`, and the others likewise. They must say "ok", not "skipped".
 
