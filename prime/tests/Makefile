@@ -12,6 +12,8 @@
 CC = x86_64-pc-cygwin-gcc
 CFLAGS = -std=gnu17 -O2 -Wall -Wextra
 PROGRAMS = $(basename $(wildcard *.c))
+# These don't use Cygwin's C library.
+WINDOWS_PROGRAMS = $(basename $(wildcard windows/*.c))
 HEADERS = $(wildcard *.h)
 
 SUITE = ../../winsup/testsuite
@@ -25,13 +27,17 @@ SUITE_PROGRAMS = $(filter-out %/ulimit01 %/win32 %/winchild,\
 		   $(patsubst $(SUITE)/winsup.api/%.c,%,\
 		     $(shell find $(SUITE)/winsup.api -name '*.c')))
 
-cygwin: $(PROGRAMS:%=$(CYGWIN)/%.exe)
+cygwin: $(PROGRAMS:%=$(CYGWIN)/%.exe) $(WINDOWS_PROGRAMS:%=$(CYGWIN)/%.exe)
 linux: $(PROGRAMS:%=$(LINUX)/%)
 winsup: $(SUITE_PROGRAMS:%=$(WINSUP)/%.exe)
 
 $(CYGWIN)/%.exe: %.c $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $< -lntdll -lwinmm
+
+$(CYGWIN)/windows/%.exe: windows/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -nostdlib -Wl,-e,start -o $@ $< -lkernel32 -lgcc
 
 $(LINUX)/%: %.c $(HEADERS)
 	@mkdir -p $(@D)
