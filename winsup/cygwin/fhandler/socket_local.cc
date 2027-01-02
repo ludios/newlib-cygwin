@@ -57,13 +57,12 @@ extern "C" {
 static inline mode_t
 adjust_socket_file_mode (mode_t mode)
 {
-  /* Kludge: Don't allow to remove read bit on socket files for
-     user/group/other, if the accompanying write bit is set.  It would
-     be nice to have exact permissions on a socket file, but it's
-     necessary that somebody able to access the socket can always read
-     the contents of the socket file to avoid spurious "permission
-     denied" messages. */
-  return mode | ((mode & (S_IWUSR | S_IWGRP | S_IWOTH)) << 1);
+  /* Kludge: On Linux, connecting to a socket needs write permission for its
+     file, and the read bits mean nothing.  Here, it also needs the contents of
+     the file, and who can read them could connect without asking Cygwin.  So
+     user/group/other can read it if they can write to it, and only then. */
+  const mode_t write_bits = S_IWUSR | S_IWGRP | S_IWOTH;
+  return (mode & ~(write_bits << 1)) | ((mode & write_bits) << 1);
 }
 
 /* The name that recv_internal () gives to the sender of a datagram, similar to
@@ -1234,7 +1233,7 @@ fhandler_socket_local::bind (const struct sockaddr *name, int namelen)
   else
     {
       if (pc.has_acls ())
-	set_created_file_access (fh, pc, mode);
+	set_created_file_access (fh, pc, S_IFSOCK | mode);
       char buf[sizeof (SOCKET_COOKIE) + 80];
       __small_sprintf (buf, "%s%u %c %08x-%08x-%08x-%08x", SOCKET_COOKIE,
 		       sin.sin_port,

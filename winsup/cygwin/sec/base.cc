@@ -490,6 +490,12 @@ set_created_file_access (HANDLE handle, path_conv &pc, mode_t attr)
 		aclp[idx].a_perm &= (attr >> 3) & S_IRWXO;
 	      if ((idx = searchace (aclp, nentries, OTHER_OBJ)) >= 0)
 		aclp[idx].a_perm &= attr & S_IRWXO;
+	      /* See adjust_socket_file_mode().  The umask or the directory can
+		 have removed write permission. */
+	      if (S_ISSOCK (attr))
+		for (idx = 0; idx < nentries; idx++)
+		  if (!(aclp[idx].a_perm & S_IWOTH))
+		    aclp[idx].a_perm &= ~S_IROTH;
 	    }
 	  /* Construct appropriate inherit attribute for new directories.
 	     Basically we do this only for the sake of non-Cygwin applications.

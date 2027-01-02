@@ -280,6 +280,30 @@ FIX (permission, 20, "connect() and sendto() need write permission")
   CHECK (chmod ("datagrams", 0600) == 0 && send_to (fd, "datagrams") == 1);
 }
 
+#ifdef __CYGWIN__
+/* The file contains a secret that a client needs, so those who may not connect
+   must not read it. */
+static bool
+has_mode (const char *path, mode_t mode)
+{
+  struct stat st;
+  CHECK (stat (path, &st) == 0);
+  return st.st_mode == (S_IFSOCK | mode);
+}
+
+FIX (secret, 20, "only who can write to a socket's file can read it")
+{
+  umask (022);
+  new_server ("server", 0);
+  CHECK (has_mode ("server", 0600));
+  CHECK (chmod ("server", 0755) == 0 && has_mode ("server", 0711));
+  CHECK (chmod ("server", 0222) == 0 && has_mode ("server", 0666));
+  umask (002);
+  new_datagram_socket ("datagrams");
+  CHECK (has_mode ("datagrams", 0660));
+}
+#endif
+
 FIX (symlink, 20, "bind() doesn't follow a symbolic link")
 {
   CHECK (symlink ("target", "link") == 0);
