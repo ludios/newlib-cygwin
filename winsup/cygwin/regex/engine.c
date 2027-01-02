@@ -634,6 +634,7 @@ backref(struct match *m,
 	int hard;
 	sop s;
 	regoff_t offsave;
+	const char *lastsave;
 	cset *cs;
 	wint_t wc;
 
@@ -773,18 +774,23 @@ backref(struct match *m,
 	case OPLUS_:
 		assert(m->lastpos != NULL);
 		assert(lev+1 <= m->g->nplus);
+		lastsave = m->lastpos[lev+1];
 		m->lastpos[lev+1] = sp;
-		return(backref(m, sp, stop, ss+1, stopst, lev+1, rec));
+		dp = backref(m, sp, stop, ss+1, stopst, lev+1, rec);
+		if (dp == NULL)
+			m->lastpos[lev+1] = lastsave;
+		return(dp);
 	case O_PLUS:
 		if (sp == m->lastpos[lev])	/* last pass matched null */
 			return(backref(m, sp, stop, ss+1, stopst, lev-1, rec));
 		/* try another pass */
+		lastsave = m->lastpos[lev];
 		m->lastpos[lev] = sp;
 		dp = backref(m, sp, stop, ss-OPND(s)+1, stopst, lev, rec);
-		if (dp == NULL)
-			return(backref(m, sp, stop, ss+1, stopst, lev-1, rec));
-		else
+		if (dp != NULL)
 			return(dp);
+		m->lastpos[lev] = lastsave;
+		return(backref(m, sp, stop, ss+1, stopst, lev-1, rec));
 	case OCH_:		/* find the right one, if any */
 		ssub = ss + 1;
 		esub = ss + OPND(s) - 1;

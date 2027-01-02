@@ -110,3 +110,14 @@ FIX (word_end, 5, "\\> and \\b work after a non-ASCII letter")
   CHECK (finds ("\\B[bc]", EXTENDED, "éb", "2-3"));
   CHECK (finds ("(.+)\\>", EXTENDED, "\xe9 a", "1-3 1-3"));
 }
+
+/*** Back references ***/
+
+FIX (nested_repetitions, 5, "a * in a * ends, also with \\1")
+{
+  CHECK (finds ("((a)*)*\\2", EXTENDED, "ba", ""));
+  CHECK (finds ("^(([a-z]+)*,*)*;\\2$", EXTENDED, "foo,bar;baz", ""));
+  CHECK (finds ("^(([a-z]+)*,)*;\\2$", EXTENDED, "foo,bar,;bar",
+		"0-12 4-8 4-7"));
+  CHECK (finds ("\\(\\(a\\)*\\)*\\2", BASIC, "ba", ""));
+}
