@@ -242,6 +242,83 @@ add (int id, int number, int n, int flags)
   return semop (id, &operation, 1) == 0;
 }
 
+static int
+get (int id, int number, int command)
+{
+  int value = semctl (id, number, command);
+  CHECK (value >= 0);
+  return value;
+}
+
+static void
+take_semaphore (void *id)
+{
+  CHECK (add (*(int *) id, 0, -1, 0));
+}
+
+FIX (move_semaphores, 20, "who waits for a semaphore still does, if others go")
+{
+  int id[3];
+  pid_t pid[3];
+  start_server (NULL, NULL);
+  for (int i = 0; i < 3; i++)
+    {
+      id[i] = make_semaphores (1);
+    }
+  for (int i = 1; i < 3; i++)
+    {
+      pid[i] = start_child (take_semaphore, &id[i]);
+      while (get (id[i], 0, GETNCNT) == 0)
+	{
+	  sleep_ms (2);
+	}
+    }
+  CHECK (semctl (id[0], 0, IPC_RMID) == 0);
+  CHECK (add (id[1], 0, 1, 0) && succeeds (pid[1]));
+  CHECK (get (id[1], 0, GETNCNT) == 0 && get (id[2], 0, GETNCNT) == 1);
+  CHECK (add (id[2], 0, 1, 0) && succeeds (pid[2]));
+  CHECK (semctl (id[1], 0, IPC_RMID) == 0 && semctl (id[2], 0, IPC_RMID) == 0);
+}
+
+/* Make, use and remove semaphores of our own. */
+static void
+use_semaphores (void *end)
+{
+  unsigned short values[5], result[5];
+  while (now () < *(double *) end)
+    {
+      int id = make_semaphores (5);
+      for (int i = 0; i < 5; i++)
+	{
+	  values[i] = getpid () % 1000 + i;
+	}
+      CHECK (semctl (id, 0, SETALL, (union semun) { .array = values }) == 0);
+      for (int i = 0; i < 5; i++)
+	{
+	  CHECK (add (id, i, 1, 0));
+	  values[i]++;
+	}
+      CHECK (semctl (id, 0, GETALL, (union semun) { .array = result }) == 0);
+      CHECK (memcmp (values, result, sizeof values) == 0);
+      CHECK (semctl (id, 0, IPC_RMID) == 0);
+    }
+}
+
+RARE (remove_semaphores, 20, "removing semaphores doesn't change others")
+{
+  pid_t pid[6];
+  double end = now () + 5000;
+  start_server (NULL, NULL);
+  for (int i = 0; i < 6; i++)
+    {
+      pid[i] = start_child (use_semaphores, &end);
+    }
+  for (int i = 0; i < 6; i++)
+    {
+      CHECK (succeeds (pid[i]));
+    }
+}
+
 /* Read semaphores before they exist. */
 static void
 get_early (void *id)

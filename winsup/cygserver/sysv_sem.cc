@@ -661,6 +661,12 @@ __semctl(struct thread *td, struct __semctl_args *uap)
 
 	rval = 0;
 
+	/*
+	 * Removing a set moves other sets, so take the same lock as semget.
+	 * Lock Giant before a set, and sets before SEMUNDO_MTX.
+	 */
+	if (cmd == IPC_RMID)
+		mtx_lock(&Giant);
 	mtx_lock(sema_mtxp);
 	if ((error = semvalid(uap->semid, semaptr)) != 0)
 		goto done2;
@@ -676,19 +682,27 @@ __semctl(struct thread *td, struct __semctl_args *uap)
 		semaptr->sem_perm.cuid = cred->cr_uid;
 		semaptr->sem_perm.uid = cred->cr_uid;
 #endif
+		semaptr->sem_perm.mode = 0;
+		SEMUNDO_LOCK();
+		semundo_clear(semid, -1, td);
+		SEMUNDO_UNLOCK();
+		/* Nobody else may use the sets that move. */
+		for (i = 0; i < seminfo.semmni; i++) {
+			if ((sema[i].sem_perm.mode & SEM_ALLOC) &&
+			    sema[i].sem_base > semaptr->sem_base)
+				mtx_lock(&sema_mtx[i]);
+		}
 		semtot -= semaptr->sem_nsems;
 		semtots--;
 		for (i = semaptr->sem_base - sem; i < semtot; i++)
 			sem[i] = sem[i + semaptr->sem_nsems];
 		for (i = 0; i < seminfo.semmni; i++) {
 			if ((sema[i].sem_perm.mode & SEM_ALLOC) &&
-			    sema[i].sem_base > semaptr->sem_base)
+			    sema[i].sem_base > semaptr->sem_base) {
 				sema[i].sem_base -= semaptr->sem_nsems;
+				mtx_unlock(&sema_mtx[i]);
+			}
 		}
-		semaptr->sem_perm.mode = 0;
-		SEMUNDO_LOCK();
-		semundo_clear(semid, -1, td);
-		SEMUNDO_UNLOCK();
 		wakeup(semaptr);
 		break;
 
@@ -825,6 +839,8 @@ raced:
 		td->td_retval[0] = rval;
 done2:
 	mtx_unlock(sema_mtxp);
+	if (cmd == IPC_RMID)
+		mtx_unlock(&Giant);
 	if (array != NULL)
 		sys_free(array, M_TEMP);
 	return(error);
@@ -908,6 +924,7 @@ semget(struct thread *td, struct semget_args *uap)
 			goto done2;
 		}
 		DPRINTF(("semid %d is available\n", semid));
+		mtx_lock(&sema_mtx[semid]);
 		sema[semid].sem_perm.key = key;
 #ifdef __CYGWIN__
 		sema[semid].sem_perm.cuid = td->ipcblk->uid;
@@ -931,6 +948,7 @@ semget(struct thread *td, struct semget_args *uap)
 		semtots++;
 		bzero(sema[semid].sem_base,
 		    sizeof(sema[semid].sem_base[0])*nsems);
+		mtx_unlock(&sema_mtx[semid]);
 		DPRINTF(("sembase = 0x%x, next = 0x%x\n", sema[semid].sem_base,
 		    &sem[semtot]));
 	} else {
@@ -1140,8 +1158,9 @@ semop(struct thread *td, struct semop_args *uap)
 
 		/*
 		 * The semaphore is still alive.  Readjust the count of
-		 * waiting processes.
+		 * waiting processes.  Meanwhile, sem_base may have changed.
 		 */
+		semptr = &semaptr->sem_base[sopptr->sem_num];
 		if (sopptr->sem_op == 0)
 			semptr->semzcnt--;
 		else
