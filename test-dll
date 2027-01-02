@@ -17,10 +17,13 @@ Without NAME, it runs all of them, which takes about 15 minutes.
       because 3.6 has no OFD locks.
 
 It needs an ssh server of Cygwin on Windows, which can be a virtual machine. The
-tests use a Cygwin of their own there, C:\\Temp\\cygwin-test, which this script
-installs the first time, and nothing else, so don't run it twice at once.
-TEST_SSH contains the arguments for ssh, by default those for the VM of
-~/code/system/winvm.
+tests use a Cygwin of their own there, which this script installs the first time,
+and nothing else. Don't run it twice at once in the same one. These variables
+choose where it runs:
+
+  TEST_SSH   the arguments for ssh, by default those for the VM of
+             ~/code/system/winvm
+  TEST_ROOT  the directory of that Cygwin, by default C:\\Temp\\cygwin-test
 """
 
 import os
@@ -37,8 +40,8 @@ BUILD = CACHE / "newlib-cygwin-build" / str(HERE).replace("/", "%")
 
 SSH = shlex.split(os.environ.get(
     "TEST_SSH", f"-F {Path.home()}/vm/winvm/ssh_config winvm"))
-ROOT = "/cygdrive/c/Temp/cygwin-test"
-WINDOWS_ROOT = r"C:\Temp\cygwin-test"
+WINDOWS_ROOT = os.environ.get("TEST_ROOT", r"C:\Temp\cygwin-test")
+ROOT = "/cygdrive/c" + WINDOWS_ROOT[2:].replace("\\", "/")
 MIRROR = "https://mirrors.kernel.org/sourceware/cygwin/"
 
 # What programs.py uses
@@ -107,8 +110,8 @@ def install_test_cygwin() -> None:
 
 
 def kill_leftovers() -> None:
-    ssh(r"""powershell -NoProfile -Command 'Get-Process |
-        Where-Object Path -Like "C:\Temp\cygwin-test\*" | Stop-Process -Force'""")
+    ssh(f"""powershell -NoProfile -Command 'Get-Process |
+        Where-Object Path -Like "{WINDOWS_ROOT}\\*" | Stop-Process -Force'""")
 
 
 def compile_tests(kind: str) -> Path:
