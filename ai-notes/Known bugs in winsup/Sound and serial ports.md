@@ -21,7 +21,6 @@
 - 721 (low): A WAV file with a chunk of odd length before "fmt " is played as noise. Fix: Add (blklen & 1) when going to the next chunk. [wavodd.c]
 - 1401 (low): SNDCTL_DSP_SPEED accepts 1 to 7 Hz, and write() then loops forever, even after SIGKILL. Fix: Limit the rate to 1000 to 192000 Hz as Linux does, and return the limited rate in the argument. [speed1.c]
 - 1546 (low): SNDCTL_DSP_SYNC goes on after a signal handler without SA_RESTART. Fix: In the loop of SNDCTL_DSP_SYNC, return -1 with EINTR if unlocked_wait() returns WAIT_SIGNALED. The loop in Audio_out::stop() should stay as it is. [syncsig.c]
-- 1174 (low): write() of 2 GB or more fails with EFAULT, or claims to have written everything. Fix: Limit len to e.g. 0x7ffff000 at the start of `_write()` and `_read()`, as Linux does for all files. [huge.c]
 - 673 (low): The first write() reads 12 bytes of the buffer even if it is shorter. Fix: Return false at the start of parsewav() if nBytes < 12, and return 0 from `_write()` if len is 0. [shortwrite.c]
 - 534 (low): GETOSPACE and GETISPACE in a forked child ignore SNDCTL_DSP_SETFRAGMENT. Fix: In `_ioctl()`, only call buf_info() if the device is open (`audio_out_->dev_` or `audio_in_->dev_)`, so that the code for an unused device handles the child. [forkspace.c]
 

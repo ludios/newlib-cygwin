@@ -2,51 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## sigwait() in the main thread hangs on any other signal; not even SIGKILL ends the process
-
-- Line 712, high, ran on Windows.
-- Problem: If a signal that isn't in the set arrives, sigwait_common() fails with EINTR, and sigwait() just calls it again. But the handler (or Cygwin's internal one for terminating and stopping) only runs when sigwait() returns or calls call_signal_handler(), so current_sig stays set. From then on setup_handler() refuses every signal for this thread, and the process can't be ended with kill -9, Ctrl+C or Ctrl+Z.
-- Example: sigwait (&{SIGUSR1}, &sig) in a single-threaded process, then kill -TERM or kill -KILL from another process. Actual: the process goes on hanging, also if SIGUSR1 comes later. Expected: it ends; with a handler, the handler runs and sigwait() goes on waiting.
-- Fix: Call `_my_tls.call_signal_handler` () in the loop of sigwait() before waiting again. Tried with a changed DLL: signals, handlers and SIGTSTP/SIGCONT then work (sigwait_stop.c, sigwait_eintr.c).
-- Run: `T=60 ./run signal/sigwait_term.c`
-- Printed:
-
-		BUG: SIGKILL doesn't end a process in sigwait(), expected that it does
-
-## sigwait(), sigwaitinfo() and sigtimedwait() swallow SIGKILL and SIGSTOP if the set contains them
-
-- Line 631, high, ran on Windows.
-- Problem: SIGKILL and SIGSTOP are removed from sigwait_mask, but after waking up, the signal is looked up in the caller's original set. After sigfillset(), which is a common way to call sigwait(), SIGKILL is in that set, so it is returned like a normal signal and the process lives on. After SIGSTOP, the process isn't stopped either, but is marked as stopped.
-- Example: sigfillset (&set); sigprocmask (SIG_BLOCK, &set, NULL); for (;;) sigwait (&set, &sig); in the main thread, then kill -9. Actual: sigwait() returns 9 and the process goes on. Expected: the process ends.
-- Fix: Compare the signal with a local copy of the set from which SIGKILL and SIGSTOP have been removed. The fix of the sigwait() loop is needed, too, or the process hangs instead.
-- Run: `T=60 ./run signal/sigwait_kill.c`
-- Printed:
-
-		BUG: SIGKILL didn't end the process, instead sigwait() returned signal 9 (SIGKILL is 9)
-
-## A blocked signal kills the process if it arrives just when sigtimedwait() times out
-
-- Line 662, high, ran on Windows.
-- Problem: sigpacket::process() in exceptions.cc (line 1683) first sees that the thread waits for the signal, then checks sigwait_mask again under the lock. If sigtimedwait() has timed out in between and set the mask to 0, process() goes on as if the signal weren't blocked: it runs the handler, ignores the signal (SIGCHLD gets lost), or ends the process. A nonblocking read() on a signalfd uses the same code with a timeout of 0, so event loops are affected.
-- Example: SIGUSR1 is blocked, a loop calls sigtimedwait() with a timeout of 0, and another process sends SIGUSR1 repeatedly. Actual: SIGUSR1 kills the process after 70 to 1400 signals; with poll() and a nonblocking signalfd (signalfd_race.c) after 1000 to 7000. Expected: the signal stays pending.
-- Fix: In sigpacket::process() in exceptions.cc, if issig_wait is set but sigwait_mask is 0 by now, return -1 (leave the signal pending) instead of falling through. With that, about 200000 signals did no harm.
-- Also in: exceptions.cc
-- Run: `T=60 ./run signal/sigtimedwait_race.c`
-- Printed:
-
-		BUG: the blocked SIGUSR1 killed the process that uses sigtimedwait(): signal 30, after 70 signals
-
-## After sigwaitinfo() fails with EINTR, a blocked signal crashes the process or runs its handler
-
-- Line 632, high, ran on Windows.
-- Problem: The EINTR branch of sigwait_common() doesn't reset `_my_tls.sigwait_mask`. So Cygwin believes that the thread still waits for these signals, and delivers the next one although it is blocked. It then calls the handler, or, if there is none, address 0 (SIG_DFL) or 1 (SIG_IGN). The same mask also stays set while the cleanup handlers of a cancelled thread run.
-- Example: Block SIGUSR1 and call sigwaitinfo (&{SIGUSR1}, NULL), which SIGALRM with a handler interrupts. Then SIGUSR1 arrives. Actual: SIGSEGV. Expected: SIGUSR1 stays pending.
-- Fix: Set `_my_tls.sigwait_mask` = 0 under `_my_tls.lock()` in the EINTR branch, and before the thread cancels itself.
-- Run: `./run signal/sigwaitinfo_stale.c`
-- Printed:
-
-		BUG: child ended with status 0xb, signal 11, expected 0
-
 ## sigaltstack (&new, &old) returns the new stack in old instead of the previous one
 
 - Line 795, high, ran on Windows.
@@ -80,17 +35,6 @@
 - Printed:
 
 		BUG: sleep (3) returned 2, errno 0 after 1.3 s, because of SIGTSTP and SIGCONT (stopped: 1), expected to go on waiting
-
-## sigtimedwait() with an empty set never times out
-
-- Line 654, medium, ran on Windows.
-- Problem: After the timeout, sigwait_mask == 0 is taken as the sign that a signal is just being delivered, and the code then waits without a limit. But the mask is also 0 if the set is empty or only contains SIGKILL and SIGSTOP.
-- Example: sigemptyset (&set); sigtimedwait (&set, NULL, &{0.2 s}). Actual: it waits forever. Expected: -1 with EAGAIN after 0.2 s.
-- Fix: Only wait again if the set without SIGKILL and SIGSTOP isn't empty.
-- Run: `./run signal/sigtimedwait_empty.c`
-- Printed:
-
-		BUG: sigtimedwait (empty set, 0.2 s) still waits after 5 s, expected EAGAIN
 
 ## nanosleep(), clock_nanosleep() and sigtimedwait() with a huge tv_sec return at once
 

@@ -2,28 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## Two or more processes waiting for an abandoned flock() or fcntl() lock hang forever
-
-- Line 1356, high, ran on Windows.
-- Problem: A lock exists as long as its named event exists and isn't signalled. If the last owner ends without signalling the event, only the disappearance of the event tells the waiters. But each waiter keeps the event open until it holds the file's mutex again, so two waiters keep it alive for each other forever (fcntl() waiters also spin with a timeout of 0).
-- Example: A shell script takes a lock with flock 9 and then runs exec ping.exe with the descriptor 9 open; two others wait with flock -w 15 9. Ping ends after 3 s, but neither of the two gets the lock in 15 s (one waiter alone gets it at once). The same happens if the owner is ended with TerminateProcess() (abandoned.c), or if two Cygwin processes that share the lock after fork() close it at the same moment, since each sees the other's handle and doesn't signal (sharedexit.c).
-- Fix: Don't let waiters keep the lock's own event open: let them wait for a separate event per file that each unlock signals, still with the timeout of 100 ms. Then a lock's event disappears with its last owner.
-- Run: `T=60 ./run flock/nativelock.sh`
-- Printed:
-
-		BUG 2 waiters: no lock after 15 s, though the Windows program that had it has ended, expected to get it. Also abandoned.c (T=100): BUG flock, TerminateProcess (), 2 waiters: 0 of them got the lock within 5 s after the holder's end, expected 2. And sharedexit.c (T=100), with only Cygwin processes: BUG in 3 of 142 rounds, two waiters didn't get the lock within 4 s after all who had it ended, expected 0
-
-## system(), popen() and spawnv() release the caller's fcntl() lock if its descriptor has O_CLOEXEC
-
-- Line 377, high, ran on Windows.
-- Problem: A spawned child gets a copy of the parent's list of locks, with inherited event handles. For descriptors with FD_CLOEXEC, fixup_after_exec() calls del_my_locks (after_exec), which deletes the POSIX locks like close() does and signals their events. This happens before fixup_lockf_after_exec() would drop the child's copies quietly, so the parent's lock is gone for everybody, and the parent doesn't notice.
-- Example: fd = open (file, O_RDWR | O_CLOEXEC); fcntl (fd, F_SETLK, write lock); system ("true"); Then another process can lock the file. Expected: the lock stays until the parent unlocks it or closes the file. posix_spawn() and fork() with exec() are fine.
-- Fix: In del_my_locks(), if it is called after_exec in a process that was spawned (`_CH_SPAWN`, not `_CH_EXEC)`, only close the handles of POSIX locks with close_lock_obj(), as after fork().
-- Run: `./run flock/spawned.c`
-- Printed:
-
-		BUG system(), O_CLOEXEC: locked before: 1, after: 0, expected: 1 and 1
-
 ## flock() locks the wrong file if the file is deleted and created again during open()
 
 - Line 1110, high, ran on Windows.
@@ -46,17 +24,6 @@
 - Printed:
 
 		BUG 0 of 200 calls of system() returned, then none for 10 s, expected all. And T=60 ./run flock/execs.c: BUG 0 of 20 programs started within 20 s, expected all. In both cases, gdb showed the threads waiting as described.
-
-## exec() releases the process's fcntl() locks, for a moment or for good
-
-- Line 377, medium, ran on Windows.
-- Problem: After exec() has started the new program, the old process calls close_all_files(). That deletes its copies of the POSIX locks and signals their events, although the locks now belong to the new program. If this happens before the new program has created its own lock objects, a waiting process gets the lock, too. If the new program is a Windows program, the lock is gone for the rest of its run.
-- Example: A process with a write lock calls exec() again and again, while another one waits with fcntl (F_SETLKW). The waiter sometimes gets the lock before the owner ends; on Linux never. With exec() of ping.exe, the lock is always free right away (execnative.c), while a flock() lock is kept.
-- Fix: In del_my_locks(), if have_execed is set, only close the handles of POSIX locks without signalling them, and if the new program isn't a Cygwin program, leave these locks alone until the process ends.
-- Run: `T=100 ./run flock/execrace.c`
-- Printed:
-
-		BUG in 6 of 149 rounds of 10 calls of exec(), another process got the lock before its owner ended, expected 0. With a DLL that doesn't signal in this case: 0 of 150 rounds. And ./run flock/execnative.c: BUG fcntl(): before exec(): locked, after: free, expected locked, locked
 
 ## fcntl (F_SETLKW) fails with EDEADLK although there is no deadlock
 
@@ -159,17 +126,6 @@
 - Printed:
 
 		BUG /dev/pty0: locked before fork(): 1, after the child's end: 0, expected 1 and 1
-
-## fcntl (F_SETLKW) uses a whole CPU while it waits for some OFD locks
-
-- Line 1326, low, ran on Windows.
-- Problem: Whoever waits for a POSIX lock also waits for the process that created the blocking lock, and uses a timeout of 0 if that process no longer exists. But if the blocking lock is an OFD lock, its creator can be gone while a child or a program started with exec() still has the lock. Then the loop runs without a pause, and keeps taking the file's mutex.
-- Example: A process takes an OFD lock, forks, and ends; the child keeps the file open for 3 s. fcntl (F_SETLKW) in another process uses 2.97 s of CPU time until it gets the lock; expected almost none.
-- Fix: Only open the process if the blocking lock is a POSIX lock, not if the wanted one is; remember block->lf_flags together with block->lf_wid before the mutex is released. Otherwise use the timeout of 100 ms.
-- Run: `./run flock/cpu.c`
-- Printed:
-
-		BUG fcntl (F_SETLKW) returned 0 after about 3 s, and used 2.97 s of CPU time, expected almost none
 
 ## fcntl() leaks memory each time it fails with EDEADLK or ENOLCK
 

@@ -90,17 +90,6 @@
 
 		BUG: after exec(), a message arrived: sleep ended with status 30, expected 0 (signal 30 is SIGUSR1). stalepid.c shows the same with an unrelated process in a later Cygwin session: BUG: an unrelated process with pid 1409 ended with status 30, expected 0
 
-## mq_send() works on O_RDONLY queues, mq_receive() on O_WRONLY queues
-
-- Line 835, medium, ran on Windows.
-- Problem: mq_timedsend() and mq_timedrecv() never look at the access mode with which the descriptor was opened. A reader can add messages, and a writer can take messages away from the real reader.
-- Example: mq_send(mq_open("/q", O_RDONLY), "x", 1, 0). Actual: 0, the message is sent. Expected (POSIX, Linux): -1, EBADF.
-- Fix: Fail with EBADF in mq_timedsend() if (get_flags () & O_ACCMODE) == O_RDONLY, and in mq_timedrecv() if it is O_WRONLY.
-- Run: `./run fhandler-mqueue/access.c`
-- Printed:
-
-		BUG: mq_receive() with O_WRONLY: 1, No error, expected -1, EBADF
-
 ## `mq_*()` functions with a bad pointer leave the queue's mutex locked; mq_receive() also damages the queue
 
 - Line 724, medium, ran on Windows.

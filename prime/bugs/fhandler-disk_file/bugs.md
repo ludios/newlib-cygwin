@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## After exec(), pread(), pwrite() and close() of an inherited descriptor use a wrong handle
-
-- Line 1707, high, ran on Windows.
-- Problem: The first pread() or pwrite() opens a second handle, prw_handle, which child processes don't inherit. fixup_after_fork() forgets it, but there is no fixup_after_exec() that does, so the new program keeps a handle value of the old one. Its pread() and pwrite() fail, or read and write another file that got this value, and its close() can close the handle of something else.
-- Example: fd = open ("right.txt", O_RDWR); pread (fd, buf, 5, 0); execl (...), and in the new program pread (fd, buf, 5, 0): -1 with EBADF. After it has opened some other files, pread() returns the data of one of them, and pwrite() changes that file. Expected: both use right.txt.
-- Fix: Add fhandler_disk_file::fixup_after_exec(), which sets prw_handle to NULL and calls fhandler_base::fixup_after_exec(). Tried with a changed DLL: it works. (exec_close.c shows the wrong close(), but not in every run.)
-- Run: `./run fhandler-disk_file/exec_pread.c`
-- Printed:
-
-		BUG: after exec(), pread() of right.txt = -1 (errno 9), then, after opening other files, 5 'other', and pwrite() changed other0.txt; expected 5 'right' both times and no other file changed
-
 ## pread() returns garbage on a stdin that a Windows program redirected from a file
 
 - Line 1786, high, ran on Windows.
@@ -23,28 +12,6 @@
 - Printed:
 
 		BUG: pread() returned 0, and the last byte was 0xee, 0.3 s later 0x01; expected 1048576 and 0x01 at once
-
-## posix_fallocate() overwrites data of a sparse file opened with O_WRONLY
-
-- Line 1328, high, ran on Windows.
-- Problem: FSCTL_QUERY_ALLOCATED_RANGES needs read access, so it fails on a descriptor opened with O_WRONLY. falloc_zero_range() ignores the error and takes the whole file for a hole. It then writes a zero byte at the start of each block of 64 KB, also into existing data.
-- Example: fd = open ("sparse", O_WRONLY); posix_fallocate (fd, 0, size). Actual: it returns 0, and the first byte of every 64 KB of the data is 0. Expected: the data is unchanged.
-- Fix: Open zo_handle first, with FILE_READ_DATA too, query the ranges with it, and return the error if the query fails.
-- Run: `./run fhandler-disk_file/fallocate_wronly.c`
-- Printed:
-
-		BUG: posix_fallocate() = 0 set 4 bytes of the data to 0, the first one at offset 0; expected no change
-
-## posix_fallocate() overwrites data of sparse files with more than 4096 data ranges
-
-- Line 1326, high, ran on Windows.
-- Problem: The buffer for the allocated ranges only has room for 4096 of them. If there are more, the query returns STATUS_BUFFER_OVERFLOW, which isn't treated as an error, and everything behind the last returned range counts as a hole. So posix_fallocate() writes a zero byte into each later 64 KB block of data, and by the same logic FALLOC_FL_ZERO_RANGE zeroes only the first byte of each of these blocks.
-- Example: A sparse file with 4200 pieces of data, 128 KB apart; posix_fallocate (fd, 0, size) returns 0, and the first byte of the last 104 pieces is 0. Expected: the data is unchanged.
-- Fix: On STATUS_BUFFER_OVERFLOW, query again from the end of the last returned range once the loop gets there.
-- Run: `T=120 ./run fhandler-disk_file/fallocate_ranges.c`
-- Printed:
-
-		BUG: posix_fallocate() = 0 changed 104 of 4200 pieces of data, first number 4096, which begins with byte 0x00; expected 'd' (0x64)
 
 ## Parallel pread() or pwrite() mix up offsets if the file can't be opened again
 
@@ -111,18 +78,6 @@
 - Printed:
 
 		BUG: pwrite (fd, "XX", 2, -1) = 2 (errno 0), and the file contains '0123456789XX'; with O_TEXT, it is 3; expected -1 with EINVAL (22), and '0123456789'
-
-## pread() and pwrite() of 4 GB or more transfer the wrong length, or nothing
-
-- Line 1851, medium, ran on Windows.
-- Problem: NtReadFile() and NtWriteFile() take a length of 32 bits, and count is cut off to that. With exactly 4 GB, nothing is transferred, and pread() returns 0, which means end of file.
-- Example: pread (fd, buf, 1UL << 32, 0) on a file with 5 bytes. Actual: 0. Expected: 5. Linux limits the length to 0x7ffff000.
-- Fix: Limit count to 0x7ffff000, as Linux does, before both calls.
-- Also in: fhandler/base.cc
-- Run: `./run fhandler-disk_file/pread_4g.c`
-- Printed:
-
-		BUG: pread() of 0x100000000 bytes from a file with 5 bytes = 0; expected 5
 
 ## pread() returns 0 instead of data for new MAP_NORESERVE memory
 

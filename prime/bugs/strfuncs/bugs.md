@@ -2,28 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## `_sys_mbstowcs()` loops forever or returns garbage after an incomplete 4-byte UTF-8 sequence
-
-- Line 1197, high, ran on Windows.
-- Problem: If a 4-byte UTF-8 sequence is cut after 3 bytes, the function goes back to these 3 bytes and continues, but doesn't reset got_high_surrogate. If the next byte can't start a valid sequence either, it goes back again and again. Without a buffer limit it never ends, and not even SIGKILL ends the process then; with a limit, it copies memory from behind the string into the result.
-- Example: open ("a\xF0\x9F\x98\xFF" "b", O_CREAT...) creates a file whose name contains random memory instead of the last bytes, and stat() of the same name fails with ENOENT. openlog() with that string never returns. The same happened with such a value in the environment when a Windows program was started.
-- Fix: Set got_high_surrogate = NULL before the `continue` at the end of that branch. A DLL with this change passes the program.
-- Run: `./run strfuncs/mbstowcsloop.c`
-- Printed:
-
-		BUG: openlog() didn't return within 5 s / BUG: SIGKILL didn't end the process / BUG: stat() of a file just created: No such file or directory, expected: success
-
-## `_sys_mbstowcs()` overflows its buffer with Ctrl-X sequences in charsets other than UTF-8
-
-- Line 1135, medium, ran on Windows.
-- Problem: Ctrl-X followed by a 4-byte UTF-8 sequence becomes two wchar_t, but the code doesn't check that the buffer has room for two. If only one element is left, `len` is decremented twice and wraps around to SIZE_MAX, so the rest of the string is written behind the buffer, often one on the stack.
-- Example: setlocale (LC_ALL, "en_US.ISO-8859-1"), then getpwnam() of a long name with \x18\xf0\x9f\x98\x80 at offset 256: the process crashes with SIGSEGV, as the array of 257 elements is on the stack. Expected: NULL. Other callers with a limited buffer get strings of the program, too.
-- Fix: Before converting the second half of the surrogate pair, leave the loop if len < 2. A DLL with this change passes the program.
-- Run: `./run strfuncs/canoverflow.c`
-- Printed:
-
-		BUG: getpwnam() of a long name with \x18\xf0\x9f\x98\x80 at 256: status 0xb, expected 0
-
 ## mbsnrtowci() mishandles invalid bytes, so fnmatch() fails for names that aren't valid UTF-8
 
 - Line 460, medium, ran on Windows.
@@ -58,11 +36,11 @@
 
 		BUG: open (argv[1]) without setlocale(): No such file or directory, expected: success
 
-## `_sys_wcstombs()` loses lone high surrogates, skips the next character, and reads beyond the string
+## `_sys_wcstombs()` loses lone high surrogates, and skips the character after them
 
 - Line 1018, medium, ran on Windows.
-- Problem: If a file name ends with a high surrogate, e.g. because a Windows program has cut it within an emoji, the surrogate is only remembered and never written. In charsets other than UTF-8 and GB18030, the character after a lone one is skipped, too, and if that is the final null, the conversion continues with the memory behind the string. In GB18030, each later character gets a Ctrl-X in front.
-- Example: A file foo\xD83D made with CreateFileW(): readdir() returns "foo", and stat() of that fails, or finds another file with this name. In ISO-8859-1, foo\xD83Dbar.txt becomes fooar.txt, and cygwin_conv_path (CCP_WIN_W_TO_POSIX, `L"C:\\foo\xd83d\0SECRET")` returns /cygdrive/c/fooSECRET. In the middle of a name, UTF-8 works.
+- Problem: If a file name ends with a high surrogate, e.g. because a Windows program has cut it within an emoji, the surrogate is only remembered and never written. In charsets other than UTF-8 and GB18030, the character after a lone one is skipped, too. In GB18030, each later character gets a Ctrl-X in front.
+- Example: A file foo\xD83D made with CreateFileW(): readdir() returns "foo", and stat() of that fails, or finds another file with this name. In ISO-8859-1, foo\xD83Dbar.txt becomes fooar.txt. In the middle of a name, UTF-8 works.
 - Fix: Look at the next wchar_t before converting a high surrogate. If it isn't a low surrogate or doesn't exist, write the 3 bytes of the lone one at once (after a Ctrl-X if the charset isn't UTF-8), and consume nothing else. A DLL with this change passes the program.
 - Run: `./run strfuncs/lonesurr.c`
 - Printed:
@@ -133,17 +111,6 @@
 - Printed:
 
 		BUG: strlwr() of 32767 letters changed 0 of them, expected all / BUG: strlwr() of 2000000 letters: status 0xb, expected 0
-
-## `_sys_wcstombs()` doesn't terminate the result if nothing was converted
-
-- Line 1043, low, ran on Windows.
-- Problem: The comment promises that the result always ends with a null byte, but it is only written if n > 0. So with a source length of 0, the buffer keeps its old content. `_sys_mbstowcs()` has the same condition (line 1233), e.g. for sethostname ("", 0), which then uses uninitialized memory of the stack as the name; I only read that.
-- Example: A registry value of type REG_SZ with 0 bytes of data: reading it below /proc/registry returns one byte of old memory, e.g. 'f'. Expected is a null byte, as at the end of other strings.
-- Fix: Write the terminator whenever there is a buffer with a known length above 0: `if (dst && len && len != (size_t) -1)`, and `if (dst && dlen)` in `_sys_mbstowcs()`. A DLL with both changes passes the program.
-- Run: `./run strfuncs/regempty.c`
-- Printed:
-
-		BUG: read() returned 1, first byte 0x66, expected 1, 0
 
 ## GB18030: after a lone high surrogate, wctomb() fails forever
 

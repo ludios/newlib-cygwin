@@ -13,39 +13,6 @@
 
 		BUG: the first lookups of a program, in 4 threads at once: in 20 of 20 programs, some failed, and 4 lost their stdin; expected: 0 and 0
 
-## dn_expand() and gethostbyname2() hang forever if a compressed name points to itself
-
-- Line 867, high, ran on Windows.
-- Problem: dn_expand() follows compression pointers without a limit, and a pointer alone doesn't use up the output buffer, so a pointer to itself is an endless loop. dn_length1(), which gethostbyname2() uses, has no limit at all. A hostile answer thus hangs the program at full CPU load, and not even SIGKILL ends it. (Windows' resolver, the default, never passes on such a name, but answers that come through /etc/resolv.conf or the program's own sockets can contain it.)
-- Example: dn_expand() of the 2 bytes c0 0c at offset 12 of a message never returns; expected: -1 at once. gethostbyname2() hangs if the name of the answer record points to itself.
-- Fix: Count the pointers in both functions, and fail after e.g. 127 of them. In dn_length1(), also fail if the length exceeds 255.
-- Run: `T=60 ./run libc-minires/expandloop.c`
-- Printed:
-
-		BUG: dn_expand() hangs; expected: it fails at once / BUG: gethostbyname2() hangs; expected: it fails at once
-
-## res_query() loops forever if the DNS server closes the TCP connection without an answer
-
-- Line 358, high, ran on Windows.
-- Problem: get_tcp_buf() only treats a negative result of read() as an error. At the end of the file, read() returns 0, so the loop goes on forever at full CPU load. Not even SIGKILL ends the process then. This needs /etc/resolv.conf, as Windows' resolver is used otherwise.
-- Example: A server answers by UDP with the TC bit, accepts the TCP connection, reads the query and closes the connection. res_query() never returns; expected (and on Linux): -1.
-- Fix: In get_tcp_buf(), return -1 if read() returns 0, too.
-- Run: `T=60 ./run libc-minires/tcpeof.c`
-- Printed:
-
-		BUG: res_query() is still running after 15 s; expected: it returns -1
-
-## res_query() keeps its socket open and later uses or closes a stranger's descriptor
-
-- Line 473, medium, ran on Windows.
-- Problem: With /etc/resolv.conf, res_nsend() leaves its UDP socket open after the query, and only remembers the number. After fork(), the child's next lookup closes that number, whatever it is by then. If the program has closed all its descriptors, all later lookups fail, and each res_init() forgets the old socket and leaks it. Linux and BSD close the socket after each query.
-- Example: A program calls res_query() and forks. The child closes all descriptors from 3 on, opens its log file (descriptor 3) and calls res_query(): the log file is closed, and descriptor 3 is now a socket. Expected: the log file stays open. Also: 50 times res_init() and res_query() leak 50 descriptors.
-- Fix: Call res_nclose(statp) at the end of res_nsend(), on every way out, and keep errno. Then the check of the pid isn't needed anymore.
-- Run: `T=60 ./run libc-minires/keptsocket.c`
-- Printed:
-
-		BUG: res_query() in a child closed the program's log file, descriptor 3, and put its socket there; expected: it stays open
-
 ## dn_comp() writes a NULL pointer behind the end of the caller's array of names
 
 - Line 950, medium, ran on Windows.
@@ -56,28 +23,6 @@
 - Printed:
 
 		BUG: call 3 of dn_comp() wrote NULL behind the end of dnptrs[4]; expected: no change there
-
-## A DNS server that closes the TCP connection at once kills the program with SIGPIPE
-
-- Line 397, medium, ran on Windows.
-- Problem: get_tcp() sends the length and the query with two write() calls. If the server has already closed the connection, e.g. because of a limit, the first write() makes it send a reset, and the second one raises SIGPIPE, which ends the program. glibc sends both with one writev(), so it only gets an error when it reads.
-- Example: A server answers by UDP with the TC bit, then accepts each TCP connection and closes it at once. res_query() ends the program with signal 13, in 1 to 10 of 10 tries; expected: it returns -1. Needs /etc/resolv.conf.
-- Fix: Send the length and the query with one call, best with sendmsg() and MSG_NOSIGNAL.
-- Run: `T=100 ./run libc-minires/sigpipe.c`
-- Printed:
-
-		BUG: res_query() ended the program with SIGPIPE (1 time), and hung in 0 cases; expected: it returns -1
-
-## The ids of DNS queries are predictable, and the first one is always 0
-
-- Line 658, medium, ran on Windows.
-- Problem: res_nquery() takes the id from the state before res_nsend() initializes it, so the first query of a program without res_init() always has the id 0. After res_init(), the id is computed from getpid() and getppid() only, and each next one from the previous id and the name. An attacker who wants to forge answers then only has to guess the port. glibc uses random ids. This matters with /etc/resolv.conf; otherwise Windows makes the queries.
-- Example: 5 processes each make their first query: the ids are 0 0 0 0 0. After res_init(), the next id is (ppid ^ pid << 8 ^ pid >> 8) & 0xffff. Expected: random numbers.
-- Fix: Set statp->id = arc4random () in res_nmkquery() for each query, and remove the computation in res_ninit() and at the end of res_nmkquery().
-- Run: `T=60 ./run libc-minires/ids.c`
-- Printed:
-
-		BUG: ids of the first query of 5 processes: 0 0 0 0 0; expected: 5 random numbers
 
 ## res_search() doesn't try the search list after NO_DATA or SERVFAIL for the bare name
 
@@ -101,17 +46,6 @@
 
 		BUG: first server is unreachable, second one works: 5 of 10 lookups succeeded (h_errno -1, Network is unreachable); expected 10
 
-## res_query() fails in programs that have more than about 1088 open descriptors
-
-- Line 524, medium, ran on Windows.
-- Problem: res_nsend() uses an fd_set for 1024 descriptors on the stack, but Cygwin allows 3200. With a larger descriptor, FD_SET() writes behind the fd_set, and select() also reads what earlier calls have left on the stack there, as descriptors to wait for. In the current build, the write only hits an unused part of the stack, but select() then reports other descriptors, and the lookup fails. glibc uses poll().
-- Example: With /etc/resolv.conf, a program opens /dev/null until it has 1088 descriptors, then calls res_query(): it returns -1 with h_errno -1. Expected: the answer.
-- Fix: Use poll() with the one descriptor instead of cygwin_select().
-- Run: `T=100 ./run libc-minires/manyfds.c`
-- Printed:
-
-		BUG: with 1088 open descriptors, res_query() fails (exit 1); expected: an answer
-
 ## res_query() fails with EINTR if any signal handler runs while it waits
 
 - Line 535, medium, ran on Windows.
@@ -122,28 +56,6 @@
 - Printed:
 
 		BUG: a signal (1) during res_query(): it returned -1 (h_errno -1, Interrupted system call); expected: an answer
-
-## dn_expand() doesn't escape dots and zero bytes in labels, so names look like others
-
-- Line 858, medium, ran on Windows.
-- Problem: dn_expand() copies the bytes of a label unchanged. A dot in a label then looks like the end of the label, and a 0 byte ends the string early, so that a foreign name can look like a trusted one. glibc writes `"\."` and "\000" instead. dn_comp() doesn't understand such escapes either, so it encodes `"john\.doe.example.com"` wrongly.
-- Example: A PTR record with the labels "www.good.example\0x", "evil", "test": dn_expand() gives "www.good.example". Expected: `"www\.good\.example\000x.evil.test"`.
-- Fix: Escape special characters in dn_expand() as ns_name_ntop() of BIND does: a backslash before . ; \ ( ) @ $ " and \DDD for what isn't printable. Decode them in dn_comp(), and let dn_length1() count them.
-- Run: `./run libc-minires/escape.c`
-- Printed:
-
-		BUG: a label with a 0: dn_expand() returned 30, "www.good.example"; expected "www\.good\.example\000x.evil.test"
-
-## res_close() closes stdin if the program hasn't looked up anything
-
-- Line 346, medium, ran on Windows.
-- Problem: The static `res` starts with zeros, so sockfd is 0 until res_ninit() sets it to -1. res_close() before that closes descriptor 0. glibc and BSD do nothing if RES_INIT isn't set.
-- Example: A program calls res_close() when it ends or cleans up, without an earlier lookup: fcntl(0, F_GETFD) then fails with EBADF. Expected: stdin stays open.
-- Fix: Return from res_close() at once if RES_INIT isn't set in res.options.
-- Run: `./run libc-minires/resclose.c`
-- Printed:
-
-		BUG: res_close() closed stdin (descriptor 0); expected: it stays open
 
 ## res_send() returns -1 instead of the answer if a name or record doesn't exist
 
@@ -199,17 +111,6 @@
 - Printed:
 
 		BUG: dn_comp() of "www.right.test" wrote 2 bytes, which dn_expand() expands to "wrong.example"
-
-## dn_skipname() and dn_expand() accept names that the end of the message cuts off
-
-- Line 987, low, ran on Windows.
-- Problem: dn_skipname() doesn't check the end before it reads the length byte, or for the second byte of a pointer. dn_expand() doesn't check it before the next length byte, or for that second byte. They read 1 or 2 bytes behind the message, and if old data there fits, they return a length beyond the end instead of -1. A program that relies on the check then goes on behind the end.
-- Example: dn_skipname(p, eom) with p == eom and the byte c0 there returns 2; "\3www\xc0" at the end of the message returns 6 of 5 bytes. Expected, as on Linux: -1.
-- Fix: Compare comp_dn with the end before each byte is read, in dn_skipname(), dn_expand() and dn_length1(), and return -1.
-- Run: `./run libc-minires/skipname.c`
-- Printed:
-
-		BUG: dn_skipname() with half of a pointer returned 6, expected -1
 
 ## res_query() crashes with a division by zero if there is no name server
 

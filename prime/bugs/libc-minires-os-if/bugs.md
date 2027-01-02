@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## res_query() writes up to 12 bytes behind a small answer buffer
-
-- Line 266, medium, ran on Windows.
-- Problem: cygwin_query() tells dn_comp() that AnsLength - 4 bytes are free at AnsPtr + 12, but only AnsLength - 16 are. The name of the question and the 4 bytes of type and class after it are then written behind the buffer. This happens with every buffer of 5 or more bytes that is too small for the header and the question.
-- Example: res_query ("localhost", ns_c_in, ns_t_a, b, 15) writes 12 bytes behind b and returns 50. Expected: nothing is written behind the buffer (glibc returns -1 or the cut-off answer).
-- Fix: Pass AnsLength - HFIXEDSZ - QFIXEDSZ instead of AnsLength - 4 to dn_comp(). Verified with a changed DLL.
-- Run: `./run libc-minires-os-if/overflow.c`
-- Printed:
-
-		BUG: res_query() with a buffer of 15 bytes returned 50 and wrote 12 bytes behind it; expected: 0
-
 ## res_query() returns Windows structures instead of record data for TLSA, NAPTR, DS, DNSKEY
 
 - Line 170, medium, ran on Windows.
@@ -35,17 +24,6 @@
 - Printed:
 
 		BUG: kill -9 after 1 s ended the process after 11.1 s; expected: 1.0
-
-## The answer of res_send() has the two bytes of the query's id swapped
-
-- Line 199, medium, ran on Windows.
-- Problem: cygwin_query() reads the id from the buffer with memcpy(), so in little-endian order, but writes it back with PUTSHORT(), which is big-endian. A program that checks the id of the answer, as it should, rejects it unless both bytes happen to be equal. Commit 905f51d7978e wanted to make the ids match.
-- Example: res_mkquery(), then res_send() with the id bytes 12 34: the answer begins with 34 12. Expected: 12 34, as on Linux.
-- Fix: Read the id in network byte order: Id = AnsPtr[0] << 8 | AnsPtr[1]. Verified with a changed DLL.
-- Run: `./run libc-minires-os-if/sendid.c`
-- Printed:
-
-		BUG: id of the query: 1234, id of the answer: 3412; expected: the same
 
 ## res_query() mangles UTF-8 in TXT records and names, and in the name it asks for
 

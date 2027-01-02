@@ -57,17 +57,6 @@
 
 		BUG: SIGEV_THREAD with sigev_signo = 0: aio_error() = 0, aio_return() = 100, function called with 0, expected 7
 
-## aio_write() with O_APPEND overwrites the file at aio_offset instead of appending
-
-- Line 315, high, ran on Windows.
-- Problem: POSIX says that aio_write() appends if O_APPEND is set, whatever aio_offset is, and glibc does so. asyncwrite() always uses pwrite() at aio_offset, and Cygwin's pwrite() ignores O_APPEND. aio_offset is usually 0 for such files, so each write destroys the beginning of the file.
-- Example: A file contains "first,"; open it with O_APPEND, then aio_write() "second," and "third" with aio_offset = 0: the file contains "thirdd,", expected "first,second,third".
-- Fix: If the descriptor has O_APPEND, queue the AIO and let the worker use write() instead of pwrite(), in the order of the calls.
-- Run: `./run aio/append.c`
-- Printed:
-
-		BUG: the file contains "thirdd,", expected "first,second,third"
-
 ## aio_read() or aio_write() after lio_listio() changes freed memory through an old aio_liocb
 
 - Line 197, high, ran on Windows.
@@ -190,17 +179,6 @@
 - Printed:
 
 		BUG: 18 of 140 pread() were wrong, e.g. -1, errno 9 (Bad file descriptor); 9 of 224 aio_read(), e.g. error 9; expected 0
-
-## aio_read() on a pipe or socket overwrites aio_nbytes, so the next read is too short
-
-- Line 506, medium, ran on Windows.
-- Problem: fhandler's read() takes the length by reference and stores the result there, and the worker passes aio->aio_nbytes itself. So after the AIO, aio_nbytes in the program's struct aiocb is the number of bytes read, 0 at the end of the file, or (size_t) -1 after an error. A program that uses the struct again reads too little, or passes a huge length.
-- Example: aio_read() with aio_nbytes = 99 on a pipe that contains "hi", then again with the same struct aiocb when it contains "hello world": 2 bytes, expected 11.
-- Fix: Pass a local copy of aio_nbytes to cfd->read(), and take the result from it.
-- Run: `./run aio/nbytes.c`
-- Printed:
-
-		BUG: read 2 bytes "he", aio_nbytes = 2, expected 11, "hello world", 99
 
 ## lio_listio(LIO_WAIT) returns 0 although one of the AIOs failed
 

@@ -9,7 +9,6 @@
 - 1848 (high): pthread_mutex_timedlock() timing out during an unlock lets two threads own the mutex. Fix: After a timeout, give up only with a compare-and-exchange from n to n - 1 while lock_counter > 1. If it is 1, the owner has already unlocked the mutex for this thread, so wait for the event and take the mutex. (Tried in a changed DLL: no failure in 1258 rounds.) Also reported for libc/mtx.c:87. [timedlock.c]
 - 2444 (high): Two threads' first use of a PTHREAD_RWLOCK_INITIALIZER lock creates two locks. Fix: When called for a static initializer, check is_initializer (rwlock) again after taking rwlock_initialization_lock, and do nothing if it isn't one anymore. (Tried in a changed DLL: 0 of 5000.) [rwinit.c]
 - 2885 (high): sem_timedwait() returns the error number instead of -1 and doesn't set errno. Fix: In semaphore::clockwait(), replace `return err` by set_errno (err) and return -1, and do the same with EINVAL after the `__except`. (The first part was tried in a changed DLL and works.) [semtimed.c]
-- 2151 (high): fork() hangs while another thread waits for input in fgets() or getchar(). Fix: In `__fp_lock()` of newlib/libc/stdio/findfp.c, use `_ftrylockfile()` and go on without the streams that are in use; the child resets all mutexes anyway, and unlocking a stream that wasn't locked only returns EPERM. (Not tried.) [forkstdin.c]
 - 561 (high): Process crashes and loses buffered output if the last thread to end is detached. Fix: Delete the object only after the decrement of threadcount has shown that other threads remain, and then set `_my_tls.tid` to the null pthread. (Tried.) [detachexit.c]
 - 2559 (high): Child of fork() dies if another thread calls sem_init() meanwhile. Fix: Initialize currentvalue with value instead of -1 in the constructor for unnamed semaphores. (Tried in a changed DLL: no child failed.) [forksem.c]
 - 1541 (high): Readers stay blocked after a waiting pthread_rwlock_timedwrlock() has timed out. Fix: Call release() before leaving wrlock() with ETIMEDOUT. (Tried.) [rwtimeout.c]
@@ -42,7 +41,6 @@
 - 3341 (low): pthread_kill() returns ESRCH for an ended thread that wasn't joined yet. Fix: Return 0 instead of ESRCH if the thread object is valid but the thread has ended. [killended.c]
 - 2276 (low): pthread_getattr_np() calls a thread detached while another one waits in pthread_join(). Fix: In pthread_getattr_np(), report PTHREAD_CREATE_JOINABLE if thread->joiner is set and isn't the thread itself. [joinattr.c]
 - 4549 (low): pthread_barrier_init() leaks the barrier object if it fails. Fix: If init() returns an error, call delete_and_clear (bar) before returning it. [barrierinit.c]
-- Listed elsewhere: 2774 (posix_ipc.cc:473, semthreads.c).
 
 ## winsup/cygwin/libc/mtx.c
 
@@ -56,15 +54,11 @@
 
 [Programs and details](../../prime/bugs/posix_ipc/bugs.md)
 
-- 506 (high): exit() and sem_close() overwrite 24 bytes of an unrelated file after sem_open()'s descriptor is reused. Fix: Don't keep the file in the program's descriptor table: keep a private handle in the semaphore object. At least remember st_dev and st_ino, and in `_sem_close()` don't lock, write or close the descriptor if fstat() shows a different file. [fdreuse.c]
-- 502 (high): sem_post() gets lost if several processes close a named semaphore at the same time. Fix: In `_sem_close()`, get only the descriptor first, take the lock, and then read the value with getinternal(). With a DLL changed like that, the program printed 0 lost of 2000 in three runs. [lostpost.c]
-- 473 (high): sem_close() destroys a named semaphore that the process opened several times. Fix: Count the opens in class semaphore (thread.cc): semaphore::open() increments the counter while it holds the list's lock. sem_close() only writes the value, deletes the object and closes the descriptor when the counter reaches 0. Also reported for thread.cc:2774. [semthreads.c]
 - 73 (medium): shm_open(), sem_open(), mq_open() and the unlink functions overflow the stack for an empty name. Fix: Also test for the empty name: if (!name || !name[0] || !strchr (`"/\\"`, name[0])) fail with EINVAL. [emptyname.c]
 - 73 (medium): sem_open() and shm_open() reject names without a leading slash, and the longest names. Fix: Require the leading slash only for message queues; for the others, skip it if it is there. Compare the length without the slash. [names.c]
 - 144 (medium): shm_open() fails with EINVAL if O_CLOEXEC, O_NOFOLLOW or O_NONBLOCK is given. Fix: Add O_CLOEXEC, O_NOFOLLOW and O_NONBLOCK to the allowed flags. [flags.c]
 - 198 (medium): After mq_open() with an invalid attr pointer, all other threads hang in open() and close(). Fix: Copy `*attr` to a local struct mq_attr before cygheap_fdnew takes the lock, and pass the copy on. [mqattr.c]
 - 202 (low): mq_open("/.") and mq_open("/..") treat a directory as a queue and change its permissions. Fix: After build_fh_name(), check fh->is_mqueue(), and if it is NULL, fail with EACCES and delete fh. Also reported for fhandler/mqueue.cc:60. [mqdot.c]
-- 404 (low): sem_open() reads and writes its file in text mode, if that is the default. Fix: Add O_BINARY to both open() calls in sem_open(). [textmode.c]
 
 ## winsup/cygwin/fhandler/mqueue.cc
 
@@ -99,7 +93,6 @@
 - 236 (high): A finished struct aiocb is still used: crash or hang if freed, EAGAIN if reused. Fix: In aiowaiter() and aioworker(), copy aio_sigevent and aio_liocb and release the slot first, then set aio_rbytes and, as the last access, aio_errno, and only then notify with the copies. [uaf.c]
 - 498 (high): aio_read() on a pipe or socket counts as finished while it still waits for data. Fix: Keep the error of asyncread()/asyncwrite() in a local variable, and leave aio_errno at EINPROGRESS until the synchronous read() or write() is done. [pipe.c]
 - 685 (high): SIGEV_THREAD never calls the function if sigev_signo is 0. Fix: Only do this if sigev_notify is SIGEV_SIGNAL (which is 0, so a zeroed sigevent still doesn't signal). Tried in a changed DLL: thread0.c printed ok. [thread0.c]
-- 315 (high): aio_write() with O_APPEND overwrites the file at aio_offset instead of appending. Fix: If the descriptor has O_APPEND, queue the AIO and let the worker use write() instead of pwrite(), in the order of the calls. [append.c]
 - 197 (high): aio_read() or aio_write() after lio_listio() changes freed memory through an old aio_liocb. Fix: Let aio_read() and aio_write() set aio_liocb to NULL, and lio_listio() call an internal function that takes the list as an argument. [liststale.c]
 - 933 (high): lio_listio(LIO_NOWAIT) keeps a pointer to the caller's sigevent, which may be gone later. Fix: Store a copy of `*sig` in the allocated block. struct `__liocb` is in the public aio.h, but only the DLL allocates it, so it can grow. [listsig.c]
 - 600 (high): aio_cancel() returns AIO_ALLDONE for AIOs in progress, and for a closed descriptor. Fix: Check the descriptor first. After the loop, return AIO_NOTCANCELED if a slot in evt_aiocbs belongs to a matching AIO that isn't done; a worker must mark what it has taken from the queue, too. [cancel2.c]
@@ -109,7 +102,6 @@
 - 958 (medium): lio_listio(LIO_NOWAIT) never notifies if one of its AIOs fails or is cancelled. Fix: Move the code that decrements lio_count and notifies at 0 into a function, and also call it for failed, skipped and cancelled AIOs. Start with a count of nent + 1, and drop the extra one at the end of lio_listio(). [listfail.c]
 - 641 (medium): aio_fsync() ignores earlier aio_write()s, never notifies, and can leave an old error. Fix: Queue it as an operation of its own, which a worker runs once all earlier AIOs of the descriptor are done, and finish it like the others: set aio_rbytes and aio_errno, then notify. [fsync.c]
 - 426 (medium): Several aio_write()s to one pipe or socket can arrive in the wrong order. Fix: Let a worker skip queued AIOs whose descriptor another worker is using for a synchronous read() or write(), so that there is one at a time per descriptor, in the order of the queue. [order.c]
-- 506 (medium): aio_read() on a pipe or socket overwrites aio_nbytes, so the next read is too short. Fix: Pass a local copy of aio_nbytes to cfd->read(), and take the result from it. [nbytes.c]
 - 999 (medium): lio_listio(LIO_WAIT) returns 0 although one of the AIOs failed. Fix: After waiting, return -1 with EIO if aio_error() of any AIO in the list isn't 0. This needs the fixes for aiosuspend() and for AIOs that fail to start. [waiterr.c]
 - 126 (low): Each SIGEV_THREAD notification leaks a pthread_attr. Fix: Call pthread_attr_destroy (&default_attr) after pthread_create() if default_attr was used. Also in posix_timer.cc. [attrleak.c]
 - 339 (low): Threads that use AIO for the first time at the same moment can hang. Fix: Use InterlockedCompareExchange (&aioinitialized, 1, 0) instead of adding 1, and let the others wait until the value is negative. Only shown with a changed DLL. [init.c]

@@ -2,40 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## Reading /proc/PID/status of a program with a long name corrupts the DLL's heap
-
-- Line 1317, high, ran on Windows.
-- Problem: format_process_status() allocates strlen(cmd) + 320 bytes, but its text needs about 345 plus the name. For names of about 24 to 48 characters, the heap's rounding doesn't hide that, so up to 30 bytes are written over the header of the next block. The reader then can't fork or exec any more, and freeing that block uses a wrong size.
-- Example: bash starts a program with a 47-character name, then runs `while read a b; do :; done < /proc/$!/status`. After that, every fork() of this bash fails with "died unexpectedly ... 0xC0000142". Expected: it goes on working, as it does with a short name.
-- Fix: Allocate strlen (cmd) + 512 or more, as the longest possible text without the name has about 500 bytes. With a larger buffer, both programs work.
-- Run: `./run fhandler-process/status_overflow.c`
-- Printed:
-
-		BUG: status of the child without reading: 0, with it: 0x7f00, expected 0
-
-## stat ("/proc/PID/fd/N/x") frees a buffer twice if N isn't a directory
-
-- Line 417, high, ran on Windows.
-- Problem: In the ENOTDIR case, format_process_fd() frees destbuf, which is the filebuf of the fhandler, but doesn't set it to NULL. The destructor of the fhandler frees it again. Then the free list points to itself, and all later allocations of that size in the DLL get the same block.
-- Example: stat ("/proc/PPID/fd/20/x"), where descriptor 20 of the parent is /dev/null, returns ENOTDIR as it should. But then the name of the next opened file reads as "", and the process hangs for good; not even SIGKILL seemed to end it. Expected: only ENOTDIR.
-- Fix: Set destbuf = NULL after the cfree() in the ENOTDIR case, and for safety also after the one at line 388. With that, the program works.
-- Run: `./run fhandler-process/fd_trailing.c`
-- Printed:
-
-		BUG: status of the child without stat(): 0, with it: 0xffffffff, expected 0 (after "the child hangs")
-
-## readlink ("/proc/PID/cwd") overflows the stack if the directory's path exceeds 4095 bytes
-
-- Line 517, high, ran on Windows. The list has it at winsup/cygwin/path.cc:3683, because [that file](../path/bugs.md) has the same bug.
-- Problem: The links cwd, exe, root and fd/N can be up to 32 kB long, but symlink_info::set() in path.cc (line 3681) copies them with strcpy() into contents[4096] on the stack of path_conv::check(). That overwrites return addresses with characters of the path. As /proc/PID belongs to other processes, too, one user can do this to another one, e.g. an administrator who runs `ls -l /proc/*/cwd`.
-- Example: Create and enter nested directories until the path has 6034 characters, then call readlink ("/proc/self/cwd", ...). The process loops forever in the exception handler (gdb shows return addresses of 0x6464646464646464, the letters of the path). Expected, as on Linux: -1 with ENAMETOOLONG.
-- Fix: In symlink_info::set() in path.cc, if the path is longer than SYMLINK_MAX, set the error ENAMETOOLONG and return 0 instead of copying. With that, readlink() fails as on Linux.
-- Also in: path.cc
-- Run: `./run fhandler-process/long_cwd.c`
-- Printed:
-
-		BUG: readlink() hangs, expected ENAMETOOLONG
-
 ## Reading /proc/PID/maps hangs, unkillably, while a debugger has stopped PID
 
 - Line 648, medium, ran on Windows.

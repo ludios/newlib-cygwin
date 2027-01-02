@@ -1,6 +1,6 @@
 # Known bugs in winsup
 
-On 2027-01-01, 97 agents (Opus 5.6) looked for bugs in the 97 most suspicious of the 642 C and C++ files in `winsup/`, one agent per file, at 235c9b06c8e2. **They reported 1120 bugs that are listed here, and none is fixed in the fork yet.** All come from upstream, which has fixed 5 of them since; the agents found no new ones in the fork's own changes to these files. The other 545 files only got a quick look, so there are more bugs. Among them are some that the fork changes a lot: select.cc, poll.cc, timerfd.cc, fork.cc, tty.cc, fhandler/termios.cc and fhandler/fifo.cc.
+On 2027-01-01, 97 agents (Opus 5.6) looked for bugs in the 97 most suspicious of the 642 C and C++ files in `winsup/`, one agent per file, at 235c9b06c8e2. They found 1183, among them 63 that let somebody attack others. **The fork has fixed 180 of them since: all of these 63, and the worst of the others. The lists have the other 1003.** All come from upstream; the agents found no new ones in the fork's own changes to these files. The other 545 files only got a quick look, so there are more bugs. Among them are some that the fork changes a lot: select.cc, poll.cc, timerfd.cc, fork.cc, tty.cc, fhandler/termios.cc and fhandler/fifo.cc.
 
 What is right is what Linux does, unless Cygwin's documentation says that something is different on purpose. For what Linux doesn't have, the documentation decides.
 
@@ -8,77 +8,61 @@ What is right is what Linux does, unless Cygwin's documentation says that someth
 
 The number after a file is that of its bugs. If a bug was found in several files, only one of them has it, and the others point to it.
 
-- [Terminals](Known%20bugs%20in%20winsup/Terminals.md): console.cc 25, pty.cc 39
-- [Signals and processes](Known%20bugs%20in%20winsup/Signals%20and%20processes.md): exceptions.cc 29, signal.cc 25, sigproc.cc 20, pinfo.cc 10, spawn.cc 19, dcrt0.cc 15, posix_timer.cc 15, sched.cc 6
-- [Threads, semaphores, message queues and AIO](Known%20bugs%20in%20winsup/Threads%2C%20semaphores%2C%20message%20queues%20and%20AIO.md): thread.cc 36, mtx.c 2, posix_ipc.cc 9, mqueue.cc 18, aio.cc 19
-- [Files and paths](Known%20bugs%20in%20winsup/Files%20and%20paths.md): syscalls.cc 29, path.cc 29, mount.cc 19, base.cc 18, disk_file.cc 26, pipe.cc 15, dtable.cc 12, flock.cc 16, ntea.cc 9, quotactl.cc 5
-- [Directories that Cygwin makes up](Known%20bugs%20in%20winsup/Directories%20that%20Cygwin%20makes%20up.md): virtual.cc 13, proc.cc 12, process.cc 13, procsys.cc 14, registry.cc 17, dev.cc 6, dev_disk.cc 8, netdrive.cc 9
-- [Permissions and users](Known%20bugs%20in%20winsup/Permissions%20and%20users.md): acl.cc 14, posixacl.cc 13, base.cc 7, uinfo.cc 12
-- [Sockets and network](Known%20bugs%20in%20winsup/Sockets%20and%20network.md): socket_inet.cc 31, socket_local.cc 15, net.cc 17, netdb.cc 4, minires.c 14, minires-os-if.c 10, inet_network.c 3, rexec.cc 5, syslog.cc 11
-- [Memory and DLLs](Known%20bugs%20in%20winsup/Memory%20and%20DLLs.md): mmap.cc 23, dll_init.cc 11, dlfcn.cc 12
-- [Strings, locales and mathematics](Known%20bugs%20in%20winsup/Strings%2C%20locales%20and%20mathematics.md): strfuncs.cc 15, nlsfuncs.cc 17, regcomp.c 11, engine.c 12, glob.cc 16, glob_pattern_p.cc 2, fnmatch.c 7, strptime.cc 9, strfmon.c 10, powl.c 4, expm1l.c 3, acoshl.c 3
-- [Sound and serial ports](Known%20bugs%20in%20winsup/Sound%20and%20serial%20ports.md): dsp.cc 18, mixer.cc 6, serial.cc 19
+- [Terminals](Known%20bugs%20in%20winsup/Terminals.md): console.cc 20, pty.cc 33
+- [Signals and processes](Known%20bugs%20in%20winsup/Signals%20and%20processes.md): exceptions.cc 25, signal.cc 20, sigproc.cc 15, pinfo.cc 8, spawn.cc 19, dcrt0.cc 7, posix_timer.cc 15, sched.cc 6
+- [Threads, semaphores, message queues and AIO](Known%20bugs%20in%20winsup/Threads%2C%20semaphores%2C%20message%20queues%20and%20AIO.md): thread.cc 35, mtx.c 2, posix_ipc.cc 5, mqueue.cc 18, aio.cc 17
+- [Files and paths](Known%20bugs%20in%20winsup/Files%20and%20paths.md): syscalls.cc 29, path.cc 22, mount.cc 18, base.cc 16, disk_file.cc 22, pipe.cc 10, dtable.cc 12, flock.cc 12, ntea.cc 8, quotactl.cc 5
+- [Directories that Cygwin makes up](Known%20bugs%20in%20winsup/Directories%20that%20Cygwin%20makes%20up.md): virtual.cc 13, proc.cc 12, process.cc 12, procsys.cc 14, registry.cc 16, dev.cc 6, dev_disk.cc 8, netdrive.cc 9
+- [Permissions and users](Known%20bugs%20in%20winsup/Permissions%20and%20users.md): acl.cc 11, posixacl.cc 13, base.cc 7, uinfo.cc 11
+- [Sockets and network](Known%20bugs%20in%20winsup/Sockets%20and%20network.md): socket_inet.cc 30, socket_local.cc 14, net.cc 17, netdb.cc 4, minires.c 11, minires-os-if.c 8, inet_network.c 3, rexec.cc 5, syslog.cc 8
+- [Memory and DLLs](Known%20bugs%20in%20winsup/Memory%20and%20DLLs.md): mmap.cc 21, dll_init.cc 9, dlfcn.cc 8
+- [Strings, locales and mathematics](Known%20bugs%20in%20winsup/Strings%2C%20locales%20and%20mathematics.md): strfuncs.cc 13, nlsfuncs.cc 15, regcomp.c 6, engine.c 8, glob.cc 16, glob_pattern_p.cc 2, fnmatch.c 7, strptime.cc 9, strfmon.c 10, powl.c 3, expm1l.c 2, acoshl.c 3
+- [Sound and serial ports](Known%20bugs%20in%20winsup/Sound%20and%20serial%20ports.md): dsp.cc 17, mixer.cc 6, serial.cc 19
 - [Other functions](Known%20bugs%20in%20winsup/Other%20functions.md): bsdlib.cc 12, assert.cc 4, sysconf.cc 4
-- [cygserver](Known%20bugs%20in%20winsup/cygserver.md): process.cc 1, sysv_msg.cc 11, sysv_sem.cc 5, shm.cc 6
-- [Utilities](Known%20bugs%20in%20winsup/Utilities.md): cygcheck.cc 25, strace.cc 22, ssp.c 14, path.cc 15, mount.cc 9, umount.cc 2, regtool.cc 17, setfacl.c 11, getconf.c 6, gencat.c 10, newgrp.c 8, chattr.c 5, lsattr.c 4, bloda.cc 2
+- [cygserver](Known%20bugs%20in%20winsup/cygserver.md): process.cc 1, sysv_msg.cc 8, sysv_sem.cc 4
+- [Utilities](Known%20bugs%20in%20winsup/Utilities.md): cygcheck.cc 25, strace.cc 22, ssp.c 14, path.cc 15, mount.cc 9, umount.cc 2, regtool.cc 17, setfacl.c 10, getconf.c 6, gencat.c 10, newgrp.c 8, chattr.c 5, lsattr.c 4, bloda.cc 2
 - [Tests](Known%20bugs%20in%20winsup/Tests.md): symlink01.c 5, rename01.c 3, getpgid01.c 1, pipe10.c 1, getppid02.c 0, execl01.c 1, execle01.c 0, execlp01.c 0, execv01.c 0, execve01.c 1, execvp01.c 0, write_log.c 4
 
 An entry looks like `- LINE (severity): what goes wrong. Fix: an idea. [PROGRAM]`. The fixes that somebody tried in a changed DLL say so, e.g. with "(Tried.)". The others are only ideas. Each agent chose the severities for its own file, so they aren't comparable between files.
 
-63 more bugs might let somebody attack others: another user, a server or client on the network, or a DNS server. [Security bugs in winsup](Security%20bugs%20in%20winsup.md) lists them. Upstream has them, too, and hasn't been told, because Cygwin has no address for such reports.
-
 ## How sure this is
 
-- All but 14 of the 1120 bugs have a program or script that showed the bug on Windows 11 with the DLL and utilities of 235c9b06c8e2. After the agents, all of these ran a second time, and showed it again. Some races need several runs, or a busy VM, such as flock.cc:1110 and dll_init.cc's native_threads.c.
+- All but 14 of the 1183 bugs had a program or script that showed the bug on Windows 11 with the DLL and utilities of 235c9b06c8e2. After the fixes, all of these ran again, except those of the utilities and the tests, and what printed `ok` was removed, if a fix explains it. Some races need several runs, or a busy VM, such as flock.cc:1110.
 - The other 14 say that they only showed with a changed DLL or a copy of the code on Linux, or were only read.
-- The programs in C also ran on Linux. 674 print `ok` there, and 231 use Windows functions and can't be compiled. The other 105 need something that the sandbox lacked, such as root, a network or a locale. None of them contradicts an entry.
-- 84 more reports were about bugs that another agent found, too, on its own.
+- The programs in C also ran on Linux. Two thirds print `ok` there, and the others use Windows functions or need something that the sandbox lacked, such as root, a network or a locale. None of them contradicts an entry.
+- Two agents found 84 of the bugs on their own.
 - Nobody has read every entry critically, so a severity, a cause or a fix may be wrong. Reviewers already found a few fixes that would do harm, and these are corrected, but there may be more. Run the program before you fix something.
 
 ## The programs and the details
 
 They are in [prime/bugs](../prime/bugs/README.md), in a directory for each source file. `bugs.md` there has the cause, an example, the command and its output for each bug, and what the agents checked and found to be right. `./run signal/PROGRAM.c` runs a program on Windows.
 
-## Worth fixing first
+## Worth fixing next
 
 Lost or wrong data:
 
-- mmap.cc:482: `mmap()` reuses pages without clearing them, so `calloc()` returns old data.
-- disk_file.cc:1326 and 1328: `posix_fallocate()` writes zeros into the data of sparse files.
-- disk_file.cc:1707: after `exec()`, `pread()` and `pwrite()` can use another file.
-- posix_ipc.cc:506: after `sem_open()`, `exit()` can overwrite the first 24 bytes of an unrelated file.
-- pipe.cc:634: `write()` to a pipe says that it wrote less than the reader got, if a signal arrives.
-- base.cc:200: `read()` of exactly 4 GB returns 0, which looks like the end of the file.
-- aio.cc:315: `aio_write()` with O_APPEND overwrites the beginning of the file.
+- socket_local.cc:725: `close()` with unread data destroys the answer that the peer hasn't read yet. 1453: datagrams get lost if the receiver is slow.
+- disk_file.cc:1973: `pread()` and `pwrite()` in several threads mix up the offsets, if the file can't be opened again.
+- pty.cc:777, 859, 840 and 5149: with 128 KB of input, lines get lost or the terminal hangs. Ctrl+D after a line that isn't read yet is lost. `tcdrain()` waits until the input has been read.
+- dtable.cc:460: writing to stdout fails if a Windows program has opened it for appending.
+- sec/base.cc:487: new files in directories that Windows programs made get the mode 0604.
 
-Signals and processes:
+Signals, processes and threads:
 
-- sigproc.cc:1640: a signal to a process that is in `exec()` gets lost, even SIGKILL.
-- sigproc.cc:1648: a blocked signal with an SA_SIGINFO handler holds back all others.
-- sigproc.cc:1629: signals stay blocked in a child if one arrives during `fork()`. Only needs `deltamask = 0` in cygtls.cc.
-- sigproc.cc:288: `waitpid (-PGID, ...)` always fails.
-- pinfo.cc:1286: `si_status` of SIGCHLD is wrong.
-- signal.cc:712 and 631: `sigwait()` makes a process immune to SIGKILL.
-- flock.cc:1356 and 377: waiters hang if the owner of a lock dies, and `system()` releases the caller's `fcntl()` locks.
-- thread.cc:2151: `fork()` hangs while another thread waits in `getchar()`.
-- dcrt0.cc:319: `\"` in the arguments from Windows programs such as Python and Node is misunderstood.
+- thread.cc:1848 and 2444: two threads can own a mutex after `pthread_mutex_timedlock()`, or a new `pthread_rwlock_t`. 2885: `sem_timedwait()` returns the error number.
+- posix_timer.cc:171 and 544: a timer stops for good if one of its signals was discarded, and `timer_delete()` frees a timer that is still used.
+- sigproc.cc:308 and 1444: `waitpid()` misses a signal that comes just before it waits, and a signal that waits for one thread keeps it from others.
+- exceptions.cc:842 and 663: a fault whose signal is blocked loops forever, and handlers aren't called for faults in functions of Cygwin.
+- spawn.cc:549: two threads that start processes at once mix up what `waitpid()` needs.
+- aio.cc: see below.
 
-Terminals:
+Crashes: strptime.cc:787, glob.cc:503, mqueue.cc:542.
 
-- pty.cc:2911, 4920 and 1582, console.cc:163: a large paste, a key at the end of a Windows program, Ctrl+C in dash, or `cat` of a file with ESC NUL crash or block the terminal.
-- console.cc:1341: programs miss changes of the window's size.
-
-Text and numbers:
-
-- nlsfuncs.cc:293: `sort` gives up if a line isn't valid UTF-8.
-- regcomp.c:1611 and 840: `[éa]` doesn't match "é", and basic regexes refuse "č".
-- expm1l.c: `expm1l()` is wrong for 0 < |x| < 0.69, because of a typo, `_x86_64__`. `powl.c`: in threads, `long double` is only as precise as `double`.
-- dlfcn.cc:331: `dlsym (RTLD_DEFAULT, "strtol")` finds the one of Windows, with a 32-bit `long`.
-
-Utilities: strace.cc:243 drops the double quotes in arguments.
+Utilities: strace.cc:243 drops the double quotes in arguments. The fork doesn't build strace.exe.
 
 ## Opportunities to simplify
 
+- `cygserver` no longer needs its cache of processes (process.cc and process.h, 677 lines), since it has a handle of the client during each request. It only refuses more than 62 processes (cygserver-process/cache.c). Without it, `msg.cc`, `sem.cc` and `shm.cc` don't need `cache->process()` and `client->release()`, and `cygserver.cc` needn't wait for `cache.running()`. The options -c and -p and the settings `kern.srv.cleanup_threads` and `kern.srv.process_cache_size` must still be accepted, because an unknown one in `cygserver.conf` ends `cygserver`.
 - aio.cc is wrong in nearly everything that it does (19 bugs). Writing it anew may be easier than fixing it.
 - socket_inet.cc and socket_local.cc contain the same code for `accept()`, sending and receiving, so more than 10 bugs are in both. It could move into `fhandler_socket_wsock`.
 - The directories that Cygwin makes up share bugs because each has its own copy of a check. `flags & O_WRONLY`, which misses O_RDWR, is in 9 files.
@@ -86,17 +70,32 @@ Utilities: strace.cc:243 drops the double quotes in arguments.
 - `ssp` ends every Cygwin program while it starts. If nobody misses it, it could go.
 - Nothing uses `testsuite/libltp/lib/write_log.c`. The tests `execl01`, `execle01`, `execlp01`, `execv01`, `execve01`, `execvp01`, `getpgid01`, `getppid02` and `pipe10` pass even if the function that they test is broken.
 
-## Already fixed upstream
+## Fixed upstream, but not taken on purpose
 
-In `main` at c49a076dbcae:
-
-- exceptions.cc:1038 (STATUS_SINGLE_STEP, but not the one about gdb) and 1063: 1dfe9f03d4b5, 8572af96b79c, 10abd229e341, 6820ea1032db, 1c1a31a470b0.
-- dcrt0.cc:811: 423660251588. pty.cc:5113: c49a076dbcae. console.cc:4636: 546f66374458.
+- pty.cc:5113: c49a076dbcae has a side effect. If a terminal is alone in its own console, and the pseudo console is off (`CYGWIN=disable_pcon`), Ctrl+C no longer reaches Windows programs. The next rebase on upstream will bring it.
 
 ## Found by the way
 
-- `newlib/libc/include/math.h`:582 and 585 declare `exp10l()` and `pow10l()` with `float` instead of `long double`, so `exp10l()` crashes.
-- `newlib/libc/locale/locale.c`:709 tests `val > 10` instead of `val >= 10`, so ISO-8859-10 becomes "ISO-8859-0".
+Nobody has written programs for these. The first ones matter for security:
+
+- fifo.cc: only Cygwin's own `open()` checks the mode of a FIFO. The named pipe behind it is open to everybody. Only read.
+- Any user can keep `cygserver` from starting, by creating its pipe first. Programs don't trust that pipe, so they work as if there were no `cygserver`.
+- posix_ipc.cc: a FIFO as `/dev/shm/sem.NAME` lets `sem_open()` hang. Only read.
+- Without `/etc/resolv.conf`, the resolver asks Windows, which returns the dots in a label unescaped, so a name from a hostile DNS server can look like another one.
+- `getpeereid()` of a socket whose peer has another DLL looks at the process that made the TCP connection. If that passes on what others send, as `ssh -D` does, they count as its user.
+
+The others:
+
+- posix_ipc.cc: `shm_open()` with O_CREAT and O_EXCL on a symbolic link fails with ELOOP instead of EEXIST.
+- net.cc: `send()`, `recv()`, `sendto()` etc. cut lengths to 32 bits. `MAX_RW_COUNT` and `limit_iovec()` in miscfuncs.h would do.
+- socket_local.cc: if a child connects a datagram socket, the parent's isn't connected. `chmod()` of a socket's file by SYSTEM fails with EBADF.
+- select.cc: `peek_console()` returns EINTR also for a signal that is ignored or blocked.
+- pty.cc: two programs that change the size of a terminal at the same moment can leave the pseudo console with a wrong one. If two processes write to the same master, half a line can get stuck in one of them.
+- cygserver.cc: if an elevated user starts it on a busy machine, it ends right away with status 0 and no message, about once in 500 times.
+- pinfo.cc: `_pinfo::cwd()` writes before its buffer if a Windows program has an empty working directory. Only read. While a Windows program is being started, its `/proc/PID/environ` is that of its parent.
+- path.cc: `open()` of a WSL symlink with a target of about 16000 characters fails with EIO, and `rm` can't delete it.
+- mm/cygheap.cc: `_cmalloc()` takes an `unsigned`. mount.cc: `conv_to_posix_path()` doesn't count the cygdrive prefix when it checks the length. Only read.
+- A program with another DLL, started through `cmd.exe`, hangs if its stdin is the console of a Cygwin program.
 - mm/malloc_wrapper.cc:183: `posix_memalign()` accepts the alignments 0, 1, 2 and 4, where Linux fails with EINVAL. Only read.
 - mm/cygheap.cc:116: blocks of up to 32 bytes have bucket number 0, which looks like a null `ptr`, so they aren't freed after `exec()`. Only read.
 - mm/heap.cc:138: if the heap has grown beyond its first 512 MB, a forked child reserves more than `max` says, so its next `sbrk()` beyond `max` fails. `malloc()` then uses `mmap()`. Only read.

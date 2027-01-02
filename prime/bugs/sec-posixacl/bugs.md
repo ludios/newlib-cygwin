@@ -24,17 +24,6 @@
 
 		BUG: acl_copy_ext() and acl_copy_int() give 5 entries, valid: no, expected 3, yes
 
-## acl_from_text() with more than 2730 entries overflows a heap buffer
-
-- Line 537, medium, ran on Windows. The list has it at winsup/cygwin/sec/acl.cc:1925, because [that file](../sec-acl/bugs.md) has the same bug.
-- Problem: `__aclfromtext()` in sec/acl.cc (lines 1892 to 1999) stores the entries in a buffer of 32 KB, which holds 2730 of them, and never checks pos. A text may have almost 64 KB, and an entry needs only 7 characters, so up to about 9300 entries fit into it. This overwrites the heap of the thread, and the text that is still being parsed if that lies behind the buffer. The text can come from elsewhere, such as an archive.
-- Example: acl_from_text() with "u::rwx" 2800 times, separated by commas, in a thread that has called acl_to_text() before. It returns an ACL, and the next acl_cmp() ends the process with status 127. Expected: an ACL as on Linux, or an error.
-- Fix: In the loop of `__aclfromtext()` in sec/acl.cc, fail with EINVAL if pos >= MAX_ACL_ENTRIES before writing to lacl[pos].
-- Run: `./run sec-posixacl/overflow.c`
-- Printed:
-
-		BUG: after acl_from_text() with 2800 entries, the process ended with status 0x7f00, expected 0
-
 ## acl_get_fd() returns the ACL of another file if the permissions can't be read
 
 - Line 598, medium, ran on Windows.
@@ -133,17 +122,6 @@
 - Printed:
 
 		BUG: acl_delete_def_file (missing file): Not a directory, expected No such file or directory
-
-## acl_from_text() accepts an entry without permissions, and takes those of an earlier text
-
-- Line 537, low, ran on Windows. The list has it at winsup/cygwin/sec/acl.cc:1944, because [that file](../sec-acl/bugs.md) has the same bug.
-- Problem: If the last entry has a qualifier but no second colon, `__aclfromtext()` in sec/acl.cc (line 1943) steps over the end of the string. It then reads the permissions from what an earlier call left in the same buffer. So a malformed text can give an ACL with permissions that nobody wrote.
-- Example: acl_from_text ("u::rwx,g::r-x,m::rwx,o::r-x,u:1000:rwx"), then the same text without the last ":rwx": returns an ACL where user 1000 has rwx. Expected: NULL with EINVAL.
-- Fix: After strchrnul() in `__aclfromtext()` in sec/acl.cc, fail with EINVAL if `*bufp` isn't a colon.
-- Run: `./run sec-posixacl/stale.c`
-- Printed:
-
-		BUG: acl_from_text ("...,u:1000"): u::rwx,u:Other Organization:rwx,g::r-x,m::rwx,o::r-x, expected Invalid argument
 
 ## acl_set_fd(), acl_get_fd() and acl_extended_fd() work with O_PATH descriptors instead of failing with EBADF
 

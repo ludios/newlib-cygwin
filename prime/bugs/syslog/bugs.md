@@ -24,28 +24,6 @@
 
 		BUG: the restarted syslogd got 0 of 3 messages, expected 3
 
-## syslog() crashes if the program has no free descriptor
-
-- Line 138, high, ran on Windows.
-- Problem: To measure the message, each syslog() call opens /dev/null with fopen(), and pass_handler::initialize() calls setbuf (`fp_`, NULL) before it checks `fp_` for NULL. With a full descriptor table, fopen() fails and setbuf() writes through the null pointer. So a server that logs that accept() failed with EMFILE crashes at that moment.
-- Example: Open files until open() fails with EMFILE, then syslog (LOG_ERR, "can't open: %m"). Actual: SIGSEGV. Expected: the message arrives, since the log socket is already open.
-- Fix: Build the message with vasprintf() and remove class pass_handler, which needs no descriptor at all. Only moving the NULL check before setbuf() would stop the crash but still lose the message.
-- Run: `./run syslog/emfile.c`
-- Printed:
-
-		BUG: without free descriptors, syslog() was killed by signal 11 (Segmentation fault), syslogd got "(nothing)", expected status 0 and the message
-
-## syslog() replaces the "%m" inside "%%m", which garbles the message or crashes
-
-- Line 332, medium, ran on Windows.
-- Problem: The loops in vsyslog() that replace %m with the error text look at each '%' alone and don't skip "%%". So "%%max" becomes '%' plus the error text plus "ax". The rest then goes to vfprintf() as a format, where "%D", "%S" etc. use up arguments that belong to other conversions.
-- Example: errno = EBUSY; syslog (LOG_INFO, "load %d%%max on %s", 90, "host"). Actual: the format becomes "load %d%Device or resource busyax on %s", and %s reads a wrong pointer: SIGSEGV. Expected: "load 90%max on host".
-- Fix: Skip both characters of "%%" in the loops at lines 331 and 345; a trial DLL with that passed the test. Or remove both loops, because newlib's vfprintf() knows %m itself, if errno is set to the value at entry before each call.
-- Run: `./run syslog/percent.c`
-- Printed:
-
-		BUG: "load %d%%max on %s" was killed by signal 11 (Segmentation fault) and gives "(nothing)", expected "load 90%max on host"
-
 ## If no syslogd runs at the first syslog(), the program never uses one that starts later
 
 - Line 267, medium, ran on Windows.
@@ -89,28 +67,6 @@
 - Printed:
 
 		BUG: syslogd got "(nothing)", expected "слуга: hello"
-
-## syslog() overflows the stack with a long message, which ends the program
-
-- Line 395, medium, ran on Windows.
-- Problem: vsyslog() puts the whole message on the stack with alloca(), and the format too (line 335). If the message is larger than what is left of the stack, Windows raises STATUS_STACK_OVERFLOW (0xC00000FD) and the process ends with status 127. alloca() never returns NULL, so the check after it does nothing.
-- Example: syslog (LOG_INFO, "%s", p) with 3000000 bytes in the main thread (2100000 are enough), or with 100000 bytes in a thread whose stack has 64 KB. Actual: the program ends. Expected: it goes on, as on Linux, where glibc uses malloc().
-- Fix: Allocate the message with vasprintf(), and free() it at the end. That also replaces class pass_handler.
-- Run: `./run syslog/stack.c`
-- Printed:
-
-		BUG: a program that logged 3000000 bytes ended with status 127, expected status 0
-
-## openlog() in one thread while another is in syslog() uses freed memory and overflows the stack
-
-- Line 56, low, ran on Windows.
-- Problem: openlog() replaces and frees process_ident without a lock, while vsyslog() in another thread reads it twice: first to measure the message, then to build it with vsprintf(). So vsyslog() can read freed memory, or write a longer name than it measured beyond its buffer on the stack. Two openlog() calls at once can free the same block twice.
-- Example: One thread calls openlog() in a loop, with a short and a long name in turn, and another one calls syslog() in a loop. Actual: SIGSEGV within 8 seconds. Expected: no crash; on Linux, both functions are safe with threads.
-- Fix: Take the same lock in openlog(), and in vsyslog() while it uses syslog_globals. Or let vsyslog() copy the name and the options under the lock first.
-- Run: `T=60 ./run syslog/openlog-race.c`
-- Printed:
-
-		BUG: with openlog() in one thread and syslog() in another, the program was killed by signal 11 (Segmentation fault), expected status 0
 
 ## openlog() ignores LOG_NDELAY, so syslog() after chroot() doesn't reach syslogd
 

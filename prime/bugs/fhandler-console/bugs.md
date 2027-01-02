@@ -2,50 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## write() of an escape sequence with a NUL byte to a console ends the process
-
-- Line 163, high, ran on Windows.
-- Problem: `write_pending_buffer::send()` converts the collected sequence with `f_mbtowc()`, which returns 0 for a NUL. The loop then never advances, and writes zeros past the end of `bufw[256]` up the whole stack. So `cat` of a file with e.g. ESC NUL, ESC [ NUL, or a title that ends with NUL kills the program, in a pseudo console such as Windows Terminal's, too.
-- Example: write (1, "\033\0", 2) in a console: segmentation fault. Expected: NUL is ignored and write() returns 2. `printf '\033]0;title\0'` in bash: bash ends silently with status 0.
-- Fix: In `send()`, treat a return value of 0 as 1 byte, or don't put NUL bytes into `wpbuf`.
-- Run: `./run fhandler-console/escnul.c`
-- Printed:
-
-		BUG: write (1, "\033\0", 2); _exit (7): wait status 0xb (expected: 0x700)
-
-## First key after resizing the window is often swallowed by read() in a console
-
-- Line 1971, high, ran on Windows.
-- Problem: `process_input_message()` calls `send_winch_maybe()`, which releases `input_mutex` while it sends SIGWINCH. Meanwhile `cons_master_thread()` removes the WINDOW_BUFFER_SIZE_EVENT, but `discard_key_events (discard_len)` (line 2011) still removes one record. ReadConsoleInputW() then blocks with `input_mutex` and `attach_mutex` held until a key is pressed, and eats that key.
-- Example: One process reads from a raw console and handles SIGWINCH; the window changes its size, and 150 ms later a key is pressed. 16 of 127 keys (6 of 133 in a second run) never arrive; expected: all arrive.
-- Fix: Discard the processed records before `input_mutex` is released for the signal, and set `discard_len` to 0 then.
-- Run: `T=70 ./run fhandler-console/keylost.c`
-- Printed:
-
-		BUG: read () didn't get 16 of 127 keys that were pressed after the size changed (expected: 0)
-
-## Programs that call poll(), read() or TIOCGWINSZ regularly miss many SIGWINCH in a console
-
-- Line 1341, high, ran on Windows.
-- Problem: SIGWINCH is only sent if `con.fillin()` finds a size that differs from the shared `con.dwWinSize`. But other callers of `con.fillin()` update that field without sending the signal: TIOCGWINSZ, `set_cursor_maybe()` in each poll(), select() and read(), and ESC 7 and ESC 8. If one of them is first, the signal never comes, and the program keeps drawing for the old size.
-- Example: The window changes its size 20 times, 200 ms apart, while the program calls poll (..., 16) in a loop: 9 SIGWINCH (14 in a second run). Expected: 20, as with usleep() instead of poll(). With a loop of TIOCGWINSZ only 2 came.
-- Fix: Keep the size that was last signalled in a field of its own in `dev_console`, and compare with that one in `send_winch_maybe()` and `cons_master_thread()`.
-- Run: `T=60 ./run fhandler-console/sigwinch.c`
-- Printed:
-
-		BUG: poll (..., 16) in a loop: 9 SIGWINCH for 20 changes of the size (expected: 20)
-
-## Console read() fails with EINTR on Ctrl+C although SIGINT is ignored or blocked
-
-- Line 1508, medium, ran on Windows.
-- Problem: After a signal from the keyboard, `read()` only looks at SA_RESTART in `sa_flags`. It doesn't check whether the signal is ignored or blocked, so it returns EINTR though no handler has run. Programs that inherit an ignored SIGINT then stop with an error.
-- Example: bash -c "trap '' INT; exec sed -n 's/^/got /p'", then Ctrl+C: "sed: read error on stdin: Interrupted system call", status 4. Expected: sed goes on reading.
-- Fix: Return EINTR only if the signal has a handler, isn't blocked and lacks SA_RESTART; otherwise `continue`.
-- Run: `T=40 ./run fhandler-console/ignored.c`
-- Printed:
-
-		BUG: trap '' INT; sed, Ctrl+C: sed ends with status 4 (expected: 0)
-
 ## Console input taken by poll() or read() is lost for children, or read twice
 
 - Line 74, medium, ran on Windows.
@@ -267,17 +223,6 @@
 - Printed:
 
 		BUG: after setting a title of 300 characters, the screen shows '←]0;tttttttttttttt' (expected: '')
-
-## Home, End, F1 etc. give Linux console sequences though TERM is xterm-256color
-
-- Line 4636, low, ran on Windows.
-- Problem: Keys that are pressed while a Windows program has turned off ENABLE_VIRTUAL_TERMINAL_INPUT are translated with `keytable`, which has the sequences of the old TERM=cygwin. A Cygwin program that reads them later doesn't know them with TERM=xterm-256color.
-- Example: Clear the flag 0x200 of the console's input mode, press Home and F1, set it again, then read(): ESC [ 1 ~ and ESC [ [ A. Expected: ESC [ H and ESC O P.
-- Fix: Take upstream's commit 546f66374458, which adds tables for the xterm mode.
-- Run: `./run fhandler-console/keytable.c`
-- Printed:
-
-		BUG: TERM=xterm-256color, F1 gives ESC[[A (expected: ESCOP)
 
 ## What else was checked
 

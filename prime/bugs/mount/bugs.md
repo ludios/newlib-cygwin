@@ -146,17 +146,6 @@
 
 		BUG \Device\HarddiskVolume31\dir\prog.exe -> C:1\dir\prog.exe, expected no change
 
-## getmntent() overflows thread-local memory if a volume is mounted in a long folder
-
-- Line 1657, medium, ran on Windows.
-- Problem: fillout_mntent() copies the paths into mnt_dir and mnt_fsname, 260 bytes each, without a check. The folder that Windows has mounted a volume in can have almost 260 characters, each up to 3 bytes in UTF-8, and the cygdrive prefix is added. What follows gets overwritten: a handle and pointers of select(), and the counters of the path buffers.
-- Example: A volume mounted in a folder whose path has 255 characters, or about 90 Chinese ones, and then mount, df or any other caller of getmntent(). To leave the shared VM alone, the program replaces GetVolumePathNamesForVolumeNameW() in its own memory, and returns such a folder. With 200 Chinese characters, the DLL aborts; expected is a normal list.
-- Fix: Make the two buffers in cygtls.h pointers to malloced memory of the right size, or at least skip entries in cygdrive_getmntent() that don't fit.
-- Run: `./run mount/volmnt.c 200 1`
-- Printed:
-
-		*** fatal error - Internal error: TP_NUM_W_BUFS too small: 50. With 255 letters: BUG strlen dir 264 fsname 255
-
 ## mount() with MOUNT_BIND returns 1 without errno if the source can't be converted
 
 - Line 1842, low, ran on Windows.

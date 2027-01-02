@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## mkfifo() and mknod() ignore the umask, so every user may open the FIFO
-
-- Line 3493, high, ran on Windows.
-- Problem: mknod() passes the mode unchanged to mknod_worker(), and neither that nor symlink_worker() applies the umask. So a FIFO that is made with umask 077 gets mode 0666, and Cygwin checks exactly this mode when somebody opens it. The mkfifo utility relies on the system call for the umask, too.
-- Example: umask (077); mkfifo ("f", 0666); stat() says 0666, expected 0600. In a shell: umask 077; mkfifo f; ls -l f shows prw-rw-rw-.
-- Fix: In mknod(), call mknod_worker() with mode & ~cygheap->umask (tried with a changed DLL). Don't do it in mknod_worker() itself, because chmod_device() uses that, too.
-- Run: `./run syscalls/fifoumask.c`
-- Printed:
-
-		BUG: mkfifo (0666) with umask 077 makes mode 0666, expected 0600
-
 ## openat(), fstatat() and the other `*at()` functions overflow a buffer with very long absolute paths
 
 - Line 4646, medium, ran on Windows.
@@ -179,17 +168,6 @@
 - Printed:
 
 		BUG: fsync() of a file opened with O_RDONLY returned -1, Permission denied, expected 0
-
-## getusershell() returns every word of the comments in /etc/shells
-
-- Line 4397, medium, ran on Windows.
-- Problem: getusershell() splits /etc/shells into words and doesn't know that # begins a comment. So a shell that the administrator has commented out with "# /bin/zsh" is still returned as valid, and so are words like "Shells". glibc and the BSDs skip comments.
-- Example: /etc/shells contains "# Shells that users may have:", "/bin/sh" and "# /bin/zsh". getusershell() returns "#", "Shells", ..., "/bin/sh", "#", "/bin/zsh", expected only "/bin/sh".
-- Fix: As glibc does, skip everything in a line before the first '/', end a name at whitespace or '#', and skip the rest of the line after a '#'.
-- Run: `./run syscalls/usershell.c`
-- Printed:
-
-		BUG: 8 words of comments returned, among them /bin/zsh, expected only /bin/sh
 
 ## setpriority() reports success for a process or group that doesn't exist
 

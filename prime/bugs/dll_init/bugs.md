@@ -24,28 +24,6 @@
 
 		BUG: 6 of 195 fork()s failed (Permission denied), expected 0 / BUG: 1 fork()s hung for more than 10 s, also after SIGKILL, expected 0 (gdb showed the child in muto::acquire <- dll_list::alloc <- track_self <- load_after_fork)
 
-## fork() crashes the process after dlclose() of a Windows DLL
-
-- Line 579, high, ran on Windows.
-- Problem: dlclose() calls detach() to take a DLL that isn't a Cygwin DLL (DLL_NATIVE) out of the list. But detach() calls find() without from_dlfcn, which skips DLL_NATIVE, so the entry stays although the DLL is gone. The next fork() reads the import table of the unmapped DLL in populate_deps() and gets SIGSEGV; if something else is mapped there by then, the child loads the closed DLL again, and fork() can fail.
-- Example: void `*h` = dlopen ("/cygdrive/c/Windows/System32/version.dll", RTLD_NOW); dlclose (h); fork (); kills the process with SIGSEGV; expected: fork() succeeds.
-- Fix: Call find (retaddr, true) in detach(). The program prints ok with this change.
-- Run: `./run dll_init/native_dlclose.c`
-- Printed:
-
-		BUG: fork() after dlclose() of version.dll: killed by signal 11, expected success
-
-## dlopen() of a second Windows DLL with the same file name ends the process
-
-- Line 321, medium, ran on Windows. The list has it at winsup/cygwin/dlfcn.cc:296, because [that file](../dlfcn/bugs.md) has the same bug.
-- Problem: For DLL_NATIVE, alloc() looks for an existing entry by file name only, without the directory. If a loaded DLL has the same name, alloc() thinks that it is in a forked child whose DLL landed at a wrong address, and calls child_info_fork::abort(), which terminates the process. The exit status is 0, so nobody notices the failure.
-- Example: dlopen ("./a/same.dll", RTLD_NOW); dlopen ("./b/same.dll", RTLD_NOW); with two Windows DLLs: the second call ends the process with status 0; expected: a second handle.
-- Fix: In alloc(), look for a DLL_NATIVE entry by its handle (find (h, true)) instead of find_by_modname(). It is never called for DLL_NATIVE in a forked child. The program prints ok with this change.
-- Run: `./run dll_init/native_samename.c`
-- Printed:
-
-		BUG: dlopen() of a/same.dll and b/same.dll: wait status 0, expected 0x2a00
-
 ## fork() always fails in programs whose path is longer than 260 characters
 
 - Line 122, medium, ran on Windows.
@@ -78,17 +56,6 @@
 - Printed:
 
 		BUG: with 2 relocated DLLs, 5 of 5 fork()s failed, expected 0
-
-## dlopen() of Windows DLLs in several threads can end the process
-
-- Line 306, low, ran on Windows.
-- Problem: alloc() builds the path in a static buffer, before it takes the lock, because it expects to run under the loader lock. But dlopen() calls it directly for Windows DLLs, without that lock, so two threads can overwrite each other's path. Then an entry gets the wrong name, and a later dlopen() of the DLL with that name terminates the process, with exit status 0. Also, if several threads load the same Windows DLL at once, the second alloc() doesn't count its reference, so that one dlclose() fails later.
-- Example: 40 threads each call dlopen() for 8 different copies of version.dll: in about 1 of 130 runs, more if the machine is busy, the process ends in dlopen() with "Loaded to different address"; expected: all calls succeed.
-- Fix: In alloc(), use a buffer of its own (tmp_pathbuf) for DLL_NATIVE, look for the entry by its handle while holding the guard, and increment its count if it is there. With the separate buffer and the search by handle, an earlier version of the program had no failures in 40 runs.
-- Run: `T=110 ./run dll_init/native_threads.c`
-- Printed:
-
-		BUG: 1 of 38 processes died in dlopen(), expected 0
 
 ## fork() fails if Windows had to relocate a native DLL without ASLR
 

@@ -2,50 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## A crafted .lnk file overflows the stack of every program that looks at it
-
-- Line 2424, high, ran on Windows.
-- Problem: check_shortcut() copies the description of a shortcut that begins with `":\"` with strcpy() into symlink_info::contents, which has 4096 bytes and is on the stack of path_conv::check(). The description comes from the file and may have up to 65535 bytes. So whoever can write a read-only .lnk file, e.g. in an archive or a shared directory, can overwrite the stack, return addresses included, of any program that calls stat() or readdir() there.
-- Example: A read-only evil.lnk with a Cygwin shortcut header and a description of 4200 bytes, ":\AAAA...", then lstat ("evil"). Actual: SIGSEGV, or a hang with 30000 bytes; readdir() fails with EFAULT at this file, so that ls can't list the directory. Expected: an ordinary file.
-- Fix: Return 0 if the description is longer than SYMLINK_MAX or reaches beyond the end of the file. Also check the lengths of the ID list and of the relative path against the size of the file, before using them.
-- Run: `./run path/lnk_overflow.c`
-- Printed:
-
-		BUG: lstat() of a crafted .lnk file kills the process with signal 11, expected: an ordinary file
-
-## Reparse point with a target of 16372 characters overflows a heap buffer in check_reparse_point_target()
-
-- Line 2725, high, ran on Windows.
-- Problem: The function converts the target of a WSL symlink to UTF-16 behind the original, in the same buffer. It computes the free space as if the buffer had NT_MAX_PATH wide characters, but the callers pass one of NT_MAX_PATH bytes. A target of more than about 10900 ASCII characters writes up to 16 KB behind the buffer.
-- Example: FSCTL_SET_REPARSE_POINT with IO_REPARSE_TAG_LX_SYMLINK and a target of 16372 times 'A' (any user can do that), then lstat() in any Cygwin program. Actual: the heap is corrupt, and Windows ends the process at the next check. Expected: ENAMETOOLONG, or a cut target.
-- Fix: Compute utf16_bufsize from NT_MAX_PATH / sizeof (WCHAR). Or let both callers, check_reparse_point() and readdir_check_reparse_point() in fhandler/disk_file.cc, pass a buffer from w_get().
-- Run: `./run path/lx_overflow.c`
-- Printed:
-
-		BUG: lstat() of a WSL symlink with a target of 16372 characters corrupts the heap: Windows ends the process (STATUS_HEAP_CORRUPTION), expected no overflow
-
-## stat() of /proc/self/cwd overflows the stack if the directory's path exceeds 4095 characters
-
-- Line 3683, medium, ran on Windows.
-- Problem: symlink_info::contents has SYMLINK_MAX + 1 = 4096 bytes, but set() and posixify() copy longer strings into it without a check: the target of a virtual symlink, the final path of a file below a junction or native symlink, and the target of a native symlink. The overflow destroys the stack frame of path_conv::check().
-- Example: chdir() step by step into 18 nested directories with names of 250 characters, then stat ("/proc/self/cwd"). Actual: the process hangs, and even SIGKILL doesn't end it. Expected: 0, as on Linux. With 16 levels (4026 characters) it works. The same hang comes from stat() of a path of 4533 characters through a junction (junc.c), and a native symlink with a target of 1400 CJK characters gives EFAULT (longlink.c, with ADMIN=1).
-- Fix: Make contents as large as the paths that it can get (NT_MAX_PATH, from tmp_pathbuf). Or check the length in set(), in posixify() and for cvtbuf, and set ENAMETOOLONG.
-- Run: `./run path/deep_cwd.c`
-- Printed:
-
-		BUG: stat ("/proc/self/cwd") hangs, expected 0 or ENAMETOOLONG
-
-## cygwin_conv_path_list (CCP_POSIX_TO_WIN_W) ignores the buffer size and overflows the buffer
-
-- Line 4295, medium, ran on Windows.
-- Problem: For the conversion to wide characters, the function replaces the caller's size by 65536, and later uses that as the limit for the caller's buffer, too. Even the documented way, which is to ask for the size first, overflows: conv_path_list_buf_size() doesn't know that a path in the list can be a symlink to a much longer path.
-- Example: /test/longlink is a symlink to a directory with a path of about 1000 characters. cygwin_conv_path_list (CCP_POSIX_TO_WIN_W, "/test/longlink:/bin", NULL, 0) returns 308, and the second call, with a buffer of 308 bytes, returns 0. Actual: 2072 bytes written. Expected: -1 and ENOSPC.
-- Fix: Keep the caller's size in a variable of its own, compare it with the length of the result, and return ENOSPC if it is too small. For size 0, convert the list and return the real length instead of an estimate.
-- Run: `./run path/conv_list_overflow.c`
-- Printed:
-
-		BUG: cygwin_conv_path_list (CCP_POSIX_TO_WIN_W, ..., 308) wrote 2072 bytes, expected at most 308 and ENOSPC
-
 ## stat() reports an inaccessible file as a directory, with uninitialized times and sizes
 
 - Line 3360, medium, ran on Windows.
@@ -167,28 +123,6 @@
 
 		BUG: on the drive Q: for ...\proj, a file behind a symlink to ...\project2 isn't found: 'cat: /cygdrive/q/l1/sub/file: No such file or directory', expected 'right' as with ...\other: 'right'
 
-## realpath() of an unsupported `\\?\` path returns the path of an unrelated file
-
-- Line 4149, medium, ran on Windows.
-- Problem: realpath() converts paths that begin with a backslash or a drive letter with conv_to_posix_path(), but ignores its error. Then the buffer still contains whatever an earlier call left there, and realpath() resolves that. `\\?\Volume{...}\` and `\\?\GLOBALROOT\` are valid Windows paths that the conversion refuses with EINVAL.
-- Example: access ("/etc/fstab", F_OK); realpath (`"\\\\?\\Volume{01234567-89ab-cdef-0123-456789abcdef}\\x"`, buf). Actual: "/etc/fstab". Expected: NULL and EINVAL or ENOENT.
-- Fix: Check the return value of conv_to_posix_path(), and if it isn't 0, set errno to it and return NULL.
-- Run: `./run path/small.c 11`
-- Printed:
-
-		BUG: realpath ("\\\\?\\Volume{...}\\x") = /etc/fstab, expected NULL and an error
-
-## realpath() writes more than PATH_MAX bytes into the caller's buffer
-
-- Line 4170, medium, ran on Windows.
-- Problem: Cygwin allows paths of up to 32767 characters, but realpath() copies the result with strcpy() into the caller's buffer, which only has to have PATH_MAX = 4096 bytes. In a deep directory this overflows the buffer. glibc fails with ENAMETOOLONG.
-- Example: chdir() step by step into a directory with a path of 4528 characters, then char buf[PATH_MAX]; realpath (".", buf). Actual: 4529 bytes written. Expected: NULL and ENAMETOOLONG.
-- Fix: If resolved isn't NULL and the path has PATH_MAX or more characters, fail with ENAMETOOLONG.
-- Run: `./run path/deep_cwd.c`
-- Printed:
-
-		BUG: realpath () wrote 4529 bytes into a buffer of PATH_MAX = 4096 bytes, expected ENAMETOOLONG
-
 ## getcwd (NULL, size) allocates only the length of the path, not size bytes
 
 - Line 5001, medium, ran on Windows.
@@ -221,50 +155,6 @@
 - Printed:
 
 		BUG: realpath ("//localhost/C$/b/path/test/s/link/../tmp") = NULL, No such file or directory, expected /tmp
-
-## mkfifo() and mknod() ignore the umask, so everybody may use the FIFO
-
-- Line 2332, medium, ran on Windows. The list has it at winsup/cygwin/syscalls.cc:3493, because [that file](../syscalls/bugs.md) has the same bug.
-- Problem: mknod() in syscalls.cc passes the mode unchanged to symlink_worker(), which stores it in the .lnk file, and creates that file with the permissions of a symlink, for which the umask isn't used. So a FIFO created with umask 077 has mode 0666, and its file is readable for Everyone. The fix belongs into syscalls.cc.
-- Example: umask (077); mkfifo ("f1", 0666); stat ("f1", &s). Actual: mode 0666. Expected: 0600.
-- Fix: In mknod() in syscalls.cc, call mknod_worker() with mode & ~cygheap->umask. Also let symlink_worker() use these permission bits for the file if isdevice is set.
-- Run: `./run path/mkfifo_mode.c`
-- Printed:
-
-		BUG: mkfifo() makes a FIFO that everybody can read and write, expected mode 0600 both times
-
-## Quotes in the Windows PATH: a lone quote becomes the current directory, others cut paths
-
-- Line 1682, medium, ran on Windows.
-- Problem: If an element of %PATH% begins with a quote, conv_path_list() removes its last character without checking that it is a quote, too. An element that is only a quote makes the length underflow, and an empty element results, which means the working directory. A quoted path with a semicolon, which Windows allows, is split at the semicolon.
-- Example: Start a Cygwin program from Windows with PATH=C:\Windows;";C:\b. Actual: PATH=/cygdrive/c/Windows::/cygdrive/c/b. Expected: no empty element. "C:\Program Files without the closing quote gives /cygdrive/c/Program File, and "C:\a;b" gives /cygdrive/c and b".
-- Fix: Only remove the last character if the element has at least 2 and the last one is a quote, and treat a lone quote as an empty element. With ENV_CVT, don't split at semicolons between quotes.
-- Run: `./run path/env_quote.c`
-- Printed:
-
-		BUG: PATH=C:\Windows;";C:\b gives /cygdrive/c/Windows::/cygdrive/c/b:/usr/bin, which shouldn't contain ::
-
-## 16 nested symlinks with ".." in their targets end the process with api_fatal()
-
-- Line 355, low, ran on Windows.
-- Problem: Each ".." behind a symlink makes normalize_posix_path() call path_conv again. To avoid running out of path buffers, it checks that more than 4 are left. But path_conv can need 6: three of its own, two in check_sysfile() and one in conv_to_posix_path(). Then c_get() ends the process.
-- Example: l1 -> l2/../dir, l2 -> l3/../dir, and so on, and l16 is a symlink of the type "sys" to C:/Windows. Then stat ("l1"). Actual: "Internal error: TP_NUM_C_BUFS too small: 50", and the process ends. Expected: a result or ELOOP.
-- Fix: Call tp.check_usage (6, 4) instead of (4, 3).
-- Run: `./run path/nested.c sys`
-- Printed:
-
-		BUG: with 16 symlinks, stat() ends the process with status 0x1
-
-## cygwin_conv_path_list() writes one byte behind the buffer and returns a length as errno
-
-- Line 1718, low, ran on Windows.
-- Problem: If an element fills the buffer exactly, conv_path_list() calls cygwin_conv_path() for the next one with size 0. That returns the needed size, which conv_path_list() takes for an error number. Then it writes the final NUL byte behind the end of the buffer.
-- Example: cygwin_conv_path_list (CCP_POSIX_TO_WIN_A, "/tmp:/etc", buf, 14), where "C:\b\path\tmp" takes 14 bytes. Actual: buf[14] is changed, and errno is 14 because C:\b\path\etc needs 14 bytes. Expected: buf[14] is untouched, and errno is ENOSPC.
-- Fix: Before each conversion, leave the loop with ENOSPC if no space is left, and write the NUL byte over the last delimiter in that case.
-- Run: `./run path/conv_list_overflow.c`
-- Printed:
-
-		BUG: cygwin_conv_path_list (CCP_POSIX_TO_WIN_A, "/tmp:/etc", buf, 14) changed buf[14]
 
 ## cygwin_conv_path (CCP_WIN_A_TO_POSIX) fails with errno 0
 
@@ -299,17 +189,6 @@
 
 		BUG: in //localhost/c$/b, Cygwin doesn't find \b\path, expected the same file as Windows
 
-## A symlink loop before ".." gives ENOTDIR instead of ELOOP
-
-- Line 361, low, ran on Windows.
-- Problem: normalize_posix_path() resolves what is before "..", but ignores the error of this path_conv. It only looks whether the result exists and is a directory. So a symlink loop, or too many nested symlinks, is reported as ENOTDIR.
-- Example: ln -s loop loop; realpath ("loop/../file", buf). Actual: ENOTDIR. Expected: ELOOP, as on Linux.
-- Fix: Return head.error if it isn't 0, before the checks of exists () and isdir ().
-- Run: `./run path/small.c 2`
-- Printed:
-
-		BUG: realpath ("loop/../file") = NULL, Not a directory, expected ELOOP
-
 ## symlink() fails with EFAULT if a short target string ends right before unmapped memory
 
 - Line 1997, low, ran on Windows.
@@ -320,17 +199,6 @@
 - Printed:
 
 		BUG: symlink ("abc" at the end of the mapped memory, ...) = -1, Bad address, expected 0
-
-## Old-style symlink file without a final NUL byte gets a target with random characters
-
-- Line 2528, low, ran on Windows.
-- Problem: check_sysfile() reads the target of a symlink in the old format, `"!<symlink>TARGET"`, into a buffer that still contains other data, and doesn't terminate it. If the file doesn't end with a NUL byte, as when another tool or a script wrote it, old bytes of the buffer become part of the target.
-- Example: A file with the 13 bytes `"!<symlink>foo"` and the system attribute, then readlink() after other calls with paths. Actual: "foor/bin". Expected: "foo".
-- Fix: Read at most NT_MAX_PATH - sizeof (WCHAR) bytes, and always write a terminating L'\0' behind them, not only for Interix symlinks.
-- Run: `./run path/sysfile.c`
-- Printed:
-
-		BUG: the target of an old symlink file without a NUL byte at the end gets old bytes of a buffer appended, expected 'foo'
 
 ## DOS paths `C:\d\x:y\..\z` and C:.\d are normalized wrongly
 

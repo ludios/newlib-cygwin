@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## popen(), system(), `spawn*()` and a failed exec() drop the impersonation after seteuid()
-
-- Line 719, high, ran on Windows.
-- Problem: worker() calls deimpersonate() before CreateProcess(), but only calls reimpersonate() if CreateProcess() fails and the mode isn't `_P_OVERLAY`. So after every successful popen(), system() or `spawn*()`, and after an exec() that fails in CreateProcess(), the calling thread runs with the original, privileged token again, although geteuid() still returns the other user. Commit 6a375e032538 (2013) moved the call into the error branch by mistake; before, it was done for `mode != _P_OVERLAY || !rc`.
-- Example: An elevated process switches to a restricted token (or a service switches to another user) with seteuid(), then calls pclose (popen ("true", "r")). After that, open ("/cygdrive/c/Windows/System32/drivers/etc/hosts", O_WRONLY) works; expected: EACCES, as directly after seteuid().
-- Fix: Call `::cygheap->user.reimpersonate ()` after CreateProcess() if `mode != _P_OVERLAY || !rc`, as before 2013. A DLL with this change passed the test.
-- Run: `ADMIN=1 CC_ARGS=-ladvapi32 ./run spawn/imp.c`
-- Printed:
-
-		BUG after popen(): impersonated 0 (expected 1), may write a file of the administrators: 1 (expected 0)
-
 ## Starting processes in two threads at once mixes up the pipes that waitpid() relies on
 
 - Line 549, high, ran on Windows.
@@ -46,17 +35,6 @@
 - Printed:
 
 		BUG execl() while 4 threads call system(): has hung for 15 s (expected: runs at once)
-
-## spawnlp() and spawnlpe() run a program in the current directory although it isn't in PATH
-
-- Line 1034, medium, ran on Windows.
-- Problem: spawnlp() and spawnlpe() call find_exec() without FE_NNF. If the program isn't in PATH, find_exec() then returns the absolute path of that name in the current directory, and spawnve() runs it. spawnvp(), spawnvpe() and execlp() use FE_NNF and fail with ENOENT; commit b61dc22adaf8 forgot these two.
-- Example: PATH=/usr/bin:/bin, and the current directory contains an executable "myprog". spawnlp (`_P_WAIT`, "myprog", "myprog", NULL) runs it; expected: -1 with ENOENT, as from spawnvp(). In a directory that others can write to, this is a security hole.
-- Fix: Use `find_exec (file, buf, "PATH", FE_NNF) ?: ""` in both functions, as spawnvp() does. A DLL with this change passed the test.
-- Run: `./run spawn/cwdexec.c`
-- Printed:
-
-		BUG spawnlp: 0, No error (expected -1, ENOENT)
 
 ## system() gives up when a signal handler runs, while the command goes on
 
@@ -135,17 +113,6 @@
 - Printed:
 
 		BUG spawnl() with 300 arguments: killed by Segmentation fault
-
-## An argument of a batch file is run as a command if it contains &, | or >
-
-- Line 380, medium, ran on Windows.
-- Problem: worker() lets linebuf::fromargv() (winf.cc) build the command line for .bat and .cmd files, too. That only quotes arguments with blanks, tabs, newlines or double quotes. But Windows passes the line to cmd.exe, which also interprets & | < > ^, so part of an argument gets run or becomes a redirection.
-- Example: /tmp/show.bat "a&echo>created" creates the file "created", and the batch file only gets "a". Expected: the batch file gets the whole argument. With arguments from others, such as file names, this is a security hole (known as BatBadBut).
-- Fix: If the program is a .bat or .cmd file, put every argument with a special character of cmd.exe into double quotes, and write an embedded double quote as two. That is in linebuf::fromargv() in winf.cc.
-- Run: `./run spawn/bat.c`
-- Printed:
-
-		BUG the argument "a&echo>created" of a batch file was run as a command: file created, and the batch file got {a} (expected: not created, {"a&echo>created"})
 
 ## A failed posix_spawn() leaves a zombie that the program doesn't know of
 

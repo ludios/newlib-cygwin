@@ -13,16 +13,16 @@
 
 		BUG: glob ("a[]", GLOB_NOCHECK): killed by signal 11; expected: returned 0, "a[]"
 
-## glob() cuts off patterns after 8186 characters, and so long arguments from Windows programs
+## glob() cuts off patterns after 8186 characters
 
-- Line 257, high, ran on Windows.
-- Problem: glob() copies the pattern into an array of 8192 characters, and when that is full, goes on with the part that it has, without an error. The DLL passes each argument that contains a quote, ?, `*`, [, ( or a brace through glob() with GLOB_NOCHECK if the parent isn't a Cygwin program. So a quoted argument of more than 8186 characters silently loses its end.
-- Example: A Windows program starts a Cygwin program with CreateProcessW() and a quoted argument of 10000 characters, as in bash.exe -c "long script": argv[1] has 8186 characters; expected: 10000. Also glob (10000 * 'x', GLOB_NOCHECK) returns a string of 8191 characters.
+- Line 257, medium, ran on Windows.
+- Problem: glob() copies the pattern into an array of 8192 characters, and when that is full, goes on with the part that it has, without an error.
+- Example: glob (10000 * 'x', GLOB_NOCHECK) returns a string of 8191 characters; expected: 10000. The same happens to an argument with a wildcard from a Windows program.
 - Fix: Allocate the pattern buffers in glob(), globexp2() and glob0() by the length of the pattern, and treat a path that is too long as no match. FreeBSD returns the original pattern instead, but then globify() in dcrt0.cc would have to remove the backslashes itself.
 - Run: `./run glob/longarg.c`
 - Printed:
 
-		BUG: the child got an argument of 8186 characters; expected: 10000
+		BUG: glob (10000 * 'x', GLOB_NOCHECK) returned 0 and a string of 8191 characters; expected: 0 and 10000
 
 ## glob() with GLOB_BRACE drops everything from an unmatched "{" on
 

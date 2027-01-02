@@ -5,13 +5,13 @@
 ## Interval timer silently stops forever once one of its queued signals is discarded
 
 - Line 171, high, ran on Windows.
-- Problem: After sending a signal, the timer thread only counts overruns until disarm_overrun_event() runs, which happens when that signal gets delivered. But pending_signals::add() in sigproc.cc (line 1444) drops the signal if the same signal number is already pending and the handler has no SA_SIGINFO, and sigaction() with SIG_IGN removes pending ones (pending_signals::clear(), line 454). Nobody calls disarm_overrun_event() then, so overrun_count stays armed and the timer never sends a signal again.
-- Example: Two timer_create() timers of 20 ms with SIGALRM and a plain handler: after 5 s, one of them sends 0 signals per second instead of 50. The same happens if kill(getpid(), SIGALRM) is pending when a setitimer() timer expires (coalesced.c), or if the signal is set to SIG_IGN with sigaction() for a moment while one of the timer is pending (sigign.c).
-- Fix: In sigproc.cc, call disarm_overrun_event() of the timer whenever pending_signals::add() or pending_signals::clear() discards a packet with SI_TIMER. Together with sending the signal outside of srwlock (see the deadlock below), this made all three programs print ok with a changed DLL.
-- Run: `./run posix_timer/twotimers.c`
+- Problem: After sending a signal, the timer thread only counts overruns until disarm_overrun_event() runs, which happens when that signal gets delivered. But pending_signals::add() in sigproc.cc (line 1444) drops the signal if the same signal number is already pending, without SA_SIGINFO, and sigaction() with SIG_IGN removes pending ones (pending_signals::clear(), line 454). Nobody calls disarm_overrun_event() then, so overrun_count stays armed and the timer never sends a signal again.
+- Example: If kill(getpid(), SIGALRM) is pending when a setitimer() timer of 50 ms expires, the timer sends 0 signals afterwards instead of 20 per second. The same happens if the signal is set to SIG_IGN with sigaction() for a moment while one of the timer is pending (sigign.c).
+- Fix: In sigproc.cc, call disarm_overrun_event() of the timer whenever pending_signals::add() or pending_signals::clear() discards a packet with SI_TIMER. Together with sending the signal outside of srwlock (see the deadlock below), this made both programs print ok with a changed DLL.
+- Run: `./run posix_timer/coalesced.c`
 - Printed:
 
-		BUG: two timers of 20 ms, after 5 s: 50 and 0 signals in 1 s, expected about 50 each
+		BUG: kill() while blocked: then 0 signals of the 50 ms timer in 1 s, expected about 20
 
 ## Signal still pending after timer_delete() makes the DLL use the freed timer
 

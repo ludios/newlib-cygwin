@@ -168,17 +168,6 @@
 
 		BUG: readdir(): "A%5CB", d_type file; lstat(): a directory; read(): -1 Is a directory
 
-## A string value without data reads as one random byte
-
-- Line 971, low, ran on Windows.
-- Problem: For a REG_SZ value with 0 bytes of data, fill_filebuf() allocates 1 byte for the terminating NUL. But sys_wcstombs() writes nothing if it has nothing to convert. So the file contains a byte of memory that was freed before.
-- Example: RegSetValueExW (key, L"empty", 0, REG_SZ, "", 0), then reading the file returns e.g. 'o'. Expected: a NUL byte.
-- Fix: Set filebuf[bufalloc - 1] = '\0' after the conversion of a string.
-- Run: `./run fhandler-registry/empty.c`
-- Printed:
-
-		BUG: an empty REG_SZ value reads as 1 byte(s): 0x6f 'o', expected 0x00 or nothing
-
 ## readdir() can return "@%val" instead of "@" in a key with many subkeys
 
 - Line 681, low, ran on Windows.

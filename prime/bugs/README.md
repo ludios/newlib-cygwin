@@ -1,12 +1,12 @@
 # Programs that show bugs of Cygwin
 
-These show the bugs that [Known bugs in winsup](../../ai-notes/Known%20bugs%20in%20winsup.md) and [Security bugs in winsup](../../ai-notes/Security%20bugs%20in%20winsup.md) list. Each directory is about one source file. Its `bugs.md` has the cause of each bug, an example, an idea for a fix, the command, and what the program printed with the DLL of 235c9b06c8e2. Line numbers are of that commit, too.
+These show the bugs that [Known bugs in winsup](../../ai-notes/Known%20bugs%20in%20winsup.md) lists. Each directory is about one source file. Its `bugs.md` has the cause of each bug, an example, an idea for a fix, the command, and what the program printed with the DLL of 235c9b06c8e2. Line numbers are of that commit, too.
 
 A program prints a line that begins with `BUG` if the bug is there, and `ok` if not. To run one, on Linux, with the DLL that you have built:
 
 	./build-dll && ./test-dll libc     # puts the DLL into the Cygwin of the tests
 	cd prime/bugs
-	./run signal/sigwait_term.c
+	./run signal/sigaltstack.c
 
 The comment at the top of `run` explains it. Agents wrote these programs in a day, so they are less careful than those in `prime/tests`:
 

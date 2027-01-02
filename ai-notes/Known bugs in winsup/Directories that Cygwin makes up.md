@@ -43,7 +43,6 @@
 
 [Programs and details](../../prime/bugs/fhandler-process/bugs.md)
 
-- 417 (high): stat ("/proc/PID/fd/N/x") frees a buffer twice if N isn't a directory. Fix: Set destbuf = NULL after the cfree() in the ENOTDIR case, and for safety also after the one at line 388. With that, the program works. [fd_trailing.c]
 - 648 (medium): Reading /proc/PID/maps hangs, unkillably, while a debugger has stopped PID. Fix: In the constructor of heap_info, return early if the target is being debugged (NtQueryInformationProcess() with ProcessDebugPort). Only the "[win heap N]" labels are then missing. [maps_debugged.sh]
 - 1235 (medium): /proc/PID/stat shows an RSS that is 16 times too large. Fix: Divide WorkingSetSize by wincap.allocation_granularity () instead of wincap.page_size (). (Tried.) [rss.c]
 - 1544 (medium): /proc/PID/stat and status show new, running processes as zombies with 0 threads. Fix: If the process isn't in the saved list, get a new list and look again before returning 'Z'. (Tried.) [newborn_zombie.c]
@@ -96,7 +95,6 @@
 - 959 (low): A value that grows while open() reads it appears as an empty file. Fix: On ERROR_MORE_DATA, free the buffer and try again with the new size. Return false for other errors. [growing.c]
 - 298 (low): A REG_MULTI_SZ value is cut off at the first empty string. Fix: Remove the special case for an empty string, and go on until nwc characters have been converted. [multihole.c]
 - 1068 (low): A value named A\B is taken for the subkey B of subkey A. Fix: In open_key(), fail with ENOENT if a component that is to be opened as a key contains a backslash. Let key_exists() return false for such names. [backslash.c]
-- 971 (low): A string value without data reads as one random byte. Fix: Set filebuf[bufalloc - 1] = '\0' after the conversion of a string. [empty.c]
 - 681 (low): readdir() can return "@%val" instead of "@" in a key with many subkeys. Fix: Check buf[0] before calling key_exists(). [atval.c]
 - 971 (low): Characters U+F080 to U+F0FF in the data of a value read as invalid bytes. Fix: Use sys_wcstombs_no_path() for the data of values, in all places. [privuse.c]
 - Listed elsewhere: 842 (fhandler/proc.cc:321, rdwr.c).

@@ -2,39 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## socketpair() can give one end of the pair to another process
-
-- Line 368, high, ran on Windows.
-- Problem: For a moment, socketpair() listens on a TCP port of 127.0.0.1, and takes the first connection that arrives without checking that it comes from its own second socket. Windows hands out ports one after another, so any process, also one of another user, can guess the port and connect first. It then reads what the program writes to sv[0] and can send data to it, while sv[1] is connected to nobody.
-- Example: One process calls socketpair (AF_UNIX, SOCK_STREAM, 0, sv) while another keeps calling connect() to the next port. Actual: the other process receives what is written to sv[0], here in the 2nd call of socketpair(). Expected: only sv[1] gets it.
-- Fix: After ::accept(), compare the address of the peer with ::getsockname() of outsock. If they differ, close that connection and accept the next one. (Tried with a changed DLL: 40 of 40 calls were right.)
-- Run: `T=60 ./run fhandler-socket_local/stolen.c`
-- Printed:
-
-		attacker: received "secret" / BUG: 2 socketpair() calls, 0 failed, another process has got one end: yes, expected no
-
-## connect() and sendto() need only read permission for the socket's file, not write permission
-
-- Line 121, high, ran on Windows.
-- Problem: get_inet_addr_local() opens the socket's file with GENERIC_READ only. Linux requires write permission. With the usual umask of 022, bind() creates the file with mode 0644, so other users can connect to sockets that are closed to them on Linux.
-- Example: chmod ("sock", 0444), then connect() to it as a user without administrator's rights. Actual: 0. Expected: -1 with EACCES.
-- Fix: Ask for GENERIC_READ | FILE_WRITE_DATA | SYNCHRONIZE in NtOpenFile(). (Tried with a changed DLL: connect() then fails with EACCES.)
-- Run: `./run fhandler-socket_local/permission.c`
-- Printed:
-
-		BUG: mode 444, access(W_OK) = -1, connect() = 0 (success), expected -1 (Permission denied)
-
-## SO_PEERCRED and getpeereid() believe whatever pid, uid and gid the client sends
-
-- Line 513, high, ran on Windows.
-- Problem: In the handshake, the client sends its own credentials over TCP, and accept() stores them unchecked. A client that does the handshake itself, with the secret from the socket's file, can claim to be any user. Servers that rely on getpeereid() or SO_PEERCRED to find out who the client is, such as PostgreSQL with "peer" authentication, let it in.
-- Example: A client with uid 197608 reads port and secret from the socket's file, connects with TCP, and sends the secret and { pid 4242, uid 18, gid 544 }. Actual: the server's getsockopt (SO_PEERCRED) returns these numbers. Expected: the client's real ones.
-- Fix: In af_local_accept(), find the process that owns the client's port with GetExtendedTcpTable(), and take uid and gid from its token, or at least refuse the client if they differ from what it has sent. This isn't a tiny change.
-- Run: `./run fhandler-socket_local/cred.c`
-- Printed:
-
-		BUG: client is pid 2033, uid 197608, but SO_PEERCRED says pid 4242, uid 18, gid 544, getpeereid() says uid 18, gid 544
-
 ## close() with unread data destroys the answer that the peer hasn't read yet
 
 - Line 725, high, ran on Windows.
@@ -139,17 +106,6 @@
 
 		BUG: accept(): -1 (Too many open files); after closing some files, accept() doesn't return the client, which was disconnected
 
-## Any process can send to a datagram socket, whatever the permissions of its file are
-
-- Line 1329, medium, ran on Windows.
-- Problem: A datagram socket is a UDP socket on 127.0.0.1 that accepts datagrams from everybody. Stream sockets have a secret, but datagram sockets don't check anything. The port isn't secret either, as Windows lists all UDP ports and their processes.
-- Example: chmod ("sock", 0), so that sendto() its name fails with EACCES, then send a UDP datagram to the port that GetExtendedUdpTable() reports for the server. Actual: the server receives "forged". Expected: nothing.
-- Fix: There is no small one: each datagram would have to begin with the secret from the socket's file, which recv_internal() checks and removes. That doesn't work together with older DLLs.
-- Run: `CC_ARGS=-liphlpapi ./run fhandler-socket_local/udp.c`
-- Printed:
-
-		BUG: then the server received "forged" from a process that can't read the file, expected nothing
-
 ## getsockopt() writes 4 bytes even if the buffer is shorter
 
 - Line 1722, medium, ran on Windows. The list has it at winsup/cygwin/fhandler/socket_inet.cc:2484, because [that file](../fhandler-socket_inet/bugs.md) has the same bug.
@@ -183,17 +139,6 @@
 - Printed:
 
 		BUG: connect(): 0 (success), expected -1 (Connection refused) / BUG: sendto(): 1 (success), expected -1 (Connection refused)
-
-## bind() follows a dangling symbolic link and creates the socket at its target
-
-- Line 858, medium, ran on Windows.
-- Problem: bind() resolves the name with PC_SYM_FOLLOW. If the name is a symbolic link whose target doesn't exist, it creates the socket's file there. POSIX says that bind() must fail with EADDRINUSE if the name is a symbolic link, which also protects from links that others put into /tmp.
-- Example: symlink ("target", "link"), then bind() to "link". Actual: 0, and "target" is a socket. Expected: -1 with EADDRINUSE.
-- Fix: Use PC_SYM_NOFOLLOW there. (Tried.)
-- Run: `./run fhandler-socket_local/symlink.c`
-- Printed:
-
-		BUG: bind() to a dangling symbolic link: 0 (success), it has created the target: yes, expected -1 (Address already in use)
 
 ## recvfrom() with a short address buffer fails with EFAULT, and then poll() misses waiting datagrams
 
@@ -272,17 +217,6 @@
 - Printed:
 
 		BUG: 100000 connect() calls: the Cygwin heap has grown from 3072 to 14208 KB, expected no growth
-
-## sendto() from a datagram socket to the name of a stream socket succeeds
-
-- Line 1434, low, ran on Windows.
-- Problem: connect() compares the type of the socket in the file with its own, but sendto() and sendmsg() don't. So the datagram goes to the UDP port with the same number as the server's TCP port. It gets lost, or reaches an unrelated program.
-- Example: sendto() from an AF_UNIX datagram socket to the name of a listening stream socket. Actual: 1. Expected: -1 with EPROTOTYPE.
-- Fix: In sendto() and sendmsg(), pass &type to get_inet_addr_local (), and fail with EPROTOTYPE if it isn't the type of the socket.
-- Run: `./run fhandler-socket_local/dgtype.c`
-- Printed:
-
-		BUG: sendto() a stream socket: 1 (success), expected -1 (Protocol wrong type for socket)
 
 ## recv() with MSG_WAITALL fails with EOPNOTSUPP on a datagram socket
 

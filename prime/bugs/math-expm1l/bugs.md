@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## expm1l() returns x / ln(2) instead of e^x - 1 if 0 < |x| < ln(2)
-
-- Line 46, high, ran on Windows.
-- Problem: expm1l.c only includes expm1.def.h, whose line 68 tests `_x86_64__` (one leading underscore) instead of `__x86_64__`. So the f2xm1 instruction is never compiled, and the function returns right after `x /= __FLT_LOGE2`. Every nonzero x with |x| < 0.6931 gives a silently wrong result, 44% too large for small x, and this is exactly the range for which expm1l() exists.
-- Example: expm1l (0.5L) returns 0.7213475204444817, expected 0.6487212707001281. expm1l (1e-10L) returns 1.4426950408889634e-10, expected 1.00000000005e-10. expm1l (-0.5L) returns -0.72135, expected -0.39347. expm1() with double is right.
-- Fix: In winsup/cygwin/math/expm1.def.h line 68, write `__x86_64__` instead of `_x86_64__`. With a DLL changed like that, 20000 random arguments differed from glibc by at most 3 units in the last place. Commit a1f347c0d5b8 (April 2026, for aarch64) added the faulty #if.
-- Run: `./run math-expm1l/small.c`
-- Printed:
-
-		BUG: expm1l (0.5) = 0.7213475204444817, expected 0.64872127070012815 (expm1: 0.64872127070012819)
-
 ## expm1l() doesn't raise FE_OVERFLOW when it overflows, and once not even ERANGE
 
 - Line 46, low, ran on Windows.

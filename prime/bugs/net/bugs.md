@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## gethostbyname2() takes DNAME, TXT and other DNS records for addresses, and overflows the heap
-
-- Line 1131, high, ran on Windows.
-- Problem: The first scan of the DNS answer counts only CNAME records and address records, but links every other record into the list, too. The second scan takes everything that is no CNAME for an address, so it returns garbage addresses, and writes more pointers, names and addresses than it has allocated. Whoever controls the DNS answer can thus overwrite the heap.
-- Example: Any name below a DNAME, also with the default resolver of Windows: gethostbyname2 ("www.dname.sidnlabs.nl", AF_INET) returned an empty h_name and 96.93.16.0 as the first address, and 94.198.159.35, the right one, only after it. An answer with 1 A and 65 TXT records yields 66 addresses and a damaged heap block. Expected: only the A record.
-- Fix: In the first scan of gethostby_helper(), add an "else continue;" after the branches for CNAME and for the requested type, so that other records are not linked.
-- Run: `./run net/dname.c`
-- Printed:
-
-		BUG: with a DNAME, got  3.110.101.119, expected www.new.test 192.0.2.1
-
 ## getnameinfo() ignores the length of the service buffer and writes beyond it
 
 - Line 3186, medium, ran on Windows.
@@ -133,28 +122,6 @@
 - Printed:
 
 		BUG: SIOCGIFCONF with ifc_req NULL = -1, errno 22, ifc_len 0, expected 0 and the size that is needed
-
-## gethostbyname2() doesn't notice malformed DNS answers, and uses an address 4 GB behind them
-
-- Line 1097, low, ran on Windows.
-- Problem: complen is unsigned, so the two checks (complen = dn_skipname ()) < 0 are never true. After a failure, the code adds 4294967295 to the pointer, and reads there, which normally causes a fault. The function then returns NULL with EFAULT, but h_errno is 0 (no error), and the message is leaked.
-- Example: A DNS answer whose header promises two records, but that has only one, followed by bytes like 0x50. Actual: NULL with h_errno 0. Expected: TRY_AGAIN, as the code intends, or NO_RECOVERY, as glibc sets.
-- Fix: Make complen an int. Also check that the fixed part of each record and its data end before the end of the message.
-- Run: `./run net/corrupt.c`
-- Printed:
-
-		BUG: malformed answer: gethostbyname2 returned NULL, h_errno 0 ((null)), errno 14, expected NULL and h_errno 2 or 3
-
-## bindresvport() hangs in all processes after one was killed while using it
-
-- Line 2278, low, ran on Windows.
-- Problem: The function takes the last used port out of the memory that all Cygwin processes share, and leaves -1 there until next_free_port() has found another one. If the process ends in between, nobody restores the value. Then every later bindresvport(), and rresvport(), waits in an endless loop with yield(), until all Cygwin processes have ended.
-- Example: A process with 8 threads that call bindresvport() is ended by SIGTERM or SIGKILL. Actual: bindresvport() in any other process never returns. Expected: a port. With one thread, this is rare: 60 kills didn't show it.
-- Fix: Don't use the value as a lock: read it, find a port, and store the new one. Two processes that choose the same port are no problem, as bind() then fails with EADDRINUSE, and the loop goes on.
-- Run: `T=60 ./run net/bindresvport.c`
-- Printed:
-
-		BUG: after 1 processes were ended by signal 15 in bindresvport, it hangs (for 10 s) in every process, expected a port
 
 ## bindresvport() gives up with EACCES if the next port is used exclusively
 

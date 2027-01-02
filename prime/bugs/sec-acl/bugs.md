@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## ACL entry user:NAME:--- doesn't keep the user out if one of his groups has access
-
-- Line 425, high, ran on Windows.
-- Problem: set_posix_access() only makes a deny ACE for a USER entry for what OTHER_OBJ allows or the mask forbids. What the group entries allow isn't denied, and Windows adds up the rights of the user and all his groups. So a user gets what his groups may do, although his own entry, which alone decides on Linux, doesn't allow it. Commit 7edb6b8d3e81 (2015) changed it to this.
-- Example: File of Administrators:Users with user::rwx,user:at:---,group::r-x,mask::r-x,other::---. The user at, who is in Users, can read and execute it; with group::rw- he can also write to it. Expected: EACCES. All local users are in the group None, so setfacl -m u:bob:--- on a file of at:None with mode 0640 should have no effect for bob either.
-- Fix: Compute deny for USER entries as (a_perm & ~class_obj) | (~a_perm & (class_obj | other_obj)), and correct the comment at the top of the file.
-- Run: `ADMIN=1 ./run sec-acl/userdeny.c`
-- Printed:
-
-		BUG: user 197608 has the entry user:197608:---, and access(X_OK) returns 0, errno 0 (expected: -1, errno 13). Also, 227 of 2000 random ACLs allowed more than the POSIX algorithm, and none with the fix (probes/eff.c).
-
 ## acl(GETACL) returns invalid ACLs without a mask after Windows programs added entries
 
 - Line 1134, high, ran on Windows.
@@ -34,28 +23,6 @@
 - Printed:
 
 		BUG: GETACLCNT returns 2 (expected: 5, as GETACL does); BUG: acl_extended_file() returns 0 (expected: 1)
-
-## acl_from_text() and aclfromtext() overflow a 32 KB buffer with more than 2730 entries
-
-- Line 1925, high, ran on Windows.
-- Problem: `__aclfromtext()` stores each parsed entry in lacl[pos], a temporary buffer for 2730 entries, and never checks pos. A text may have almost 64 KB, i.e. up to 9362 entries of 12 bytes. So a long text, e.g. from an archive, overwrites the heap of the thread's path buffers.
-- Example: acl_from_text() with 3000 times "u::rwx", separated by commas, in a thread that has called acl_to_text() before: the next call that needs a path buffer, here realpath(), ends the process. Linux parses 6000 entries without trouble.
-- Fix: At the start of the loop, if pos >= MAX_ACL_ENTRIES, set an errno such as EINVAL or ENOMEM and return NULL.
-- Run: `./run sec-acl/acltextoverflow.c`
-- Printed:
-
-		BUG: after acl_from_text() with 6000 entries, the process ended with status 0x7f00 (expected: 0)
-
-## After chmod 444, the owner can still write if the ACL also has user:OWNER:rwx
-
-- Line 417, medium, ran on Windows.
-- Problem: set_posix_access() makes no deny ACE for a USER entry with the owner's SID, or a GROUP entry with the owning group's SID, but still makes the allow ACE. So neither the mask nor USER_OBJ limits what such an entry allows. The comment in get_posix_access() says that chown() can leave such entries.
-- Example: acl_set_file() with u::rwx,u:ME:rwx,g::r-x,m::rwx,o::r-x on my own file, then chmod(0444): stat() says 0444, but open(O_WRONLY) works. On Linux, it fails with EACCES. An entry group:G:rwx with the mask r-- gives rwx to the members of G if G also owns the file.
-- Fix: Let the deny ACE of USER_OBJ also contain what a USER entry with the owner's SID allows and USER_OBJ doesn't. In the first deny loop, don't skip a GROUP entry with the owning group's SID. Tried: the rights of 2000 random ACLs were then the same as with POSIX.
-- Run: `./run sec-acl/ownerentry.c`
-- Printed:
-
-		BUG: open(O_WRONLY) returned 3, errno 0 (expected: -1, errno 13)
 
 ## If owner and group have the same SID, chmod 604 makes an invalid ACL
 
@@ -101,28 +68,6 @@
 
 		BUG: group::rwx, mask::r--: acltomode() says 0770 (expected: 0740)
 
-## For a file with an empty DACL, acl() reports rwx for all, and chown() grants it
-
-- Line 780, medium, ran on Windows.
-- Problem: get_posix_access() treats a DACL without entries like a missing one. But with an empty DACL, Windows denies everything. So acl() reports rwx for everybody, and chown(), which writes these entries back, makes the file accessible to everybody.
-- Example: A Windows program creates a file, then icacls f /inheritance:r removes all its ACEs: getfacl f shows user::rwx,group::rwx,other::rwx, but cat f fails with EACCES. An administrator's chgrp Users f then makes the mode 0777. Expected: no permissions before and after.
-- Fix: Give full permissions only if !acl_exists || !acl, and none if acl->AceCount is 0.
-- Run: `ADMIN=1 ./run sec-acl/emptydacl.c`
-- Printed:
-
-		BUG: acl() says 777 (expected: 000); BUG: after chown(), which returned 0, the mode is 0777 (expected: 0000)
-
-## stat() reports mode 0000 for a file without a DACL, which everybody can access
-
-- Line 784, medium, ran on Windows.
-- Problem: If an object has no DACL (a NULL DACL), everybody has full access. get_posix_access() sets all permissions in the entries, but then jumps to out, behind the code that computes the mode from them. So st_mode has no permission bits, unlike what acl() returns.
-- Example: SetNamedSecurityInfo() with a NULL DACL on a file: stat() says 0000, acl() says rwx for all, and open() works for everybody. Expected: mode 0777. Programs that copy the mode, such as tar, would save 0000.
-- Fix: Add S_IRWXU | S_IRWXG | S_IRWXO to attr before the goto.
-- Run: `CC_ARGS= ./run sec-acl/nulldacl.c`
-- Printed:
-
-		BUG: stat() says mode 0000, and acl() 777 (expected: 0777, 777)
-
 ## Files that Windows programs create in a setgid directory have the setgid bit
 
 - Line 819, medium, ran on Windows.
@@ -144,17 +89,6 @@
 - Printed:
 
 		BUG: acl("aclerrno.f/x"): errno 2 (expected: 20, as stat())
-
-## acl_from_text() accepts an entry without permissions, and takes them from old memory
-
-- Line 1944, low, ran on Windows.
-- Problem: After "g:" or "user:NAME" without a second colon, strchrnul() returns the end of the text, and the code goes one character further. So permfromstr() reads what an earlier text left in the buffer, or the next entry. If that looks like permissions, the invalid text is accepted.
-- Example: acl_from_text("u::rwx,o::r--,g::rwx"), then acl_from_text("u::r--,o::---,g:"): the second call returns an ACL with group::rwx. Expected: NULL with EINVAL, as on Linux.
-- Fix: After strchrnul(), if `*bufp` is '\0', set EINVAL and return NULL.
-- Run: `./run sec-acl/garbage.c`
-- Printed:
-
-		BUG: acl_from_text("u::r--,o::---,g:") returned an ACL with mode 0470 (expected: NULL, errno 22)
 
 ## aclcheck() and acl_check() return a wrong index for a duplicate entry
 

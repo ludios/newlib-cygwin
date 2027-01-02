@@ -2,30 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## Any user can read and write the memory of every process through cygserver
-
-- Line 51, high, ran on Windows.
-- Problem: process::process() opens whatever Windows pid the client writes into its request, and nobody checks that the client is that process. Normally cygserver runs as a service under LocalSystem, and it enables SeDebugPrivilege, so it can open almost every process. msgsnd() then copies from the named process at an address that the client chooses, and msgrcv() writes to it, so an ordinary user can take over the processes of others.
-- Example: A program that isn't elevated sends msgsnd() and msgrcv() requests with the pid of an elevated process, and an address in it. Actual: msgsnd() sends the other process's password, and msgrcv() overwrites it, although OpenProcess() of that process fails with error 5. Expected: an error. I also ran it with an attacker that really wasn't elevated, and with an elevated victim and cygserver, with the same result.
-- Fix: Before the serve() functions in msg.cc, sem.cc and shm.cc call process_cache::process(), get the real pid with GetNamedPipeClientProcessId() on the connection's pipe, and refuse the request with EACCES if ipcblk.winpid is another one. That is always the sender's own pid, also in the request after fork().
-- Also in: cygserver/msg.cc, cygserver/sem.cc, cygserver/shm.cc
-- Run: `ADMIN=1 T=60 ./run cygserver-process/spy.c`
-- Printed:
-
-		BUG: msgsnd() with the pid of another process returned 0 and sent: "password 1234", expected: an error
-
-## cygserver copies IPC data to or from a wrong process after a client was killed
-
-- Line 31, medium, ran on Windows.
-- Problem: The serve() functions in msg.cc, sem.cc and shm.cc release the process object at once, but use it until the end of the request (td->client->handle()). If the client ends meanwhile, process_cleanup deletes the object and closes its handle. A process that connects at that moment can get the same memory, and then the rest of the message is written into that process, or read from it.
-- Example: Several processes call msgsnd() and msgrcv() with 1000 bytes, and some of them are ended with TerminateProcess() (as by kill -f or the task manager) while new ones start. Actual: after 3 to about 900 killed processes, a buffer of an uninvolved process was overwritten, or a message contained bytes of another process than its sender. Expected: no other process notices. A plain SIGKILL doesn't show it in a single-threaded program, because it waits until the call returns.
-- Fix: Count the users of each process object: process_cache::process() increases the count, and the end of serve() decreases it. Delete the object only after the cleanup, when the count is 0.
-- Also in: cygserver/msg.cc, cygserver/sem.cc, cygserver/shm.cc
-- Run: `T=90 ./run cygserver-process/wrong.c`
-- Printed:
-
-		BUG: cygserver wrote bytes 408 to 439 of the message for process no. 0 into process no. 4
-
 ## With more than 62 processes, cygserver doesn't notice that most of them have ended
 
 - Line 325, medium, ran on Windows.
@@ -36,28 +12,6 @@
 - Printed:
 
 		BUG: cygserver -p 80: 5 s after 20 of 80 processes have ended, msgget() in a new one: failed, errno 11 (Resource temporarily unavailable), expected: success
-
-## cygserver exits if a process is killed while it calls shmget()
-
-- Line 482, medium, ran on Windows.
-- Problem: The cause is in bsd_helper.cc, line 464: vm_object_duplicate() calls panic(), which ends cygserver, if it can't duplicate the handle of the shared memory into the client. That fails with error 5 if the client has ended since it sent the request. thread::dup_signal_arrived() in process.cc meets the same failure just before, but only logs it. All shared memory, semaphores and message queues of all users are gone then.
-- Example: Processes call shmget() in a loop, and get ended with TerminateProcess() (as by kill -f or the task manager). Actual: cygserver exits with status 1, without options after about 700 processes (2 of 3 such runs), with -d, which makes it slower, after 7 to 28. Expected: it goes on. A plain SIGKILL doesn't show it in a single-threaded program, because it waits until the call returns.
-- Fix: In bsd_helper.cc, let vm_object_duplicate() log the error and return NULL instead of calling panic(), and let shmget() in sysv_shm.cc return an error then.
-- Run: `T=100 ./run cygserver-process/killed.c 400 -d`
-- Printed:
-
-		BUG: cygserver ended with exit status 1 when process no. 22 was killed in shmget(), expected: it goes on
-
-## cygserver loops forever if a client ends with the Windows exit code 259
-
-- Line 432, low, ran on Windows.
-- Problem: check_and_remove_process() takes the exit code 259 (STILL_ACTIVE) for a process that still runs. But the handle of the ended process is signalled, so wait_for_processes() returns at once, again and again. cygserver then uses a whole CPU until it is restarted, and the process keeps its place in the cache forever.
-- Example: A program calls msgget(), then cygwin_internal (CW_EXIT_PROCESS, 259, 1) or TerminateProcess() with 259. Actual: cygserver uses 5.0 s of CPU time in 5 s, and with -p 1 it refuses the next client. Expected: 0.0 s and no refusal, as with the exit code 258. exit() of Cygwin never produces this code.
-- Fix: Decide with WaitForSingleObject (`_hProcess`, 0) == WAIT_OBJECT_0 whether the process has ended, and keep that in a flag of its own, which is_active() returns, instead of comparing the exit code with STILL_ACTIVE.
-- Run: `T=60 ./run cygserver-process/exit259.c`
-- Printed:
-
-		BUG: a client exited with 259, then cygserver used 5.0 s of CPU time in 5 s, expected 0.0
 
 ## What else was checked
 

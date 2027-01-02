@@ -6,10 +6,6 @@
 
 [Programs and details](../../prime/bugs/fhandler-console/bugs.md)
 
-- 163 (high): write() of an escape sequence with a NUL byte to a console ends the process. Fix: In `send()`, treat a return value of 0 as 1 byte, or don't put NUL bytes into `wpbuf`. [escnul.c]
-- 1971 (high): First key after resizing the window is often swallowed by read() in a console. Fix: Discard the processed records before `input_mutex` is released for the signal, and set `discard_len` to 0 then. [keylost.c]
-- 1341 (high): Programs that call poll(), read() or TIOCGWINSZ regularly miss many SIGWINCH in a console. Fix: Keep the size that was last signalled in a field of its own in `dev_console`, and compare with that one in `send_winch_maybe()` and `cons_master_thread()`. [sigwinch.c]
-- 1508 (medium): Console read() fails with EINTR on Ctrl+C although SIGINT is ignored or blocked. Fix: Return EINTR only if the signal has a handler, isn't blocked and lacks SA_RESTART; otherwise `continue`. [ignored.c]
 - 74 (medium): Console input taken by poll() or read() is lost for children, or read twice. Fix: Keep the read-ahead buffer and `input_ready` in the shared memory of the console (`con`), protected by `input_mutex`. [inherit.c]
 - 4096 (medium): write() of 64 KiB or more to a console drops one character per 64 KiB. Fix: Stop at CONVERT_LIMIT - 1 bytes, in the loop's condition and in the check after `write_console()` (line 4148). [lost64k.c]
 - 4101 (medium): Emoji are garbled in a console if split between two writes, or when echoed. Fix: When `f_mbtowc()` returns a high surrogate (`ps.__count == 4`), convert the next byte, too: if there is none, store all bytes in `trunc_buf`, and if it is invalid, treat the sequence as invalid. Do that in the `trunc_buf` branch as well. [emoji.c]
@@ -30,15 +26,11 @@
 - 3832 (low): Legacy console: CSI T clears the window if lines are above it. Fix: Use `n = con.args[0] ?: 1`, and check that `scroll_buffer_screen()` takes `n` relative to the window. [legscroll.c]
 - 2914 (low): Legacy console: cursor doesn't move to the last column if the column is too large by one. Fix: Use `x >= con.dwWinSize.X`. [legcursor.c]
 - 4512 (low): Legacy console: a window title longer than about 250 characters appears on the screen. Fix: Don't send a full `wpbuf` in legacy mode; just empty it. [legtitle.c]
-- 4636 (low): Home, End, F1 etc. give Linux console sequences though TERM is xterm-256color. Fix: Take upstream's commit 546f66374458, which adds tables for the xterm mode. (Fixed upstream.) [keytable.c]
 
 ## winsup/cygwin/fhandler/pty.cc
 
 [Programs and details](../../prime/bugs/fhandler-pty/bugs.md)
 
-- 2911 (high): write() of more than 32 KB to a master overflows a buffer and crashes the terminal. Fix: Take at most NT_MAX_PATH bytes per write() in this branch (less for other code pages, because UTF-8 is longer) and return that number, or loop over such pieces. [overflow.c]
-- 4920 (high): Terminal hangs forever in write() of a key when a Windows program ends. Fix: Don't let the thread that forwards output also handle the input: apply line_edit() in a thread of its own or in the next master::write()/read(). At least, limit the wait in transfer_input(). [deadlock.c]
-- 1582 (high): A process waiting in write() to a terminal blocks all others, forever after longjmp(). Fix: Release output_mutex before each wait in process_opost_output() and take it again afterwards, as read_wait() does for read(). TIOCGWINSZ and open() hardly need the mutex at all. [longjmp.c]
 - 777 (high): write() of over 128 KB of lines to a master with echo hangs forever. Fix: Before line_edit(), limit the number of bytes to what fits into the echo pipe (space_in_pipe (echo_w)), and return a short count or EAGAIN, or drop the echo that doesn't fit, as Linux does. [echo-full.c]
 - 859 (high): Lines written to a master are lost when 128 KB of input are waiting. Fix: In accept_input(), stop at the first line that wasn't written completely and put back exactly the rest. In master::write(), don't take more than fits in canonical mode either, and send the rest when the slave has read, as is done for raw mode. [lost-lines.c]
 - 5149 (high): tcdrain() on a terminal hangs until all typed input has been read. Fix: Return 0 at once for ptys, as Linux does: what has been written is in the pipe already. [tcdrain.c]
@@ -48,7 +40,6 @@
 - 2619 (medium): Slave can't be opened after the process that opened the master exits or execs. Fix: When the owner closes the master or execs, and other handles of it remain, let another process that has it open (at the latest when it reads or writes, or in fixup_after_exec()) become master_pid and start the two threads. [opener.c]
 - 4888 (medium): Type-ahead before or during a Windows program ends in "TP_NUM_C_BUFS too small". Fix: Call tp.c_get() for mbbuf once, before the loops. [transfer.c]
 - 646 (medium): Output of Windows programs with many non-ASCII characters gets lost without pseudo console. Fix: Let pty_master_fwd_thread() read at most NT_MAX_PATH / 3 bytes at a time if it has to convert, or use a larger target buffer (w_get() has 64 KB, and a third of that is enough). [codepage.c]
-- 4611 (medium): Terminal hangs if a key is typed while the first Windows program starts. Fix: Wait for space in the output pipe before taking input_mutex, and only write ESC[6n under the mutex if it fits. [first-native.c]
 - 859 (medium): Nonblocking write() to a master hangs if a Windows program doesn't read. Fix: Check space_in_pipe (to_slave_nat) before writing, and return a short count or EAGAIN with O_NONBLOCK. Without it, wait for space without holding input_mutex. [nat-full.c]
 - 1844 (medium): read() with VMIN=0 fails with EAGAIN instead of returning 0. Fix: In the WAIT_TIMEOUT case, only set EAGAIN if is_nonblocking(). Otherwise return what has been read, i.e. 0. [vmin.c]
 - 1801 (medium): read() with VMIN>0 and VTIME>0 fails before the first byte comes. Fix: Start with time_to_wait = INFINITE if vmin > 0, and set it to 100 * vtime after the first bytes have been read. [vtime.c]
@@ -58,7 +49,6 @@
 - 1752 (medium): After SIGCONT, a background read() steals the input instead of stopping again. Fix: After bg_signalled, call the signal handler and then bg_check() again in a loop, as tcsetattr() in winsup/cygwin/termios.cc does, and return EINTR if the handler doesn't restart. [background.c]
 - 1751 (medium): A background process that ignores SIGTTIN steals the input instead of getting EIO. Fix: In fhandler_termios::bg_check() (fhandler/termios.cc), return bg_error with EIO if sig is SIGTTIN and it is ignored or blocked. [sigttin.c]
 - 3132 (medium): No hangup if a Windows program has inherited a close-on-exec master. Fix: Make the master's handles non-inheritable before starting a Windows program (at least those of close-on-exec descriptors). Windows programs can't use them anyway. [cloexec.c]
-- 3992 (medium): A signal doesn't interrupt a write() that waits for the terminal. Fix: Wait with cw_sig_eintr. After WAIT_SIGNALED, if call_signal_handler() says not to restart, return the bytes written so far, or -1 and EINTR if there are none. [eintr.c]
 - 533 (medium): CreateProcess() without inheritance or with a new console gives the child wrong handles. Fix: If the caller didn't set STARTF_USESTDHANDLES, only set the handles if inh is TRUE and the flags have neither CREATE_NEW_CONSOLE nor DETACHED_PROCESS nor CREATE_NO_WINDOW. Otherwise pass the STARTUPINFO on unchanged. [createprocess.c]
 - 4122 (medium): Two threads that run Windows programs at once kill each other's pseudo console. Fix: Don't detach and attach if the process itself owns the pseudo console, and count its users in the process, so that only the last one closes it. hpcon must also be initialized with NULL before the goto skip_create. [two-threads.c]
 - 2143 (medium): ioctl (fd, TIOCSPGRP, &pgid) takes the pointer itself as the process group. Fix: Use tcsetpgrp (`*(const` pid_t `*)` arg) in both functions. [tiocspgrp.c]
@@ -67,7 +57,6 @@
 - 2114 (medium): With stty tostop, TIOCGWINSZ and FIONREAD stop a background process. Fix: Remove this block, and use bg_check (-SIGTTOU) only for the ioctls that change the terminal, such as TCXONC, TCFLSH and TIOCSPGRP. [tostop.c]
 - 3068 (low): Duplicated master descriptors don't share the half-typed line and the packet mode. Fix: Keep the readahead buffer and pktmode of a master in its archetype, or in the shared tty for pktmode. [dup.c]
 - 5113 (low): A terminal process with its own console ends up in its parent's console. Fix: Take over upstream's commit c49a076dbcae, which goes back to a process in the own console. (Fixed upstream.) [console.c]
-- 3374 (low): More than 64 KB of type-ahead comes out in the wrong order. Fix: Read everything that is in the pipe (two buffers from w_get()) before line_edit() writes any of it back. [order.c]
 - 2148 (low): FIONREAD counts only the first line or key, and no echo. Fix: For FIONREAD, use the total number of bytes from PeekNamedPipe() (navail), and for the master add that of echo_r. [fionread.c]
 - 941 (low): read() on a master can say EIO although the last output is still there. Fix: If hit_eof() is true, call bytes_available() for both pipes once more, and only return EIO if they are still empty. [eio.c]
 - 1905 (low): read() on a slave after the hangup fails with EIO instead of returning 0. Fix: Return totalread, i.e. 0, if bytes_available() fails because the pipe is broken (ERROR_BROKEN_PIPE). [hangup.c]

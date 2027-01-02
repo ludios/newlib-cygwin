@@ -2,51 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## regexec() crashes, hangs or matches behind the string with `\>`, \b or \B after é
-
-- Line 879, high, ran on Windows.
-- Problem: When walk() starts in the middle of a string, it takes the last byte of the previous character instead of decoding it, so after a multibyte letter it sees no word character. The first search decodes the letter properly, so the later steps, which find the start of the match and the groups, can't repeat that match. As asserts are off, dissect() then reads through a NULL pointer or loops forever, and matcher() goes on behind the terminating NUL.
-- Example: In en_US.UTF-8, regexec() of `/(.+)\>/` on "café" with nmatch 2: SIGSEGV, expected 0-5 and 0-5. `/\(.*\)\>/` on "Übergrößé" never returns, and SIGKILL doesn't end the process. `/\>[,.]/` on "olé, x" (7 bytes) returns 11-12, expected 4-5. In bash, `re='(.+)\>'`; [[ café =~ $re ]] crashes the shell.
-- Fix: If MB_CUR_MAX > 1, go back one character with stepback() and decode it with XMBRTOWC() to get c, instead of reading `*(start` - 1). In a Linux build of this code, that gave the right results.
-- Run: `./run regex-engine/prevchar.c`
-- Printed:
-
-		BUG /(.+)\>/ on "café": killed by signal 11, expected 0-5 0-5
-
-## Alternatives, ? and {m,n} don't work in a regex with a back reference
-
-- Line 793, high, ran on Windows.
-- Problem: For each alternative, backref() calls itself with esub, the end of that alternative, as the end of the regex, but with the unchanged end of the string. So an alternative only succeeds if it matches all the rest of the string, and then the rest of the regex is never checked. In an extended regex, x? and x{0,1} are compiled as alternatives, too, so matches are missed, wrong ones are found, and a group can get rm_so 0 with rm_eo -1.
-- Example: regexec() of /(a|b)c\1/ on "aca": REG_NOMATCH, expected 0-3. /^(['"]?)foo\1$/ matches neither "foo" nor "'foo'", expected both. `/^(-*)(foo|bar)\1$/` matches "--foo", expected no match. /(.?)\1/ on "aa" gives group 1 as 0 to -1, expected 0-1.
-- Fix: Pass stopst instead of esub in that call, and skip O_CH in the first switch of backref(), as O_QUEST is. With this, random tests in a Linux build showed no more wrong matches.
-- Also in: newlib/libc/posix/engine.c
-- Run: `./run regex-engine/altback.c`
-- Printed:
-
-		BUG /(a|b)c\1/ on "aca": no match, expected 0-3 0-1
-
-## regexec() reads on behind the string if a back reference's group didn't take part
-
-- Line 381, medium, ran on Windows.
-- Problem: If the regex without its back references matches the empty string at the end, but backref() then refuses that, matcher() sets start one byte behind the terminating NUL and searches on. Only an assert() checks for that, and asserts are off. It then finds matches in whatever memory follows, or crashes where the memory ends.
-- Example: regexec() of `/((a*)b)*\2/` on "c", followed in memory by "xxab": returns 0 with the match 5-6 in a string of 1 byte, expected no match behind the end. `/(([a-z]*),)*\2$/` on "foo": SIGSEGV.
-- Fix: At "recycle starting later", if m->coldp == stop, free everything and return REG_NOMATCH.
-- Run: `./run regex-engine/pastend.c`
-- Printed:
-
-		BUG /((a*)b)*\2/ on "c" (1 bytes): match 5-6, expected no match behind the end
-
-## regexec() overflows the stack with a star in a star and a back reference
-
-- Line 782, medium, ran on Windows.
-- Problem: backref() remembers in m->lastpos[lev] where the last repetition ended, to notice one that matched nothing. It doesn't restore the old value when it gives up an attempt and goes back. Then an empty repetition at an earlier position looks like progress, and backref() calls itself forever, until the stack is full and the process crashes.
-- Example: regexec() of `/((a)*)*\2/` on "ba", or of `/^(([a-z]+)*,*)*;\2$/` on "foo,bar;baz": the process crashes, expected REG_NOMATCH. In bash, `re='((a)*)*\2'`; [[ ba =~ $re ]] crashes, too.
-- Fix: In the cases O_PLUS and `OPLUS_`, save the old m->lastpos[] entry, and put it back if the nested backref() returns NULL.
-- Run: `./run regex-engine/nested.c`
-- Printed:
-
-		BUG /((a)*)*\2/ on "ba": crashed, exit status 127, expected no match
-
 ## regexec() with a back reference crashes on strings longer than about 12,000 characters
 
 - Line 783, medium, ran on Windows.

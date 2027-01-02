@@ -2,61 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## SEM_UNDO is ignored if the process itself never called semget(), e.g. in a fork() child
-
-- Line 1193, high, ran on Windows.
-- Problem: semop() records the undo entry, but only semget() (line 970) and shmat() make cygserver watch for the end of the calling process. So if a child that inherited the semid, or a program that got it in another way, ends while it holds the semaphore, nothing gives it back, and everybody else waits forever. Its undo structure is never freed either, so after 30 such processes, semop() with SEM_UNDO fails with ENOSPC for all processes until cygserver restarts.
-- Example: Parent: semget(), SETVAL 1, fork(). Child: semop(-1, SEM_UNDO), exit. Then GETVAL returns 0, expected 1. After 30 such children, the next semop() with SEM_UNDO returns ENOSPC, expected success.
-- Fix: Call ipcexit_creat_hookthread (td) in semop(), too, if do_undos is set, before the undo entries are added. Keep two threads of one process from creating two hook threads at once (semget() holds Giant for that).
-- Run: `./run cygserver-sysv_sem/undo.c`
-- Printed:
-
-		BUG: a child took the semaphore with SEM_UNDO (status 0) and exited: value is 0, expected 1
-
-## semop() decrements the winner's wait count in the wrong semaphore after another set was removed
-
-- Line 1171, high, ran on Windows.
-- Problem: IPC_RMID moves the semaphores of all newer sets down in the array, but semop() still uses the semptr from before msleep() when it does semncnt-- or semzcnt--. So another semaphore loses a waiter in its count, and the right one keeps one too many. As semop() only wakes waiters if the count isn't 0, a process that waits for the other semaphore then sleeps forever although the semaphore is free.
-- Example: Create sets A, B, C; one process waits in semop(-1) for B, one for C; remove A; semop(+1) on B, then on C. The process that waits for C never wakes up, and GETVAL of C is 1. Expected: it goes on.
-- Fix: After msleep() and the check that the set still exists, compute it again: semptr = &semaptr->sem_base[sopptr->sem_num]. FreeBSD did the same later.
-- Run: `./run cygserver-sysv_sem/moved.c`
-- Printed:
-
-		BUG: after semop (+1), the process that waits for C still sleeps after 5 s (value of C: 1), expected: goes on
-
-## cygserver deadlocks if a process with SEM_UNDO ends while another calls semop() with SEM_UNDO
-
-- Line 1327, high, ran on Windows.
-- Problem: semop(), SETVAL, SETALL and IPC_RMID lock the mutex of the set first and then the global undo mutex sem_mtx. semexit_myhook(), which runs when a process ends, holds sem_mtx while it locks the mutex of the set. If both happen at once, they wait for each other forever, and then all calls for this set hang, as well as everything with undo entries in all other sets, until cygserver is killed.
-- Example: Three processes call semop(+1, SEM_UNDO) and semop(-1, SEM_UNDO) in a loop, while others call semop(-1, SEM_UNDO) on the same set and exit. After 19 to 116 exits, every semop() hangs. cygserver -d shows that one thread has semid[0] and wants sem, and the other one has sem and wants semid[0].
-- Fix: In semexit_myhook(), take the undo structure out of the list under sem_mtx, release sem_mtx, and only then lock each set, as FreeBSD does. Entries whose set was removed meanwhile must then be skipped instead of causing a panic(), e.g. by storing the sequence number in each entry.
-- Run: `T=60 ./run cygserver-sysv_sem/exitlock.c`
-- Printed:
-
-		BUG: after 80 exits and 8302 pairs of semop(), all semop() calls have been hanging for 5 s
-
-## IPC_RMID at the same time as other calls mixes up the semaphores of unrelated sets
-
-- Line 666, high, ran on Windows.
-- Problem: IPC_RMID moves the semaphores of all newer sets and changes their sem_base, semtot and semtots, but only holds the mutex of the set that it removes. semget() changes the same variables under another mutex (Giant), and semop() and semctl() on other sets only hold the mutex of their own set. So sets end up sharing memory, and values get lost or overwritten.
-- Example: Six processes each create a private set of 5 semaphores, use SETALL, 5 semop() calls and GETALL on it, and remove it, in a loop. After some 40 to 1000 rounds, they read values of other processes' sets, expected: always their own.
-- Fix: Let IPC_RMID hold Giant, as semget() does, and also the mutexes of all sets that it moves while it moves them (FreeBSD does that in sem_remove()). Let semget() hold the mutex of the new set while it fills it in.
-- Run: `T=60 ./run cygserver-sysv_sem/rmrace.c`
-- Printed:
-
-		BUG: round 732: my semaphores have the values 1001 1002 1002 1003 1004, expected 5001 5002 5003 5004 5005
-
-## semctl(GETALL) overflows cygserver's heap if the set is replaced by a larger one
-
-- Line 753, high, ran on Windows.
-- Problem: GETALL allocates the array by the sem_nsems that it reads before it locks the set and checks the semid. If the slot gets a new, larger set in between, and the semid is that of the new set, the loop then writes up to 60 values into a block for 1. Identifiers are easy to predict (the next one is the old one + 0x10000), so any local user can destroy the heap of cygserver, which normally runs as SYSTEM, and at least crash it.
-- Example: One process keeps creating and removing a set of 1 and then one of 60 semaphores, while 8 others call semctl (id + 0x10000, 0, GETALL). cygserver aborts within 0.1 s, expected: it goes on. If both sets have 60 semaphores, it survives the same test for 15 s.
-- Fix: Do it as SETALL does: lock, semvalid(), remember the number, unlock, allocate, lock, semvalid() again and compare the number. semget() must hold the mutex of the set while it fills it in, because it sets the sequence number before sem_nsems.
-- Run: `T=60 ./run cygserver-sysv_sem/getall.c`
-- Printed:
-
-		BUG: cygserver has died after 0.1 s (status 0x6), expected: still runs
-
 ## exec() after semop() with SEM_UNDO gives the semaphore back while the program still runs
 
 - Line 1286, medium, ran on Windows.
@@ -123,17 +68,6 @@
 - Printed:
 
 		BUG: semop() with an invalid pointer: Invalid argument, expected Bad address
-
-## semctl() can release the mutex that another thread of the same process holds
-
-- Line 849, low, ran on Windows.
-- Problem: After GETALL, IPC_STAT or a failed copyin(), semctl() has already unlocked the set, or never locked it. At done2 it unlocks again if mtx_owned() says so, but that only compares process IDs, so it is also true while a semop() of another thread of the process holds the mutex. Then two calls change the set at once, so semop() isn't atomic anymore and changes can get lost.
-- Example: One thread loops in semctl (GETALL), another one in a semop() that tries to take semaphores 0 and 1 and always fails, as 1 is never free. Another process takes semaphore 0, which is always free, with IPC_NOWAIT, and sometimes gets EAGAIN, expected: success. It takes some hundred to some thousand tries with cygserver -d, whose output makes it slower; without -d, it did not happen in a minute.
-- Fix: Remember in a local variable of semctl() whether this call holds the mutex, and use that at done2 instead of mtx_owned().
-- Run: `T=60 ./run cygserver-sysv_sem/threads.c`
-- Printed:
-
-		BUG: taking a free semaphore, try 652: Resource temporarily unavailable, expected success
 
 ## What else was checked
 

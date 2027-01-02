@@ -2,28 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## setfacl -x with -m gives rwx to the user it should remove
-
-- Line 281, high, ran on Windows.
-- Problem: With -x and -m together, modacl() marks an entry to delete with the permission ILLEGAL_MODE (0xffffffff). If the file's ACL has no such entry, the else branch adds the marked entry instead of ignoring it. So the user or group gets rwx, and the recomputed mask becomes rwx, too.
-- Example: On a file with mode 640 and no entry for Guest: setfacl -x u:Guest -m u:Administrator:r-- a. Actual: exit status 0, and the ACL has user:Guest:rwx and mask::rwx. Expected, as on Linux: no entry for Guest, and mask::r--.
-- Fix: In modacl(), if a_perm is ILLEGAL_MODE, call delace() if t < tcnt, and do nothing otherwise.
-- Run: `./run utils-setfacl/absent-grant.sh`
-- Printed:
-
-		BUG: setfacl -x u:Guest -m u:Administrator:r-- exits with 0 and adds user:Guest:rwx and mask::rwx, expected no entry for Guest and mask::r--
-
-## setfacl -b gives the group permissions that the mask had withheld
-
-- Line 459, high, ran on Windows.
-- Problem: delallacl() removes the mask entry, but leaves the entry of the owning group as it is. Permissions of the group that the mask had turned off become effective. Linux's setfacl first removes from the group's entry what the mask doesn't allow. Cygwin's FAQ recommends setfacl -b to protect SSH keys.
-- Example: A directory has the default entries g::rwx, u:Guest:rwx and m::rwx, and mktemp creates a file in it with mode 0600 (group::rwx, mask::---). Then setfacl -b FILE changes the mode from -rw------- to -rw-rwx---. On Linux, it stays -rw-------.
-- Fix: In delallacl(), if action has DeleteExt, AND a_perm of GROUP_OBJ with that of CLASS_OBJ before deleting entries. Do the same for DEF_GROUP_OBJ and DEF_CLASS_OBJ.
-- Run: `./run utils-setfacl/remove-all-mask.sh`
-- Printed:
-
-		BUG: setfacl -b changes the mode from -rw------- to -rw-rwx---, expected -rw-------
-
 ## setfacl recomputes the access mask when only default entries change, and vice versa
 
 - Line 347, high, ran on Windows.
@@ -45,17 +23,6 @@
 - Printed:
 
 		BUG: setfacl -m d:u:Guest:r-- sets default:mask::r--, so a new file has -rw-r-----, expected default:mask::rwx (the group has rwx) and -rw-rw----
-
-## setfacl -x OLD -m NEW fails with "Invalid argument" and changes nothing
-
-- Line 247, medium, ran on Windows.
-- Problem: delace() moves the entries down, but leaves a copy of the last one behind the end of the list. searchace() expects unused entries to be zero, so it skips the copy, and modacl() puts the new entry one place too far. The copy then counts as a second "other" entry, and acl() refuses the list. The documentation explicitly allows -x and -m in one command.
-- Example: On a file with an entry for Guest and none for Administrator: setfacl -x u:Guest -m u:Administrator:r-- a. Actual: "setfacl: Invalid argument", exit status 2, and the ACL is unchanged. Expected, as on Linux: Guest's entry is replaced by Administrator's.
-- Fix: In delace(), clear the freed entry after decrementing tcnt: memset (&tgt[tcnt], 0, sizeof `*tgt)`.
-- Run: `./run utils-setfacl/x-and-m.sh`
-- Printed:
-
-		BUG: setfacl -x u:Guest -m u:Administrator:r-- exits with 2 (setfacl: Invalid argument), ACL has user:Guest:r--, expected 0 and user:Administrator:r--
 
 ## setfacl -m and -x change another user's entry if the uid is 2^31 or more
 

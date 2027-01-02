@@ -1,4 +1,4 @@
-/* A profiler looks at the instruction pointer in the ucontext_t. */
+/* A profiler looks at the registers in the ucontext_t. */
 #include <signal.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -40,6 +40,6 @@ int main (void)
   setitimer (ITIMER_REAL, &it, NULL);
   uintptr_t sp;
   __asm__ volatile ("mov %%rsp,%0\n mov $0x1234567,%%ebx\nloop_start: cmpl $20,%1\n jl loop_start\n nop\nloop_end: nop\n" : "=&r" (sp) : "m" (n) : "rbx", "cc");
-  printf ("%s: %d of %d signals had an instruction pointer in the loop at %p; the last one was %#lx; rbx right %d times; rsp %#lx, in the loop %#lx\n", inside == n ? "ok" : "BUG", inside, n, loop_start, (long) last, rbxok, (long) lastsp, (long) sp);
+  printf ("%s: %d of %d signals had an instruction pointer in the loop at %p; the last one was %#lx; rbx right %d times; rsp %#lx, in the loop %#lx\n", inside == n && rbxok == n ? "ok" : "BUG", inside, n, loop_start, (long) last, rbxok, (long) lastsp, (long) sp);
   return 0;
 }

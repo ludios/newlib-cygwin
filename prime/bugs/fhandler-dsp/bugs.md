@@ -167,17 +167,6 @@
 
 		BUG: the handler ran after 313 ms, SNDCTL_DSP_SYNC returned 0 (errno 0) after 4085 ms; expected -1 (errno 4) at once
 
-## write() of 2 GB or more fails with EFAULT, or claims to have written everything
-
-- Line 1174, low, ran on Windows.
-- Problem: `_write()` stores the length in an int. 2 GB to 4 GB become negative, and memcpy() then faults, so write() fails with EFAULT. From 4 GB on, only the rest of the division by 4 GB is played, but write() returns the whole length. `_read()` has the same conversion (not tested).
-- Example: mmap() a file of 3 GB and write() it at once to a nonblocking /dev/dsp: -1 with EFAULT. With 4 GB, it returns 4294967296, but plays nothing. Expected: as many bytes as fit, here about 12288.
-- Fix: Limit len to e.g. 0x7ffff000 at the start of `_write()` and `_read()`, as Linux does for all files.
-- Run: `T=60 ./run fhandler-dsp/huge.c`
-- Printed:
-
-		BUG: nonblocking write() of 4294967296 bytes returned 4294967296 (errno 0), expected about 12288, which is what fits
-
 ## The first write() reads 12 bytes of the buffer even if it is shorter
 
 - Line 673, low, ran on Windows.

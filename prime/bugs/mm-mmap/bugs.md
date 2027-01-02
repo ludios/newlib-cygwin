@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## mmap() and calloc() return memory with old data; new shared memory may still belong to a child
-
-- Line 482, high, ran on Windows.
-- Problem: munmap() of a part of an anonymous mapping only sets PAGE_NOACCESS, and try_map()/map_pages() later reuse these pages by setting the protection again, without clearing them. calloc() doesn't clear large blocks, because it relies on mmap(), so it returns garbage. Reused pages of a MAP_SHARED mapping are still the same memory as in child processes that kept the old mapping, and MAP_FIXED over an anonymous mapping keeps the old contents, too.
-- Example: p = mmap(32 pages, private, anonymous); memset(p, 'x', 32 pages); munmap(p + 16 pages, 16 pages); calloc(1, 8 pages) contains 0x78, expected 0. With MAP_SHARED|MAP_ANONYMOUS, a child's write to the old mapping appears in the parent's new one.
-- Fix: For private anonymous mappings, decommit the pages in unmap_pages() and commit them again in map_pages() (with MAP_FIXED, decommit first), and decommit them in the child in fixup_mmaps_after_fork(), too; never reuse pages of shared mappings. Tried in a changed DLL and it works; it also frees the memory, which now stays committed until the whole mapping is gone.
-- Run: `./run mm-mmap/recycle.c`
-- Printed:
-
-		BUG: calloc() returned memory with 0x78 in it, expected 0 / BUG: the parent's new shared mapping contains "child's", expected "parent's"
-
 ## Access to MAP_NORESERVE memory hangs instead of raising SIGSEGV, and mprotect(PROT_READ) is not enforced
 
 - Line 789, high, ran on Windows.
@@ -78,17 +67,6 @@
 - Printed:
 
 		BUG: after posix_madvise() = 0, the memory contains "", expected "data" / BUG: after madvise() = 0, the shared memory contains "", expected "data"
-
-## A new anonymous mapping can be a part of a file, so writes to it change the file
-
-- Line 703, medium, ran on Windows.
-- Problem: mmap_list::set() doesn't initialize hash for the list of anonymous mappings, and get_list_by_fd() compares it even for that list. If the memory of the list was used for the list of a file before, it still has that file's inode number, so new mappings of the file are added to the anonymous list. If such a mapping is partly unmapped, the next anonymous mmap() (or a large malloc()) gets its pages.
-- Example: The first mapping of the process is one of a file: mmap(file), munmap(), mmap(anonymous), mmap(the same file, 4 pages, MAP_SHARED), munmap(2 pages of it), mmap(2 pages, MAP_SHARED|MAP_ANONYMOUS). The new memory contains data of the file, and what is written to it ends up in the file.
-- Fix: In get_list_by_fd(), compare the hash only if !ml->anonymous() (tried, works), or set hash to 0 in mmap_list::set().
-- Run: `./run mm-mmap/anonlist.c`
-- Printed:
-
-		BUG: new anonymous memory contains 0x66, expected 0 / BUG: after a write to that memory, the file contains "secret", expected "ffffff"
 
 ## A program started with exec() keeps the mapped files of its parent open, so they can't be truncated
 

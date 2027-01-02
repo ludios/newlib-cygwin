@@ -2,29 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## read() and write() of 4 GB or more: only the low 32 bits of the length count
-
-- Line 200, high, ran on Windows.
-- Problem: raw_read() and raw_write() pass the size_t length to NtReadFile() and NtWriteFile(), which take a ULONG. So a length of exactly 4 GB becomes 0, and read() returns 0, which means end of file. Any loop that reads a larger file with the remaining size as the length gets there and stops early: with 5 GB, the first read() returns 1 GB and the second, for the remaining 4 GB, returns 0.
-- Example: read (fd, buf, 4UL << 30) on a file of 10 bytes returns 0; Linux returns 10. write (fd, buf, 4UL << 30) to a file returns 0, too. Linux limits each call to 0x7ffff000 bytes.
-- Fix: Limit len to 0x7ffff000, as Linux does, at the beginning of raw_read() and raw_write(), and in pread() and pwrite() of disk_file.cc. Tried for read() with a changed DLL: it works.
-- Also in: fhandler/disk_file.cc, fhandler/pipe.cc
-- Run: `./run fhandler-base/read_4g.c`
-- Printed:
-
-		BUG read () of 4 GB from a file of 10 bytes: 0; expected 10
-
-## writev() of 2 to 4 GB writes behind its buffer and fails with EFAULT
-
-- Line 1120, medium, ran on Windows.
-- Problem: writev() copies all buffers into one, but counts the remaining bytes in an int, which becomes negative from 2 GB on. So the first memcpy() gets a huge length, and overwrites whatever memory follows the internal buffer until it hits an invalid page. readv() stores the length of each piece in an int as well (line 1072), so by the code, one buffer of 2 GB or more that gets filled has the same problem.
-- Example: writev (fd, iov, 2) with two buffers of 1 GB each, which are part of a larger array: -1 with EFAULT, and the page behind the internal buffer is overwritten. Linux writes 2147479552 bytes.
-- Fix: Make nbytes in writev() and frag in readv() and writev() ssize_t. (Tried.)
-- Run: `T=60 ./run fhandler-base/writev_2g.c`
-- Printed:
-
-		BUG writev () of 1 GB + 1 GB to /dev/null: -1, Bad address; expected 2147483648 (Linux: 2147479552) / BUG the byte behind the internal buffer is 120; expected 0
-
 ## open(O_RDONLY | O_APPEND) checks write permission instead of read permission on FIFOs
 
 - Line 324, medium, ran on Windows.

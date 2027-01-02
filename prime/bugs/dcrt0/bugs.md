@@ -2,50 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## globify() overflows a stack buffer for an unquoted DOS path with a wildcard
-
-- Line 223, high, ran on Windows.
-- Problem: The buffer `pattern` only gets extra space if the argument contains quotes, but for DOS paths the loop below also doubles each backslash outside of quotes. So it writes one byte per backslash past the end, less up to 15 bytes of rounding. What follows on the stack is the command line that is being split, so earlier arguments, including argv[0], silently change.
-- Example: A Windows program or cmd.exe runs `p a C:\1\2\3\4\55\*`. argv[1] becomes `\\*` and argv[0] becomes `55//*`; expected `a` and `p`. With 16 or more backslashes it always happens, with fewer it depends on the length.
-- Fix: Make room for the doubled backslashes, e.g. always allocate (dos_spec + 2) * strlen (word) + 1 bytes, or set n also if dos_spec is set.
-- Run: `./run dcrt0/dospath.c`
-- Printed:
-
-		BUG: command line: p a C:\1\2\3\4\55\* -> [55//*][\\*][C:\1\2\3\4\55\*], expected [p][a][C:\1\2\3\4\55\*]
-
-## build_argv() doesn't understand `\"` outside of quotes, so arguments from Windows programs get mangled
-
-- Line 319, high, ran on Windows.
-- Problem: Python's subprocess, Go and Rust only put quotes around an argument that has a space or a tab, and write a quote in any other argument as `\"`. The scanner takes that quote as the start of a quoted string, which swallows the following arguments. With CYGWIN=noglob, quoted() doesn't know `\"` inside quotes either, and newlines, which Python doesn't quote, separate arguments.
-- Example: Python on Windows runs subprocess.run ([PROGRAM, '-d', '{"a":1}', 'url']), which gives the command line `p -d {\"a\":1} url`. The program gets `-d` and one empty argument; expected `-d`, `{"a":1}` and `url`. With CYGWIN=noglob, `"say \"hello\" now"` becomes `say \hello\ now`.
-- Fix: Let build_argv() and quoted() treat a backslash before a double quote as Windows' own parser does, also outside of quotes and if winshell is false, and let globify() turn it into a plain quote. Only space and tab should separate arguments outside of @files.
-- Run: `./run dcrt0/quotes.c`
-- Printed:
-
-		BUG: command line: p -d {\"a\":1} url -> [p][-d][], expected [p][-d][{"a":1}][url]
-
-## Escaped quotes get lost in a quoted argument that begins with a drive letter
-
-- Line 240, medium, ran on Windows.
-- Problem: quoted() knows that `\"` inside of quotes is a literal quote. But if the argument begins like a DOS path, globify() treats no backslash as an escape, so it takes that quote as the end of the quoted string, removes it and keeps the backslash.
-- Example: Python on Windows runs subprocess.run (['bash', '-c', 'C:/x/prog.exe "my file"']), i.e. `bash -c "C:/x/prog.exe \"my file\""`. bash gets `C:/x/prog.exe \my file\`; expected `C:/x/prog.exe "my file"`. Without `C:/x/` it works.
-- Fix: In the loop over a quoted string, skip the backslash if s[1] == quote also if dos_spec is set (but not if s[1] is a backslash).
-- Run: `./run dcrt0/drivequotes.c`
-- Printed:
-
-		BUG: command line: bash -c "C:/x/prog.exe \"my file\"" -> [bash][-c][C:/x/prog.exe \my file\], expected [bash][-c][C:/x/prog.exe "my file"]
-
-## Quoted arguments from Windows programs are silently cut after about 8 KB
-
-- Line 267, medium, ran on Windows. The list has it at winsup/cygwin/glob.cc:257, because [that file](../glob/bugs.md) has the same bug.
-- Problem: globify() sends every argument with quotes through glob(), which is only needed to remove the quotes. glob() in glob.cc copies the pattern into an array of 8192 characters, and ignores the rest without an error.
-- Example: A Windows program starts a Cygwin program with a quoted argument of 16000 bytes, e.g. bash -c "LONG SCRIPT". The program gets 8186 bytes; expected 16000. Windows allows command lines of 32767 characters.
-- Fix: In globify(), remove the quotes without calling glob() if the argument has no special characters outside of quotes. In glob.cc, glob() should return GLOB_NOSPACE if the pattern doesn't fit.
-- Run: `./run dcrt0/longarg.c`
-- Printed:
-
-		BUG: quoted argument of 16000 bytes -> exit code 0x0, the program got 8186 bytes
-
 ## An argument with an unmatched { from a Windows program is cut off there
 
 - Line 267, medium, ran on Windows. The list has it at winsup/cygwin/glob.cc:351, because [that file](../glob/bugs.md) has the same bug.
@@ -56,50 +12,6 @@
 - Printed:
 
 		BUG: command line: p s/{/x/ f -> [p][s/][f], expected [p][s/{/x/][f]
-
-## More than ten arguments that begin with @ make a program fail at startup
-
-- Line 341, medium, ran on Windows.
-- Problem: The variable `nesting` should limit how deep @files can include each other. But it counts every argument that begins with @, whether or not such a file exists, and never goes down. The 11th one calls api_fatal().
-- Example: From cmd.exe or another Windows program: `p @1 @2 @3 @4 @5 @6 @7 @8 @9 @10 @11`. It ends with "fatal error - Too many levels of nesting for @11" before main(); expected eleven arguments.
-- Fix: Count only files that were really inserted, and lower the count when the scan has passed the end of an inserted file, e.g. by remembering strlen (cmd) before each insertion.
-- Run: `./run dcrt0/atargs.c`
-- Printed:
-
-		BUG: command line: p @1 @2 @3 @4 @5 @6 @7 @8 @9 @10 @11 -> exit code 0x100,       0 [main] atargs 256 C:\b\dcrt0\test\atargs.exe: *** fatal error - Too many levels of nesting for @11
-
-## UNC paths lose backslashes if the server name doesn't begin with a letter
-
-- Line 203, medium, ran on Windows.
-- Problem: is_dos_path() only accepts `\\server\` if the third character is a letter. For `\\192.168.1.5\share` or `\\?\C:\`, globify() therefore treats backslashes as escapes, so the leading `\\` becomes one backslash, and without quotes all single ones vanish.
-- Example: A Windows program passes `"\\192.168.1.5\share\my file"`. The program gets `\192.168.1.5\share\my file`; expected `\\192.168.1.5\share\my file`. `"\\server\share\my file"` works.
-- Fix: In is_dos_path(), replace isalpha ((s)[2]) with a test that the third character exists and is no backslash.
-- Run: `./run dcrt0/unc.c`
-- Printed:
-
-		BUG: command line: p "\\192.168.1.5\share\my file" -> [p][\192.168.1.5\share\my file], expected [p][\\192.168.1.5\share\my file]
-
-## A relative Windows path with parentheses loses its backslashes
-
-- Line 209, medium, ran on Windows.
-- Problem: The test whether an argument needs globbing also looks for ( and ), although glob() doesn't treat them as special. So the argument goes through glob() for nothing, and because it doesn't begin like a DOS path, glob() removes each backslash as an escape.
-- Example: From cmd.exe or Python: `cat.exe Downloads\setup(1).exe`. The program gets `Downloadssetup(1).exe` and can't find it; expected `Downloads\setup(1).exe`. `Downloads\setup.exe` works.
-- Fix: Remove ( and ) from the strpbrk() string in globify().
-- Run: `./run dcrt0/parens.c`
-- Printed:
-
-		BUG: command line: p Downloads\setup(1).exe -> [p][Downloadssetup(1).exe], expected [p][Downloads\setup(1).exe]
-
-## A program in a directory with an apostrophe loses all its arguments
-
-- Line 319, medium, ran on Windows.
-- Problem: If a Windows program starts a Cygwin program, build_argv() also treats ' in the program's own path as a quote. It removes the ' and takes everything up to the next ', or the end of the command line, as part of argv[0].
-- Example: `C:\O'Brien\p a b` from cmd.exe or Python, which needs no double quotes because the path has no spaces. argv[0] is `/cygdrive/c/OBrien/p a b` and argc is 1; expected argc 3.
-- Fix: Only treat ' as a quote if argc > 0, i.e. `*cmd != '"' && (!winshell || !argc || *cmd != '\'')`.
-- Run: `./run dcrt0/apostrophe.c`
-- Printed:
-
-		BUG: command line: C:\O'Brien\p a b -> [/cygdrive/c/OBrien/p a b], expected [/cygdrive/c/O'Brien/p][a][b]
 
 ## No SIGHUP for the foreground process group when a session leader exits
 
@@ -133,17 +45,6 @@
 - Printed:
 
 		BUG: open ("/dev/null", O_RDONLY) = -1, errno 14, expected a descriptor
-
-## raise() and kill() of itself hang forever after cygwin_dll_init()
-
-- Line 811, medium, ran on Windows.
-- Problem: If the DLL was loaded with LoadLibrary(), dll_crt0_1() calls sigproc_init(), which only queues an APC that is to start the signal thread. Nothing runs the APC until the thread waits alertably, so there is no signal thread, and everything that needs it blocks.
-- Example: A Windows program calls LoadLibrary ("cygwin1.dll"), cygwin_dll_init(), signal (SIGUSR1, handler) and raise (SIGUSR1). raise() never returns; expected the handler to run.
-- Fix: Take upstream's commit 423660251588 ("Cygwin: cygthread: Start detached threads at once if loaded dynamically"). The handler only runs in the main thread if the bug of `_cygtls::call2()` is fixed, too.
-- Run: `CC_ARGS="-nostdlib -Wl,-e,start -lkernel32 -luser32 -lgcc" ./run dcrt0/dynsig.c`
-- Printed:
-
-		BUG: raise (SIGUSR1) didn't return within 5 s, expected the handler to run
 
 ## A Cygwin program dies at startup if a Windows launcher passes on its STARTUPINFO
 

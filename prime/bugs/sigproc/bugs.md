@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## A blocked pending signal with an SA_SIGINFO handler holds back all later signals
-
-- Line 1648, high, ran on Windows.
-- Problem: wait_sig() stops going through its queue at the first signal that it can't deliver, if that is a real-time signal or has an SA_SIGINFO handler. It doesn't distinguish a signal that the program blocks from one that only has to wait a moment. So signals that aren't blocked, even SIGTERM and SIGINT, don't arrive until the program unblocks the first one.
-- Example: Block SIGUSR1, whose handler was set with SA_SIGINFO, kill (getpid (), SIGUSR1), then kill (getpid (), SIGTERM), which isn't blocked: the handler of SIGTERM never runs, expected at once. The same happens with SIGRTMIN blocked and SIGRTMIN+1 not blocked.
-- Fix: Don't break out of the loop. Go on with the queue, and only skip later packets with the same signal number (and the same target thread) as one that couldn't be delivered.
-- Run: `./run sigproc/blockedfirst.c`
-- Printed:
-
-		BUG: SIGUSR1 with SA_SIGINFO is blocked and pending: 2 s after kill (getpid (), 15), its handler has not run (expected: has)
-
 ## waitpid() misses a signal that arrives just before it waits; even SIGKILL fails then
 
 - Line 308, high, ran on Windows.
@@ -24,28 +13,6 @@
 
 		BUG: round 71355: 3 s after pthread_kill(), the handler hasn't run, as waitpid() is still waiting
 
-## A signal that arrives during fork() stays blocked in the child forever
-
-- Line 1629, high, ran on Windows.
-- Problem: fork() sends `__SIGHOLD` so that no signals are handled meanwhile, but in wait_sig() each normal signal falls through to the case `__SIGNOHOLD`, which ends the hold. So a signal gets armed in the forking thread, and the child copies `_cygtls::deltamask` with the signal's sa_mask. `_cygtls::fixup_after_fork()` clears current_sig, but not deltamask, so these signals count as blocked in the child, although its signal mask is empty.
-- Example: A process gets SIGUSR1 (with a handler) about every 15 ms and calls fork() in a loop. In some of the children, kill (getpid (), SIGUSR1) never runs the handler, expected: always.
-- Fix: Set deltamask = 0 in `_cygtls::fixup_after_fork()` (cygtls.cc), and let normal signals skip `sig_held = false`. Each of the two alone made 150 of 150 children ok; with the second one, a SIGCHLD that arrives during the hold still needs its PROC_CLEARWAIT at `__SIGNOHOLD`, and system() must send `__SIGNOHOLD` if it fails early.
-- Run: `T=60 ./run sigproc/forksig.c`
-- Printed:
-
-		BUG: in 5 of 10 children, SIGUSR1 doesn't arrive (expected 0); fork() failed 0 times; the parent got 659 signals
-
-## kill() succeeds, but the signal, even SIGKILL, is lost if the process is in exec()
-
-- Line 1640, high, ran on Windows.
-- Problem: If a signal arrives after execve() was entered and before the new process takes over, wait_sig() takes it from the queue and arms it in the main thread. But that thread is busy in child_info_spawn::worker() and never looks at current_sig again before the old process ends. The new program just runs on.
-- Example: In bash, `sleep 2 & kill $!`: 6 of 1781 survived. In C, fork(), exec() in the child, and kill (child, SIGTERM) 0 to 3 ms later: about 1 in 10 children survives, expected none. SIGKILL gets lost in the same way.
-- Fix: In spawn.cc, after CreateProcess has succeeded for `_P_OVERLAY` and hExeced is set, pass on a signal that is armed: if `_my_tls.current_sig` is set and its default action is to terminate, TerminateProcess (pi.hProcess, sigExeced = current_sig). With that, 0 of 515 got lost.
-- Run: `T=60 ./run sigproc/killexec.c`
-- Printed:
-
-		BUG: of 29 processes that got SIGTERM during exec(), 5 were still there after 3 s, 0 ended with another status; kill() failed 0 times (expected 0, 0, 0)
-
 ## A signal pending for one thread swallows the same signal for other threads
 
 - Line 1444, high, ran on Windows.
@@ -56,17 +23,6 @@
 - Printed:
 
 		BUG: pthread_kill() to a thread that doesn't block SIGUSR1 returns 0, handler ran 0 times within 2 s (expected 1)
-
-## waitpid (-PGID) always fails with ECHILD
-
-- Line 288, high, ran on Windows.
-- Problem: PROC_WAIT first checks with mychild() whether the pid is a child, except for -1 and 0. For waitpid (-PGID) it compares the negative number with the pids of the children, which never matches. stopped_or_terminated() could handle process groups, but is never reached.
-- Example: fork(), setpgid (pid, pid), waitpid (-pid, &st, 0) returns -1 with ECHILD, expected: pid and its status.
-- Fix: Call mychild() only if wval->pid > 0. Tried, and the program prints ok.
-- Run: `./run sigproc/waitpgrp.c`
-- Printed:
-
-		BUG: waitpid (-739) returns -1, status ffffffff, No child processes (expected 739, status 700)
 
 ## With 1024 blocked signals pending, a process uses 100% CPU and ignores SIGKILL
 
@@ -90,17 +46,6 @@
 
 		BUG: waitpid (child, WCONTINUED), when the child continues after 0.5 s, returns 520, status ffff after 4.0 s (expected 520, status ffff after 0.5 s; an alarm came after 4 s)
 
-## waitpid() waits although no child can match, as long as other children exist
-
-- Line 1261, medium, ran on Windows.
-- Problem: If no child has ended, checkstate() returns -1 as soon as there are any children, without checking whether one of them matches the wanted pid or process group. So waitpid() waits for a child that can't come, where Linux fails with ECHILD. That also happens if another thread has waited for that child meanwhile.
-- Example: The only child is in another process group: waitpid (0, &st, 0) hangs, and with WNOHANG it returns 0, expected -1 with ECHILD in both cases. Or one thread waits for a certain pid and another thread gets that child with waitpid (-1): the first one hangs while there is another child.
-- Fix: Move the check for a match (might_match) out of stopped_or_terminated() into a function of its own, and let checkstate() return -1 only if at least one child matches.
-- Run: `./run sigproc/waitnone.c`
-- Printed:
-
-		BUG: waitpid (0) without a child in this process group returns -1, Interrupted system call after 3.0 s (expected -1, ECHILD at once; an alarm came after 3 s)
-
 ## sigpending() and poll() on a signalfd don't work with real-time signals
 
 - Line 1576, medium, ran on Windows.
@@ -122,17 +67,6 @@
 - Printed:
 
 		BUG: after exec(), signal (SIGALRM, h), a read() that SIGALRM interrupts returns -1, Interrupted system call (expected 1, as signal() sets SA_RESTART)
-
-## SIGCONT doesn't discard pending stop signals, nor do stop signals discard SIGCONT
-
-- Line 1410, medium, ran on Windows. The list has it at winsup/cygwin/exceptions.cc:1616, because [that file](../exceptions/bugs.md) has the same bug.
-- Problem: POSIX and Linux discard pending SIGSTOP, SIGTSTP, SIGTTIN and SIGTTOU when SIGCONT is generated, and a pending SIGCONT when a stop signal is generated. pending_signals::add() just queues them. So a process that has been continued stops again when it unblocks the old SIGTSTP.
-- Example: Block SIGTSTP, kill (getpid (), SIGTSTP), kill (getpid (), SIGCONT), sigpending(): SIGTSTP is still pending, expected: not pending.
-- Fix: In pending_signals::add(), under the lock, call clear() for the four stop signals if the new one is SIGCONT, and for SIGCONT if the new one is a stop signal.
-- Run: `./run sigproc/contstop.c`
-- Printed:
-
-		BUG: SIGTSTP blocked and pending, then SIGCONT: is SIGTSTP still pending: 1 (expected 0)
 
 ## With SIGCHLD ignored, wait() returns children instead of failing with ECHILD
 

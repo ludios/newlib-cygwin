@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## stat() of a name longer than 255 characters below `/dev/disk/by-*` overflows the stack
-
-- Line 724, high, ran on Windows.
-- Problem: init_dev_disk() copies the last component of the path with strcpy() into by_id_entry.name, which has 256 bytes and is on the stack. Nothing has checked the length of the component before, so up to about 4000 bytes of the caller's choice overwrite the stack. Every call that resolves such a path does this (stat, open, access, readlink ...).
-- Example: stat("/dev/disk/by-id/" + 1000 * 'a') kills the process with SIGSEGV, and with 300 to 600 characters it fails with EFAULT. On Linux it fails with ENAMETOOLONG. `[ -e /dev/disk/by-id/$(printf %01500d 0) ]` kills bash.
-- Fix: Before the table is made, set loc to invalid_loc and return if strlen (path + dirlen + 1) > NAME_MAX. With a check like this, the program prints ok.
-- Run: `./run fhandler-dev_disk/longname.c`
-- Printed:
-
-		BUG: stat() of a long name crashed 2 times, expected ENAMETOOLONG or ENOENT
-
 ## /dev/disk/by-uuid: query fails on a busy NTFS volume, then Windows writes to dead stack memory
 
 - Line 293, high, ran on Windows.

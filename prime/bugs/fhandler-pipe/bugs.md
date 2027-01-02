@@ -2,28 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## write() interrupted by a signal reports fewer bytes than the reader received
-
-- Line 634, high, ran on Windows.
-- Problem: When a pipe is full, raw_write() leaves an overlapped NtWriteFile() pending, and after a signal without SA_RESTART it cancels it with CancelIo(). If the reader takes a part of this pending write at the same moment, Windows still reports the write as cancelled with io.Information = 0. So write() returns -1/EINTR (or too small a count) although the reader got up to a few ten thousand bytes of it, and a program that carries on correctly sends them twice. Commit 691afb1f6d5a ("lost connection" in scp) only made this rarer.
-- Example: A process writes 100000 bytes at a time in a loop with a 30 ms SIGALRM timer (no SA_RESTART) and continues after the count that write() returned; the reader reads up to 30000 bytes every few ms. Actual: after some MB the reader sees bytes twice, e.g. write() returned -1 EINTR although 20537 of its bytes had arrived. Expected, and so on Linux: every byte arrives once.
-- Fix: In blocking mode, too, never start a write that may have to be cancelled: write only what fits (pipe_data_available(PDA_WRITE)), and wait for space with cygwait(select_sem, 1) in a loop, as raw_read() does. Tried with a changed DLL: it also cures write_longjmp, write_eintr and native_kill below, and 300 MB through a pipe took about as long as before, with a Cygwin and with a Windows reader.
-- Run: `T=45 ./run fhandler-pipe/write_count.c`
-- Printed:
-
-		BUG byte 4936518 of a pipe is wrong, because write() sent more than it said; expected: all in order (9 of 9 runs)
-
-## read()/write() on a pipe fail with EACCES, then others hang, after a user of it died
-
-- Line 318, high, ran on Windows.
-- Problem: A process or thread that waits in read() or write() holds the named mutex pipe_mtx, and if it gets killed, cancelled (line 362 doesn't release it either) or ends, Windows calls the mutex abandoned. The next cygwait(pipe_mtx) then returns WAIT_ABANDONED_0, which raw_read() and raw_write() (line 480) treat as an error that can't happen: the call fails with EACCES and transfers nothing. But the thread owns the mutex from then on and never releases it, so all other processes hang in read() or write() on this pipe.
-- Example: (echo a; sleep 3; echo b) | (timeout 1 cat; cat) Actual: a, then "cat: -: Permission denied". Expected: a, b. The same happens after pthread_cancel() of a reading thread, and if a program exits while one of its threads reads from stdin.
-- Fix: Handle WAIT_ABANDONED_0 like WAIT_OBJECT_0 in both switch statements (tried with a changed DLL: cures all cases), and release pipe_mtx before static_cancel_self() in line 362.
-- Run: `T=40 ./run fhandler-pipe/abandoned.c (or: ./run fhandler-pipe/abandoned.sh)`
-- Printed:
-
-		BUG read() after a reader was killed returned -1, Permission denied; expected 1 / BUG then read() in another process didn't return within 3 s
-
 ## /dev/stdin, /dev/stdout, /dev/stderr and /dev/fd/N can't be opened if a Windows program made the pipes
 
 - Line 119, medium, ran on Windows.
@@ -34,17 +12,6 @@
 - Printed:
 
 		BUG open ("/dev/stderr") returned -1, No such file or directory; expected a descriptor
-
-## Leaving write() on a full pipe with siglongjmp() corrupts the stack later
-
-- Line 604, medium, ran on Windows.
-- Problem: While write() waits for space, an overlapped NtWriteFile() is pending, and its IO_STATUS_BLOCK is a local variable of raw_write(). cygwait() runs signal handlers, and if one calls siglongjmp(), the write stays pending. When somebody reads from the pipe later, Windows writes the status and the count into that old place on the stack, which belongs to other functions by then. The event handle also leaks, and pipe_mtx stays locked, so other writers hang.
-- Example: A SIGALRM handler calls siglongjmp() out of write() of 4096 bytes to a full pipe; then another function with a local array reads the pipe until it is empty. Actual: 12 bytes of the array (status 0, count 0x1000) change by themselves. Expected: no change.
-- Fix: Have no write pending while signal handlers can run, by the same fix as for line 634 (tried: cures the corruption). Also release pipe_mtx while waiting, so that it doesn't stay locked.
-- Run: `./run fhandler-pipe/write_longjmp.c`
-- Printed:
-
-		a[16168] = 0x1000 / BUG 2 words of an array on the stack changed by themselves; expected 0
 
 ## read() keeps the pipe locked if its signal handler calls longjmp() or the process is stopped
 
@@ -68,17 +35,6 @@
 
 		BUG FIFO: write() didn't return within 5 s after the signal; expected: -1 with EINTR
 
-## A signal doesn't interrupt write() on a pipe while a slow reader reads
-
-- Line 626, medium, ran on Windows.
-- Problem: After a signal without SA_RESTART, raw_write() waits up to 10 ms for select_sem, and any read() on the pipe signals that. Then saw_select_sem becomes true and nothing sets it to false again except another signal, so the loop only ends when the whole chunk of 64 KiB has been written. If the reader then stops reading, write() never returns.
-- Example: A reader reads one byte every few ms for 2.5 s, then stops reading but keeps the pipe open. Another process is in write() of 1 MiB, and gets SIGALRM after 1 s. Actual: write() doesn't return. Expected, and so on Linux: it returns a partial count at once.
-- Fix: The fix for line 634 removes this loop for pipes, so that a signal ends the wait at once (tried: write() returned 0.000 s after the signal).
-- Run: `./run fhandler-pipe/write_eintr.c`
-- Printed:
-
-		BUG write() didn't return within 9 s after the signal
-
 ## Nothing, not even SIGKILL, ends a program that waits in write() on a Windows program's pipe
 
 - Line 596, medium, ran on Windows.
@@ -89,17 +45,6 @@
 - Printed:
 
 		BUG Killed: kill() = 0, process still runs after 3 s
-
-## A nonblocking write() waits for the reader if another process writes a lot
-
-- Line 635, medium, ran on Windows.
-- Problem: raw_write() takes pipe_mtx once, but releases it after each pending chunk (line 635) and again at the end. So a blocking write() of more than 64 KiB writes all chunks after the first without the lock. Another process's nonblocking write() can then ask how much space is free, lose that space to such a chunk, and its NtWriteFile() stays pending until the reader has made room.
-- Example: One process writes 1 MiB at a time to a pipe in blocking mode, another one writes 100 bytes at a time with O_NONBLOCK, and the reader reads 30000 bytes every 300 ms. Actual: a nonblocking write() takes 600 ms. Expected: returns at once, with -1 and EAGAIN if the pipe is full.
-- Fix: Only call ReleaseMutex() in line 635 if the cygwait() in line 606 has taken the mutex a second time. Tried with a changed DLL: no slow write in 40 s, before that 9 to 16 in 20 s.
-- Run: `T=40 ./run fhandler-pipe/nonblock_waits.c`
-- Printed:
-
-		BUG a nonblocking write() took 603 ms; expected: it never waits for the reader (4 of 4 runs)
 
 ## read() and nonblocking write() on a pipe go wrong with lengths of 4 GiB
 

@@ -2,39 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## write() of more than 32 KB to a master overflows a buffer and crashes the terminal
-
-- Line 2911, high, ran on Windows.
-- Problem: While a Windows program with a pseudo console is in the foreground, fhandler_pty_master::write() copies everything into a temporary buffer of 32768 bytes (tmp_pathbuf::c_get()) without checking the length. That overwrites the heap of the writing thread: the process dies, hangs, or write() fails with EFAULT and keeps input_mutex. If the terminal's code page isn't UTF-8, nothing overflows, but what exceeds 32 KB is silently dropped although write() returns the full length.
-- Example: `cmd /c set /p x=` runs in a terminal with a pseudo console, and a thread of the terminal does write (master, buf, 60000), e.g. for a paste. Actual: the terminal process dies silently with exit status 127 at its next realpath(). Expected: write() returns and the process goes on, as it does with 32768 bytes.
-- Fix: Take at most NT_MAX_PATH bytes per write() in this branch (less for other code pages, because UTF-8 is longer) and return that number, or loop over such pieces.
-- Run: `T=60 ./run fhandler-pty/overflow.c`
-- Printed:
-
-		BUG: the terminal's exit status is 0x2a00 after a write() of 32768 bytes, and 0x7f00 after one of 60000 bytes (expected: 0x2a00 for both)
-
-## Terminal hangs forever in write() of a key when a Windows program ends
-
-- Line 4920, high, ran on Windows.
-- Problem: When a Windows program ends, its Cygwin stub holds input_mutex while transfer_input() waits until the terminal's forwarding thread has handled the input typed ahead. That thread may still be blocked because the output pipe is full, and only the terminal can empty it. If the terminal now writes another key, master::write() waits for input_mutex without a limit, so nobody can go on.
-- Example: `type big.txt` (1 MB) runs with a pseudo console, the single-threaded terminal reads 4 KB at a time and sends a key every 33 ms (autorepeat). Actual: after a few seconds the terminal hangs in write(), and not even SIGKILL ends it. Expected: it gets to the end of the output. It also happens without a pseudo console if the terminal is busy for a moment.
-- Fix: Don't let the thread that forwards output also handle the input: apply line_edit() in a thread of its own or in the next master::write()/read(). At least, limit the wait in transfer_input().
-- Run: `T=60 ./run fhandler-pty/deadlock.c`
-- Printed:
-
-		BUG: the terminal hangs in write() of a key (expected: gets to the end), and SIGKILL doesn't end it
-
-## A process waiting in write() to a terminal blocks all others, forever after longjmp()
-
-- Line 1582, high, ran on Windows.
-- Problem: fhandler_pty_slave::write() keeps output_mutex while it waits for space or for Ctrl+Q, and the wait calls signal handlers. If a handler leaves it with longjmp(), as dash's does, the mutex is never released, and every other process that writes to the terminal hangs. Without longjmp(), open(), TIOCGWINSZ, tcsetattr() and write() of all other processes still wait as long as the write() does, and SIGKILL doesn't end them.
-- Example: In dash: `while :; do echo xxx; done`, Ctrl+C while the terminal is slower than the output, then `/bin/echo external`. Actual: nothing is printed anymore. Expected: external. Also: Ctrl+S, one process writes, then `stty size` or opening the tty in another process hangs until Ctrl+Q (blocked-write.c).
-- Fix: Release output_mutex before each wait in process_opost_output() and take it again afterwards, as read_wait() does for read(). TIOCGWINSZ and open() hardly need the mutex at all.
-- Run: `T=60 ./run fhandler-pty/longjmp.c`
-- Printed:
-
-		BUG: write() of another process hangs (expected: returns)  [longjmp.c; blocked-write.c: BUG: open() of the terminal hangs, TIOCGWINSZ hangs (expected: both return), SIGKILL has no effect (expected: ends it)]
-
 ## write() of over 128 KB of lines to a master with echo hangs forever
 
 - Line 777, high, ran on Windows.
@@ -133,17 +100,6 @@
 - Printed:
 
 		BUG: 80 of 20000 characters of `type accents.txt` arrive (expected: all)
-
-## Terminal hangs if a key is typed while the first Windows program starts
-
-- Line 4611, medium, ran on Windows.
-- Problem: Before the first Windows program in a terminal starts, term_has_pcon_cap() writes ESC[6n to the output pipe while it holds input_mutex. If the pipe is full, that waits until the terminal reads. If the terminal writes a key first, master::write() waits for input_mutex, and neither can go on. Lines 464 and 4102 do the same later.
-- Example: A program fills the output pipe (128 KB) while the terminal is busy, and then starts `cmd /c echo two`, the first Windows program there. The terminal sends a key before it reads. Actual: write() never returns, and SIGKILL doesn't end the terminal. Expected: write() returns.
-- Fix: Wait for space in the output pipe before taking input_mutex, and only write ESC[6n under the mutex if it fits.
-- Run: `T=60 ./run fhandler-pty/first-native.c`
-- Printed:
-
-		BUG: the terminal's write() of a key hangs (expected: returns), and SIGKILL doesn't end it
 
 ## Nonblocking write() to a master hangs if a Windows program doesn't read
 
@@ -244,17 +200,6 @@
 
 		BUG: a program that reads the slave still waits 8017 ms after the master was closed, and the Windows program has ended (expected: 0 ms)
 
-## A signal doesn't interrupt a write() that waits for the terminal
-
-- Line 3992, medium, ran on Windows.
-- Problem: The wait in process_opost_output() calls signal handlers, but then always goes on, even if the handler was installed without SA_RESTART. So write() never fails with EINTR, and a program can't use alarm() or a signal to get out of it.
-- Example: Ctrl+S, then alarm (1) with a handler without SA_RESTART, and write (1, "hello\n", 6). Actual: still waits 3 s after the signal. Expected: -1, EINTR, as on Linux.
-- Fix: Wait with cw_sig_eintr. After WAIT_SIGNALED, if call_signal_handler() says not to restart, return the bytes written so far, or -1 and EINTR if there are none.
-- Run: `T=30 ./run fhandler-pty/eintr.c`
-- Printed:
-
-		BUG: write() still waits 3 s after the signal (expected: -1, Interrupted system call)
-
 ## CreateProcess() without inheritance or with a new console gives the child wrong handles
 
 - Line 533, medium, ran on Windows.
@@ -342,17 +287,6 @@
 - Printed:
 
 		BUG: the terminal's console window is 0x30388, and 0x10330 after a key for a Windows program (expected: the same)
-
-## More than 64 KB of type-ahead comes out in the wrong order
-
-- Line 3374, low, ran on Windows.
-- Problem: After a Windows program without a pseudo console ends, the terminal's thread reads the input that it left over, processes it and appends it to the same pipe again. It only reads 64 KB, not 128 KB as the comment says. So the rest, which was typed later, comes first.
-- Example: CYGWIN=disable_pcon, paste 6000 numbered lines (66000 bytes) while `ping` runs, then read them after it has ended. Actual: the first complete line is number 5958. Expected: 0.
-- Fix: Read everything that is in the pipe (two buffers from w_get()) before line_edit() writes any of it back.
-- Run: `T=60 ./run fhandler-pty/order.c`
-- Printed:
-
-		BUG: 66000 of 66000 bytes arrive, and the first line in them is "line 05958" (expected: "line 00000")
 
 ## FIONREAD counts only the first line or key, and no echo
 

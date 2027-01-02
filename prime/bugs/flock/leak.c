@@ -44,9 +44,12 @@ main (void)
   pid_t pid = fork ();
   if (pid == 0)
     {
-      pause ();
+      /* While somebody waits for a lock of the parent, its own calls that
+	 would have to wait fail with EDEADLK.  */
+      lock (open ("leak.lock", O_RDWR), F_OFD_SETLKW, 1);
       _exit (0);
     }
+  sleep (1);
   int failed = 0;
   lock (fd, F_OFD_SETLKW, 1);
   size_t before = heap ();

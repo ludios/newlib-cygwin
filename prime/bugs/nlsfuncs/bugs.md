@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## strcoll() and strxfrm() set errno to EILSEQ for invalid bytes, so sort gives up
-
-- Line 293, high, ran on Windows.
-- Problem: lc_mbstowcs() replaces invalid bytes by blanks, but the mbtowc function that it calls has set errno to EILSEQ by then, and strcoll_l() and strxfrm_l() leave it set although they succeed. A caller can only detect an error of strcoll() through errno, so GNU sort and ls treat this as a failure. One Latin-1 byte in a file is enough, in any UTF-8 locale.
-- Example: printf 'Kuchen\nK\xe4se\nBrot\n' | LC_ALL=en_US.UTF-8 sort prints nothing but "sort: string comparison failed: Invalid or incomplete multibyte or wide character" and exits with status 2. On Linux it prints the 3 lines. ls prints "cannot compare file names" for such names.
-- Fix: Save and restore errno in lc_mbstowcs(), e.g. with save_errno. strcoll_l() and strxfrm_l() then only set it if the Windows function fails.
-- Run: `./run nlsfuncs/errno.c; ./run nlsfuncs/sort.sh`
-- Printed:
-
-		BUG errno after strcoll(): Invalid or incomplete multibyte or wide character, after strxfrm(): Invalid or incomplete multibyte or wide character, expected Success twice (sort.sh: BUG sort printed 0 lines, expected 3)
-
 ## Programs without setlocale() can't use non-ASCII directories if LANG names another charset than UTF-8
 
 - Line 1770, medium, ran on Windows. The list has it at winsup/cygwin/strfuncs.cc:965, because [that file](../strfuncs/bugs.md) has the same bug.
@@ -34,17 +23,6 @@
 - Printed:
 
 		BUG cy_GB: cmd.exe /c echo hello printed nothing, expected hello
-
-## strcoll() reads past the end of a string that ends in the middle of a character
-
-- Line 297, medium, ran on Windows.
-- Problem: If a conversion fails, lc_mbstowcs() skips one byte without checking whether that is the terminating NUL. After 3 of the 4 bytes of an emoji, the failing byte is the NUL, so it goes on with whatever follows in memory. In EUCJP, a final 0x8f byte makes the mbtowc function read one byte past the NUL, because lc_mbstowcs() always claims that 6 bytes are there.
-- Example: strcoll ("x\xf0\x9f\x98", "x\xf0\x9f\x98") in en_US.UTF-8 with different bytes after the two NULs returns -1, not 0. If the string ends at the end of the last mapped page, the program crashes. strxfrm() does the same.
-- Fix: Pass strnlen (t, 5) + 1 instead of 6 to f_mbtowc, and if the conversion fails and `*t` is 0, only reset the state and try again, without advancing t.
-- Run: `./run nlsfuncs/overread.c`
-- Printed:
-
-		BUG strcoll() of two equal strings: -1, expected 0; at the end of a page: Segmentation fault, expected no signal
 
 ## strcoll() returns 0 for different strings, so sort -u drops lines
 

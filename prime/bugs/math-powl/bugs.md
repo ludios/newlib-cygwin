@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## powl() and all other long double arithmetic has only double precision in pthreads
-
-- Line 46, high, ran on Windows.
-- Problem: Windows starts threads with the x87 set to 53-bit precision (control word 0x27f). dcrt0.cc calls fesetenv (FE_DFL_ENV) for the main thread, but pthread_wrapper() in create_posix_thread.cc doesn't do it for threads made by pthread_create(). So in each of these threads, every x87 operation of powl(), and of the program itself, is rounded to a double.
-- Example: powl (3.0L, 40) in a thread returns 12157665459056928768. In the main thread and on Linux, it returns 12157665459056928801, which is exact. 1.0L / 3 in the thread is 0.33333333333333331483 instead of 0.33333333333333333334.
-- Fix: Call fesetenv (FE_DFL_ENV) in pthread_wrapper() in winsup/cygwin/create_posix_thread.cc, before `_my_tls.init_thread()`. Tried. Better, let it set the environment of the thread that called pthread_create(), as on Linux.
-- Run: `./run math-powl/thread.c`
-- Printed:
-
-		BUG: in a thread, powl (3, 40) = 12157665459056928768, 1/3 = 0.33333333333333331483, control word 0x27f; expected 12157665459056928801, 0.33333333333333333334, 0x37f
-
 ## powl() with a fractional exponent is off by up to about 13000 ulp
 
 - Line 46, medium, ran on Windows.

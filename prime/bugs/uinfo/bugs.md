@@ -2,28 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## getpwnam() and getgrnam() overflow the stack with long names if cygserver is running
-
-- Line 2868, high, ran on Windows.
-- Problem: The constructor of client_request_pwdgrp copies the name with stpcpy() and no length check into a request object on the stack, where it has 1024 bytes including a short header. Names of more than about 1016 bytes overwrite whatever follows on the stack. Names often come from outside, e.g. the user name that a client sends to a server.
-- Example: Start cygserver, then a new process tree, and call getpwnam() with a name of 3000 letters: the process dies of SIGSEGV or SIGABRT. Expected: NULL, as without cygserver.
-- Fix: In add_account_from_cygserver (const char `*)`, return NULL if strlen (name) is larger than UNLEN, which is the size of the request's name field.
-- Run: `T=60 ./run uinfo/longname.c`
-- Printed:
-
-		BUG getpwnam (name of 3000 bytes) died of signal 11, expected NULL
-
-## getgrgid() and getpwuid() crash for the ids 4097 and 4099
-
-- Line 2207, high, ran on Windows.
-- Problem: These ids stand for a special Azure AD group and a special IIS group, whose SID is looked up in the process token. If the token has no such group, which is normal, the SID is a NULL pointer, and the code reads through it. As cygserver answers such requests with the same code, any user can end it this way (killserver.sh in the same directory shows that).
-- Example: getgrgid (4097), "getent group 4099", or any loop over all ids: SIGSEGV. Expected: NULL.
-- Fix: Return NULL if azure_grp_sid or iis_apppool_grp_sid is NO_SID. Do the same with logon_sid for the ids 0xffe and 0xfff a few lines above.
-- Run: `./run uinfo/badid.c`
-- Printed:
-
-		BUG getgrgid (4097) died of signal 11, expected NULL
-
 ## cuserid() writes names of more than 8 bytes beyond a buffer of L_cuserid bytes
 
 - Line 332, high, ran on Windows.
@@ -57,41 +35,6 @@
 
 		BUG Windows knows S-1-5-82-11-22-33-44-55 as IIS APPPOOL\uinfotest, but Cygwin finds no passwd entry for it, expected one
 
-## getpwnam("WORKGROUP+User(5)") and getgrnam("AzureAD+Group") use uninitialized stack memory as a SID
-
-- Line 2084, medium, ran on Windows.
-- Problem: construct_sid_from_name() says that it has found a SID although there is none, and its caller then goes on with an uninitialized buffer. This happens with the name of the workgroup, because a computer without a domain has no primary SID. It also happens with "AzureAD+Group" and "IIS APPPOOL+Group", because the code checks logon_sid instead of azure_grp_sid and iis_apppool_grp_sid, so that these names aren't found either if logon_sid isn't known yet.
-- Example: On a computer in WORKGROUP, getpwnam ("WORKGROUP+User(5)") returns "Unknown+User", uid -1, with a random SID, or crashes, depending on the stack. Expected: NULL.
-- Fix: Check azure_grp_sid and iis_apppool_grp_sid in lines 1839 and 1849, and return false if the SID of the domain that matched is NO_SID.
-- Run: `./run uinfo/nosid.c`
-- Printed:
-
-		BUG getpwnam ("WORKGROUP+User(5)") with 0xff on the stack died of signal 11, expected NULL
-
-## A group without a SID in /etc/group gets the SID of another group
-
-- Line 582, medium, ran on Windows.
-- Problem: When /etc/passwd or /etc/group changes, the cached entries are dropped, but their memory is used again without clearing it. If a new line has no SID, parse_group() and parse_passwd() leave the old SID of that place in the entry. From then on, files of the other group or user show the wrong gid or uid, and chgrp to the new group sets the other one.
-- Example: /etc/group has "guests:S-1-5-32-546:7000:" and a process looks it up. Then a line "posix::5000:" is added above, and looked up: files of S-1-5-32-546 now have the gid 5000. Expected: 7000.
-- Fix: In add_line(), clear the element of pwdgrp_buf with memset() before calling the parse function.
-- Also in: grp.cc, passwd.cc
-- Run: `CC_ARGS=-ladvapi32 ./run uinfo/stalesid.c`
-- Printed:
-
-		BUG files of the group "guests", S-1-5-32-546, have the gid 5000 of the group "posix", expected 7000
-
-## Commented-out lines of /etc/passwd and /etc/group are still used
-
-- Line 1735, medium, ran on Windows.
-- Problem: fetch_account_from_line() searches the raw line for the SID or the id, and never checks whether it begins with "#". So an entry that somebody has commented out still applies, with a name that begins with "#". For the same reason, getpwnam (`"one:*"`) finds the user "one", as the text is compared, not the fields.
-- Example: /etc/passwd has `"#old:*:5001:..."` with the SID of the current user: the user is called "#old", with uid 5001 and the old home directory. Expected: the line is ignored, as by glibc.
-- Fix: Return NULL in fetch_account_from_line() if the line begins with "#", and skip such lines in pg_ent::enumerate_file() in passwd.cc, too.
-- Also in: passwd.cc
-- Run: `./run uinfo/comment.c`
-- Printed:
-
-		BUG the user of this process is "#old", uid 5001, home /home/old, from a commented line of /etc/passwd
-
 ## With cygserver running, "db_home: env" and the group CurrentSession describe cygserver, not the caller
 
 - Line 2909, medium, ran on Windows.
@@ -102,18 +45,6 @@
 - Printed:
 
 		BUG with HOME=/myhome and "db_home: env", the home directory is /servershome, expected /myhome
-
-## getpwent() and getgrent() stop at the first empty or invalid line of the file
-
-- Line 1574, medium, ran on Windows.
-- Problem: add_account_post_fetch() returns NULL both at the end of the file and for a line that can't be parsed. pg_ent::enumerate_file() in passwd.cc takes both for the end of the file. So everything after an empty line, a comment or a broken line is missing.
-- Example: "db_enum: files" in /etc/nsswitch.conf, and an /etc/passwd with the line of "one", an empty line, and the line of "two": getpwent() only returns "one". Expected: "one" and "two", as with glibc.
-- Fix: In enumerate_file() in passwd.cc, read lines in a loop until one gives an entry or rl.gets() returns NULL.
-- Also in: passwd.cc
-- Run: `./run uinfo/blankline.c`
-- Printed:
-
-		BUG getpwent() returned: one, expected: one two
 
 ## Only the first domain of "db_enum: domain1 domain2" is enumerated
 
@@ -149,17 +80,6 @@
 
 		BUG getpwnam() of a user in the new /etc/passwd, after 2 lookups without the file: NULL, expected an entry
 
-## getpwnam("W+User(5)") matches any domain that begins with the given letters
-
-- Line 1911, low, ran on Windows.
-- Problem: For names of the form DOMAIN+User(RID), wcsncasecmp() only compares as many characters as the name has before the "+", so a prefix or an empty domain matches. The result is an "Unknown+User" with uid -1 for a user who doesn't exist. On a computer ACME-PC1 in the domain ACME, "ACME+User(1234)" gets the SID of the computer instead of the domain's, because the computer is checked first.
-- Example: On the computer WINVM, getpwnam ("W+User(5)") or getpwnam ("+User(5)") returns "Unknown+User", uid 4294967295. Expected: NULL.
-- Fix: In the three comparisons of construct_sid_from_name(), also require that the domain's name has exactly sep - name characters.
-- Run: `./run uinfo/domprefix.c`
-- Printed:
-
-		BUG getpwnam ("W+User(5)") returned "Unknown+User", uid 4294967295, U-Unknown\User,S-1-5-21-2116567508-2454610580-2694450607-5, expected NULL
-
 ## getgrgid() doesn't find groups such as "Window Manager Group" by their own gid
 
 - Line 2262, low, ran on Windows.
@@ -181,17 +101,6 @@
 - Printed:
 
 		BUG with "db_home: /h/%U", the home of SYSTEM is /home/SYSTEM, expected /h/SYSTEM
-
-## "db_home: /%H/cygwin" makes //cygwin, a network server, the home of some users
-
-- Line 909, low, ran on Windows.
-- Problem: If a user has no home directory in Windows, e.g. because he has never logged on, %H is replaced with nothing. The example of the manual then gives "//cygwin", which Cygwin takes for a server in the network, and "/%H" gives "/". The manual says that the next schema or the default is used if one gives nothing.
-- Example: "db_home: /%H/cygwin", then "getent passwd Guest": the home is //cygwin. Expected: /home/Guest.
-- Fix: Return NULL from fetch_from_path() if fetch_windows_home() returns NULL for %H, so that get_home() tries the next schema.
-- Run: `./run uinfo/nohome.sh`
-- Printed:
-
-		BUG the home of Guest is //cygwin, expected /home/Guest
 
 ## getpwnam("sysTEM") caches the account under the name as the caller wrote it
 

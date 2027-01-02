@@ -14,17 +14,6 @@
 
 		BUG: poll() says POLLIN for 732 of 800 new connections without data, expected 0
 
-## Nonblocking send() spins forever, even after SIGKILL, once the peer has called shutdown(SHUT_WR)
-
-- Line 1806, high, ran on Windows.
-- Problem: If the send buffer is full, send_internal() waits for FD_WRITE or FD_CLOSE. FD_CLOSE stays set from the moment the peer has half-closed the connection, so the wait ends at once without an error, and the loop tries again forever. It ignores O_NONBLOCK, MSG_DONTWAIT and SO_SNDTIMEO, uses a whole CPU, and no signal gets through, not even SIGKILL.
-- Example: The client sends its request, calls shutdown(fd, SHUT_WR) and reads slowly. The server's nonblocking send() never returns once the buffers are full, which stops its event loop. Expected: EAGAIN. Unix domain sockets (socketpair()) do the same.
-- Fix: If WSASendTo() still fails with WSAEWOULDBLOCK after FD_CLOSE has ended the wait once, wait for FD_WRITE alone from then on (with a changed DLL, that gives EAGAIN). A blocking send() should then also try again from time to time, in case the peer resets the connection.
-- Run: `./run fhandler-socket_inet/halfclose.c`
-- Printed:
-
-		BUG: nonblocking send() doesn't return within 5 s, expected EAGAIN; SIGKILL doesn't end it
-
 ## recvmsg() loops forever or returns a too large msg_controllen if the control buffer is too small
 
 - Line 1630, medium, ran on Windows.
@@ -161,17 +150,6 @@
 
 		BUG: connect() with an address of 1024 bytes: killed by signal 11, expected EINVAL
 
-## recvfrom() on an unconnected UDP socket fails with ENETRESET after an ICMP "TTL exceeded" message
-
-- Line 966, medium, ran on Windows.
-- Problem: set_socket_handle() switches off WSAECONNRESET for UDP sockets, but not its sibling WSAENETRESET (SIO_UDP_NETRESET). So if a router reports that one sent datagram ran out of hops, a later recvfrom() fails, although this has nothing to do with the other peers. On Linux, an unconnected socket doesn't get such errors, and a server may end because of it.
-- Example: A UDP server sends to some address, and a router on the way answers with ICMP type 11. Actual: the next recvfrom() = -1 with ENETRESET. Expected: it goes on waiting. The program makes the ICMP message itself, with a raw socket, so it needs ADMIN=1.
-- Fix: Also call WSAIoctl() with SIO_UDP_NETRESET, i.e. `_WSAIOW` (IOC_VENDOR, 15), and FALSE. (Tried.)
-- Run: `ADMIN=1 ./run fhandler-socket_inet/netreset.c`
-- Printed:
-
-		BUG: recvfrom() = -1, Network dropped connection on reset; expected a timeout (EAGAIN)
-
 ## With SO_OOBINLINE, poll() and a waiting recv() don't notice an urgent byte
 
 - Line 1390, medium, ran on Windows.
@@ -216,18 +194,6 @@
 - Printed:
 
 		BUG: accept() = -1 (Resource temporarily unavailable) after closing a descriptor, expected the connection; the client's recv() = 0 ()
-
-## A blocking write() of 4 GiB or more to a socket returns the size modulo 4 GiB
-
-- Line 1811, medium, ran on Windows.
-- Problem: send_internal() adds up the bytes of all pieces in a DWORD. If a blocking call sends 4 GiB or more, the sum overflows, and the program is told a much smaller number, or 0. It then sends the rest again, so the peer gets wrong data.
-- Example: writev() of 1024 buffers of 4 MiB on a blocking TCP socket. Actual: it returns 0, but the peer got 4294967296 bytes. Expected: what was sent (Linux sends at most 2147479552 bytes per call). write(fd, p, 5 GiB) goes through the same sum and should return 1 GiB.
-- Fix: Make "sum" an ssize_t, and also "ret" in recv_internal(), which has the same problem with MSG_WAITALL. Or limit each call to 0x7ffff000 bytes, as Linux does.
-- Also in: fhandler/socket_local.cc
-- Run: `T=120 ./run fhandler-socket_inet/big.c`
-- Printed:
-
-		BUG: writev() of 4294967296 bytes returned 0, but the peer got 4294967296
 
 ## After a child has bound or connected a socket, getsockname() returns port 0 and listen() fails in the parent
 

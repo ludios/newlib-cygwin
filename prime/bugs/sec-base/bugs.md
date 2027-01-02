@@ -13,17 +13,6 @@
 
 		BUG: open (, O_CREAT, 0666) with umask 022: mode is 0604, expected 0644
 
-## mkdir() as SYSTEM ignores the mode, and chmod() of the directory always fails
-
-- Line 523, high, ran on Windows.
-- Problem: If the owner of a directory is SYSTEM or Administrators and has a second entry in the ACL, get_posix_access() returns that entry as type USER. set_posix_access() refuses such accounts as USER since commit 98112b9f6f90, so add_access_denied_ace() or add_access_allowed_ace() gets a NULL SID and fails. set_created_file_access() then leaves the inherited permissions in place, which nobody notices, and each later chmod() or chown() fails with EACCES (the cause is in sec/acl.cc, lines 927, 996 and 263-272).
-- Example: A service that runs as SYSTEM calls mkdir ("dir", 0700) where SYSTEM, CREATOR OWNER and Users have inheritable entries, as in C:\ProgramData. Actual: mode 0750, Users can read it, and chmod 700 says "Permission denied". Expected: mode 0700. Also, as administrator in a directory that inherits `C:\'s` entries: chown SYSTEM:SYSTEM x; chmod 640 x fails.
-- Fix: In get_posix_access() in sec/acl.cc, replace both "type = USER;" for the owner's second entry with "id = ace_sid.get_id (TRUE, &type, &cldap);", so that these accounts become GROUP entries, as they are everywhere else. With a changed DLL, mkdir() and chmod() then worked.
-- Run: `T=60 ADMIN=1 ./run sec-base/systemdir.sh`
-- Printed:
-
-		BUG: mkdir() of SYSTEM with umask 077: mode 750, expected 700; dir BUILTIN\Users:(I)(OI)(CI)(RX)
-
 ## rm on a terminal can't remove a running program, because access(W_OK) fails with EBUSY
 
 - Line 649, medium, ran on Windows.

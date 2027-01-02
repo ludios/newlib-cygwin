@@ -2,17 +2,6 @@
 
 [README.md](../README.md) explains this.
 
-## A process that computes dies with STATUS_SINGLE_STEP when a signal arrives
-
-- Line 1038, high, ran on Windows.
-- Problem: To deliver a signal to code outside the DLL, interrupt_now() sets the trap flag and waits at most 10 ms for the single step, during which singlestep_handler() is registered. If the thread gets no CPU in that time, the function returns with the trap flag still set and the handler removed, so the step kills the process. The same happens if the instruction faults and the fault gets repaired: the trap flag is still set when the thread goes on.
-- Example: 4 processes get SIGALRM from setitimer() every 1 ms and touch pages that their SIGSEGV handler makes accessible. Actual: 2 to 4 of them die within 15 s with exit code 4, the low byte of 0x80000004. On a busy machine, pure computing is enough (step_load.c). Expected: all survive, as on Linux.
-- Fix: Take upstream's commits 8572af96b79c, 10abd229e341, 6820ea1032db and 1c1a31a470b0 (permanent vectored handlers that finish the delivery in the thread itself), and 1dfe9f03d4b5, which the first one needs.
-- Run: `T=60 ./run exceptions/step_fault.c`
-- Printed:
-
-		BUG: a process died with status 0x400
-
 ## SIGSEGV handler isn't called for faults in Cygwin functions, their callbacks and signal handlers
 
 - Line 663, high, ran on Windows.
@@ -56,28 +45,6 @@
 - Printed:
 
 		BUG: closing the console window: bash saved its history in 0 of 4 cases
-
-## After SIGSTOP, a multithreaded process can hang for good, and so can kill() in other processes
-
-- Line 914, medium, ran on Windows.
-- Problem: sig_handle_tty_stop() suspends all other threads wherever they are, also while they own internal locks. If one owns the lock of the thread list, the signal thread waits for it forever, so neither SIGCONT nor SIGKILL works anymore. If one is in sig_send(), it owns the named mutex of the process, and each other process that calls kill() for it hangs.
-- Example: Stop and continue a process with 2 threads that create and join threads, or with a thread that calls kill (getpid (), SIGUSR1) in a loop. Actual: it hangs within about 10 rounds. Expected: it goes on after each SIGCONT. gdb showed a suspended thread in init_cygheap::add_tls() and the signal thread waiting in find_tls().
-- Fix: Don't leave a thread suspended while it is inside the DLL (incyg, or inside_kernel()): resume it and try again, or let it stop itself when it leaves the DLL or waits in cygwait().
-- Run: `T=50 ./run exceptions/stopcont.c`
-- Printed:
-
-		BUG: a thread that sends signals: since 8 s, kill (pid, SIGCONT) doesn't return, in round 1
-
-## A child of fork() in a signal handler crashes when it returns from the handler
-
-- Line 1063, medium, ran on Windows.
-- Problem: If a signal interrupts computing code, its handler runs inside singlestep_handler(), i.e. while Windows is still dispatching an exception. A child of fork() returns into that dispatch, whose data in ntdll.dll doesn't exist in the child.
-- Example: The handler of SIGALRM interrupts a loop and calls fork(), and both processes return from it. Actual: the child dies with wait status 0x7f00. Expected: it goes on in the loop and exits with 5.
-- Fix: Take upstream's commit 6820ea1032db ("Run the signal handler after the exception dispatch"), together with 8572af96b79c, on which it is based.
-- Run: `./run exceptions/step_fork.c`
-- Printed:
-
-		BUG: the child died when it returned from the handler, status 0x7f00; expected exit code 5
 
 ## A SIGSEGV handler can't change the registers in its ucontext_t, so it is called forever
 
@@ -168,16 +135,16 @@
 
 		BUG: printf with 1 argument: the child died with status 0xb when the function returned; expected: goes on at uc_link
 
-## For asynchronous signals, the registers in ucontext_t aren't those of the interrupted code
+## For asynchronous signals, ucontext_t has only the instruction pointer of the interrupted code, not its other registers
 
 - Line 1870, medium, ran on Windows.
-- Problem: The context is captured in call_signal_handler() and unwound by only one frame, so rsp, rbx etc. are those of Cygwin's own code. Since the single-step change, the instruction pointer is an address in singlestep_handler(), too. So sampling profilers, and garbage collectors and unwinders that start from this context, get wrong data.
-- Example: SIGALRM with SA_SIGINFO interrupts a loop 20 times. Actual: rip is never in the loop, but in cygwin1.dll, and rsp is about 7000 bytes too low. Expected: rip, rsp and rbx of the loop, as on Linux.
-- Fix: Upstream's 6820ea1032db corrects rip, going by its code, but not the other registers. For these, unwind a second time if sigdelayed is the caller, as its unwind data describes all the registers that it has saved.
+- Problem: The context is captured in call_signal_handler() and unwound by only one frame, so rsp, rbx etc. are those of Cygwin's own code. So sampling profilers, and garbage collectors and unwinders that start from this context, get wrong data.
+- Example: SIGALRM with SA_SIGINFO interrupts a loop 20 times. Actual: rbx is never that of the loop, and rsp is about 7000 bytes too low. Expected: rip, rsp and rbx of the loop, as on Linux.
+- Fix: Unwind a second time if sigdelayed is the caller, as its unwind data describes all the registers that it has saved.
 - Run: `./run exceptions/rip_profile.c`
 - Printed:
 
-		BUG: 0 of 20 signals had an instruction pointer in the loop at 0x100401199; the last one was 0x7ffb4b35f6d4; rbx right 0 times; rsp 0x7ffffb090, in the loop 0x7ffffcbb0
+		BUG: 20 of 20 signals had an instruction pointer in the loop at 0x100401199; the last one was 0x100401199; rbx right 0 times; rsp 0x7ffffc150, in the loop 0x7ffffcba0
 
 ## During sigsuspend(), the handler runs with the old signal mask
 
@@ -222,17 +189,6 @@
 - Printed:
 
 		BUG: wait status 0x0 after int3; expected: killed by SIGTRAP
-
-## SIGCONT doesn't discard a pending SIGTSTP, so the process stops afterwards
-
-- Line 1616, medium, ran on Windows.
-- Problem: POSIX says that SIGCONT discards pending stop signals and that a stop signal discards a pending SIGCONT. sigpacket::process() does neither. So a process that had SIGTSTP blocked stops when it unblocks it, although it got SIGCONT later.
-- Example: Block SIGTSTP, raise (SIGTSTP), raise (SIGCONT), unblock SIGTSTP. Actual: the process stops. Expected: it goes on, as on Linux.
-- Fix: For SIGCONT, call sig_clear (..., false) for SIGTSTP, SIGTTIN, SIGTTOU and SIGSTOP, and for a stop signal, clear SIGCONT. The first part worked in a changed DLL.
-- Run: `./run exceptions/cont_tstp.c`
-- Printed:
-
-		BUG: the process stopped, although it got SIGCONT after SIGTSTP
 
 ## Handlers set with sigset() don't interrupt system calls
 

@@ -13,17 +13,6 @@
 
 		BUG: user.one=1 user.two=22: getxattr("user.two") = 1 "1", expected 2 "22"; listxattr() = 9, expected 18; of a missing one: 1 (success), without any attributes: 0 (success), expected -1 (No data available); XATTR_CREATE of a new one: File exists, expected success
 
-## listxattr() overflows the caller's buffer if an attribute name has 256 to 259 bytes
-
-- Line 191, high, ran on Windows.
-- Problem: "fea->EaNameLength += 5" adds the length of "user." to an 8-bit field, which wraps around for stored names of 251 to 254 bytes. The size that listxattr() reports is then 256 too small, the check against the buffer size passes, and stpcpy() writes up to 256 bytes behind the caller's buffer. setxattr() accepts such names (Linux allows at most 255 bytes including "user."), and a file from somebody else can have one.
-- Example: Set an attribute whose name has 256 bytes. listxattr(f, NULL, 0) returns 1 instead of 257, and a second call with a buffer of 1 byte writes 257 bytes. "cp -a" of such a file aborts with "stack smashing detected".
-- Fix: Compute the length in a size_t variable (fea->EaNameLength + 5) instead of changing the 8-bit field. Optionally also lower XATTR_NAME_MAX to 255, as on Linux.
-- Run: `./run ntea/longname.c`
-- Printed:
-
-		BUG: listxattr() needs 1 bytes, expected 257; with a buffer of that size it returned 257 and changed 256 bytes behind it, expected 0
-
 ## setxattr() with more than 65535 bytes deletes or truncates the attribute and reports success
 
 - Line 307, high, ran on Windows.
@@ -34,17 +23,6 @@
 - Printed:
 
 		BUG: 65536 bytes: success, then getxattr() = -1 (No data available); 100000 bytes: success, then getxattr() = 34464; (size_t) -1 bytes: Segmentation fault; expected an error, and the old value (3 bytes)
-
-## listxattr() returns 0 or a partial length instead of ERANGE if the buffer is too small
-
-- Line 196, high, ran on Windows.
-- Problem: When the next name doesn't fit, read_ea() sets errno to ERANGE, but leaves with ret as it is, which is the length of the names copied so far, not -1. So the caller sees success with an incomplete or empty list. Programs that try a small buffer first and retry on ERANGE silently lose attributes.
-- Example: With user.one and user.two (18 bytes), listxattr(f, buf, 5) returns 0 and listxattr(f, buf, 12) returns 9. Expected is -1 with ERANGE both times.
-- Fix: Set ret = -1 before `__leave` in that branch.
-- Run: `./run ntea/erange.c`
-- Printed:
-
-		BUG: 2 attributes, 18 bytes: listxattr() with 5 bytes = 0, with 12 bytes = 9 (errno: Numerical result out of range), expected -1 (Numerical result out of range)
 
 ## listxattr() silently leaves out attributes when the file's attributes change or two threads list them
 

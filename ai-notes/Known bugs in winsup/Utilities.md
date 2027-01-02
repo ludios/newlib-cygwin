@@ -148,7 +148,6 @@
 
 - 347 (high): setfacl recomputes the access mask when only default entries change, and vice versa. Fix: Let check_got_mask() also note whether the input has access entries and default entries. Recompute each mask only if the input has an entry of its kind. [other-mask.sh]
 - 516 (high): setfacl -m with a directory's first default entry sets a too small default mask. Fix: Call addmissing() before recompute_mask(), in the default case and in the Set case. [default-mask.sh]
-- 247 (medium): setfacl -x OLD -m NEW fails with "Invalid argument" and changes nothing. Fix: In delace(), clear the freed entry after decrementing tcnt: memset (&tgt[tcnt], 0, sizeof `*tgt)`. [x-and-m.sh]
 - 234 (medium): setfacl -m and -x change another user's entry if the uid is 2^31 or more. Fix: Make the parameter id of searchace() a uid_t, and compare it with (uid_t) -1 instead of id < 0, as searchace() in winsup/cygwin/sec/acl.cc does. [high-uid.sh]
 - 57 (medium): setfacl -f refuses octal permissions such as u::7. Fix: At the start of getperm(), cut the string at the first blank, tab, newline, carriage return or #: in[strcspn (in, " \t\n\r#")] = '\0'. [file-digits.sh]
 - 147 (medium): setfacl refuses names of users and groups that begin with a digit. Fix: If something follows the digits, go on with getpwnam() or getgrnam() instead of returning FALSE, as `__aclfromtext()` in winsup/cygwin/sec/acl.cc does. [digit-name.sh]

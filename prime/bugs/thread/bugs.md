@@ -35,17 +35,6 @@
 
 		BUG: time has passed: sem_timedwait() returned 116, errno 11 (Resource temporarily unavailable); expected -1, errno ETIMEDOUT (116)
 
-## fork() hangs while another thread waits for input in fgets() or getchar()
-
-- Line 2151, high, ran on Windows.
-- Problem: pthread::atforkprepare() calls `__fp_lock_all()`, which waits for the lock of every open FILE. A thread that waits in a stdio read holds the lock of its stream, so fork() waits until input comes, perhaps forever. Meanwhile it holds the lock of the list of streams, too, so fopen() in other threads also has to wait.
-- Example: One thread waits in fgets() on a pipe or on stdin, another one calls fork(). fork() doesn't return until input arrives; on Linux it returns at once.
-- Fix: In `__fp_lock()` of newlib/libc/stdio/findfp.c, use `_ftrylockfile()` and go on without the streams that are in use; the child resets all mutexes anyway, and unlocking a stream that wasn't locked only returns EPERM. (Not tried.)
-- Run: `./run thread/forkstdin.c`
-- Printed:
-
-		BUG: while another thread waits in fgets(), fork() didn't return in 5 s, expected it to return at once
-
 ## Process crashes and loses buffered output if the last thread to end is detached
 
 - Line 561, high, ran on Windows.
@@ -177,17 +166,6 @@
 - Printed:
 
 		BUG: pthread_cond_destroy() after pthread_cond_broadcast() failed with EBUSY 199 times of 200, expected 0 (barrierdestroy.c: failed 187 times of 200 with EBUSY)
-
-## sem_close() destroys a named semaphore that the process has opened twice
-
-- Line 2774, medium, ran on Windows. The list has it at winsup/cygwin/posix_ipc.cc:473, because [that file](../posix_ipc/bugs.md) has the same bug.
-- Problem: semaphore::open() returns the same pointer if the process has already opened the semaphore, but doesn't count that. The first sem_close() frees the object and closes its handle, so the other user works with freed memory. sem_post() then does nothing and still returns 0.
-- Example: a = sem_open (name, O_CREAT, 0600, 0); b = sem_open (name, 0); sem_close (a); sem_post (b); sem_getvalue (b, &v) returns -1 with EBADF, expected 0 and v = 1. glibc counts the calls.
-- Fix: Count the opens in class semaphore, under the lock of the list. `_sem_close()` in posix_ipc.cc may only close the descriptor and delete the object when the count gets 0.
-- Run: `./run thread/semclose.c`
-- Printed:
-
-		BUG: after one of two sem_close(), and sem_post(), sem_getvalue() returned -1 (Bad file descriptor), value 0, expected 0, value 1
 
 ## sem_wait() fails with EINTR although the signal handler has SA_RESTART
 
