@@ -121,3 +121,9 @@ FIX (nested_repetitions, 5, "a * in a * ends, also with \\1")
 		"0-12 4-8 4-7"));
   CHECK (finds ("\\(\\(a\\)*\\)*\\2", BASIC, "ba", ""));
 }
+
+FIX (behind_end, 5, "a failed \\1 doesn't search behind the end of the text")
+{
+  CHECK (finds ("((a*)b)*\\2", EXTENDED, "c\0xxab", ""));
+  CHECK (finds ("(([a-z]*),)*\\2$", EXTENDED, "foo\0bar,baz,", ""));
+}

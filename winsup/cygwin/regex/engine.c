@@ -297,7 +297,9 @@ matcher(struct re_guts *g,
 
 	/* this loop does only one repetition except for backrefs */
 	for (;;) {
-		endp = walk(m, start, stop, gf, gl, true);
+		/* after a false alarm at the end, start is behind it */
+		endp = start <= stop ? walk(m, start, stop, gf, gl, true) :
+		    NULL;
 		if (endp == NULL) {		/* a miss */
 			if (m->pmatch != NULL)
 				free((char *)m->pmatch);
@@ -380,7 +382,6 @@ matcher(struct re_guts *g,
 		/* recycle starting later */
 		start = m->coldp + XMBRTOWC(NULL, m->coldp,
 		    stop - m->coldp, &m->mbs, 0);
-		assert(start <= stop);
 	}
 
 	/* fill in the details if requested */
