@@ -61,32 +61,6 @@ function Read-Dll([string] $path) {
     [pscustomobject] @{ Is64 = $machine -eq 0x8664; Api = $api }
 }
 
-# Tells whether some process uses the file at $path. Windows doesn't let anyone
-# open such a file for writing.
-function Test-InUse([string] $path) {
-    try {
-        [IO.File]::Open($path, 'Open', 'ReadWrite', 'None').Close()
-        return $false
-    } catch [IO.IOException] {
-        return $true
-    }
-}
-
-# Returns once no process uses the file at $path.
-function Wait-UntilUnused([string] $path) {
-    while (Test-InUse $path) {
-        $users = @(Get-Process | Where-Object { $_.Modules.FileName -contains $path })
-        Write-Host ''
-        Write-Host 'These programs are using Cygwin now:'
-        $users | ForEach-Object { Write-Host "  $($_.ProcessName) (process $($_.Id))" }
-        $answer = Read-Host 'Close them, then press Enter. Or type k and press Enter to end them all'
-        if ($answer -eq 'k') {
-            $users | Stop-Process -Force -ErrorAction SilentlyContinue
-            Start-Sleep 1
-        }
-    }
-}
-
 # Throws if programs that work with the DLL at $installed might not work with the
 # one at $new.
 function Assert-Replaceable([string] $installed, [string] $new) {
@@ -106,19 +80,75 @@ function Test-Same([string] $a, [string] $b) {
     (Get-FileHash $a).Hash -eq (Get-FileHash $b).Hash
 }
 
-# Copies the contents of the file at $from into the one at $to. If that exists, it
-# keeps its permissions: Windows doesn't load a DLL that isn't executable.
-function Copy-Contents([string] $from, [string] $to) {
-    [IO.File]::Copy($from, $to, $true)
+# Returns a new name for the file at $path, which Remove-Unused recognizes.
+function Get-UnusedName([string] $path) {
+    $path -replace '(\.\w+)$', "-unused-$(New-Guid)`$1"
+}
+
+# Renames the file at $path, if there is one, so that another can get its name.
+# Windows allows that even while programs use the file, but not to delete it.
+function Clear-Name([string] $path) {
+    if (Test-Path $path) {
+        [IO.File]::Move($path, (Get-UnusedName $path))
+    }
+}
+
+# Deletes the files in $root whose names are from Get-UnusedName. Those that
+# programs still use stay until this script runs again.
+function Remove-Unused([string] $root) {
+    $Files | ForEach-Object { "$root\$_" -replace '(\.\w+)$', '*-unused-*$1' } |
+        Get-ChildItem | Remove-Item -ErrorAction SilentlyContinue
+}
+
+# Puts our version of each of $all in place of the installed one, which becomes
+# the backup. Programs that use that one go on with it.
+function Install-Ours($all) {
+    foreach ($file in $all) {
+        Write-Host "Installing $($file.Ours) as $($file.Installed)"
+        $new = Get-UnusedName $file.Installed
+        [IO.File]::Copy($file.Ours, $new)
+        # This also copies the permissions of the installed file: Windows doesn't
+        # load a DLL that isn't executable.
+        [IO.File]::Replace($new, $file.Installed, $file.Backup)
+    }
+}
+
+# Puts back the backup of each of $all that has one.
+function Restore-Backups($all) {
+    foreach ($file in $all | Where-Object { Test-Path $_.Backup }) {
+        Write-Host "Putting back $($file.Installed)"
+        Clear-Name $file.Installed
+        [IO.File]::Move($file.Backup, $file.Installed)
+    }
+}
+
+# Tells which of $programs, those that used our files before we replaced them, are
+# still running, and ends them if the user wants that.
+function Show-OldPrograms($programs) {
+    $programs = @($programs | Where-Object { -not $_.HasExited })
+    if (-not $programs) {
+        return
+    }
+    Write-Host ''
+    Write-Host 'These programs were running already, so they may still use the files from before:'
+    $programs | ForEach-Object { Write-Host "  $($_.ProcessName) (process $($_.Id))" }
+    Write-Host 'You can go on using them, e.g. to save your work. But they might fail to start'
+    Write-Host 'other programs, and until all of them have ended, new terminals might not open.'
+    if ((Read-Host 'Press Enter to let them run. Or type k and press Enter to end them all') -eq 'k') {
+        $programs | Stop-Process -Force -ErrorAction SilentlyContinue
+        $programs | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue
+    }
 }
 
 # Returns the version that uname.exe in $bin prints. Throws if it doesn't run.
 function Get-RunningVersion([string] $bin) {
-    $version = & "$bin\uname.exe" -srv
+    # It warns on stderr if older programs are running, which isn't an error.
+    $ErrorActionPreference = 'Continue'
+    $output = @(& "$bin\uname.exe" -srv 2>&1 | ForEach-Object { "$_" })
     if ($LASTEXITCODE -ne 0) {
-        throw 'Cygwin programs do not start with the new DLL.'
+        throw "Cygwin programs do not start with the new DLL. $output"
     }
-    $version
+    $output -match '^CYGWIN'
 }
 
 # Installs our $Files in $root, or with $undo, puts back those that the last
@@ -158,26 +188,28 @@ function Install-Files([string] $root, [bool] $undo) {
             return
         }
     }
-    $changed | Where-Object { Test-Path $_.Installed } | ForEach-Object { Wait-UntilUnused $_.Installed }
+    $programs = @(Get-Process | Where-Object {
+        $_.Modules.FileName | Where-Object { $_ -in $present.Installed } })
     if (-not $undo) {
-        # Keep the files of one installation together, also those that don't change.
-        $all.Backup | Where-Object { Test-Path $_ } | Remove-Item
-        $present | ForEach-Object { Copy-Contents $_.Installed $_.Backup }
+        # All backups must be from the same installation.
+        $all.Backup | ForEach-Object { Clear-Name $_ }
     }
     try {
-        foreach ($file in $changed) {
-            Write-Host "Installing $($file.New) as $($file.Installed)"
-            Copy-Contents $file.New $file.Installed
+        if ($undo) {
+            Restore-Backups $present
+        } else {
+            Install-Ours $present
         }
         $version = Get-RunningVersion "$root\bin"
     } catch {
         if ($undo) {
             throw "$_ Reinstall the package `"cygwin`" with Cygwin's setup."
         }
-        $changed | ForEach-Object { Copy-Contents $_.Backup $_.Installed }
+        Restore-Backups $present
         throw "$_ So the previous files are back."
     }
     Write-Host "Done. This Cygwin is now: $version" -ForegroundColor Green
+    Show-OldPrograms $programs
 }
 
 function Main {
@@ -194,7 +226,11 @@ function Main {
         exit
     }
 
-    Install-Files $Root $Undo
+    try {
+        Install-Files $Root $Undo
+    } finally {
+        Remove-Unused $Root
+    }
 }
 
 try {
