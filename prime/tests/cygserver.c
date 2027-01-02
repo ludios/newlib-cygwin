@@ -33,6 +33,7 @@ start_server (const char *option UNUSED, const char *value UNUSED)
 {
 #ifdef __CYGWIN__
   static char log[100000];
+  log[0] = 0;
   int fd = open ("log", O_RDWR | O_CREAT | O_TRUNC | O_APPEND, 0600);
   CHECK (fd >= 0 && (server = fork ()) >= 0);
   if (server == 0)
@@ -44,9 +45,16 @@ start_server (const char *option UNUSED, const char *value UNUSED)
     }
   while (!strstr (log, "Initialization complete"))
     {
+      bool runs = server_runs ();
+      ssize_t size = pread (fd, log, sizeof log - 1, 0);
+      CHECK (size >= 0);
+      log[size] = 0;
+      if (strstr (log, "already running"))
+	{
+	  SKIP ("Another cygserver is running");
+	}
+      CHECK (runs);
       sleep_ms (5);
-      CHECK (server_runs ());
-      CHECK (pread (fd, log, sizeof log - 1, 0) >= 0);
     }
   close (fd);
 #endif
