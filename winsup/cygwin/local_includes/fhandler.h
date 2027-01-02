@@ -2727,6 +2727,7 @@ class fhandler_pty_slave: public fhandler_pty_common
   static void transfer_input (tty::xfer_dir dir, HANDLE from, tty *ttyp,
 			      HANDLE input_available_event,
 			      HANDLE input_transferred_to_cyg);
+  static void wait_for_line_edit (HANDLE input_transferred_to_cyg);
   HANDLE get_input_available_event (void) { return input_available_event; }
   bool pcon_activated (void) { return get_ttyp ()->pcon_activated; }
   void get_duplicated_handle_set (handle_set_t *p);
@@ -2764,6 +2765,7 @@ public:
     HANDLE to_master;
     HANDLE from_slave_nat;
     HANDLE input_transferred_to_cyg;
+    HANDLE input_mutex;
     HANDLE output_mutex;
     tty *ttyp;
     fhandler_pty_master *master;

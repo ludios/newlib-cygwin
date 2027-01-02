@@ -500,6 +500,37 @@ TEST (typed_ahead, 40,
 	NULL);
 }
 
+/* Write so much that the program only just gets rid of it while the terminal
+   doesn't read: less than two pipes of 128 KB and a buffer of 32 KB. */
+static void
+fill_and_read_line (void)
+{
+  FILE *f = fopen ("file", "w");
+  CHECK (f);
+  for (int i = 0; i < 5000; i++)
+    {
+      fprintf (f, "%048d\r\n", i);
+    }
+  CHECK (fclose (f) == 0);
+  run_cmd ("echo ready& type file");
+  read_line ();
+}
+
+FIX (key_while_ending, 60,
+     "a terminal can write a key before it reads the end of the output")
+{
+  for (int pcon = 0; pcon < 2; pcon++)
+    {
+      start_terminal (&terminal, fill_and_read_line, pcon);
+      expect (&terminal, "ready");
+      write_keys (&terminal, "mo");
+      sleep_ms (1000);	/* Now Cygwin moves these keys to the next program. */
+      CHECK (ends (start_thread (write_all_keys, "re\r"), 10000));
+      expect (&terminal, "own=more");
+      finish (&terminal);
+    }
+}
+
 /* Wait until the terminal has created the file "go". */
 static void
 wait_for_file (void)

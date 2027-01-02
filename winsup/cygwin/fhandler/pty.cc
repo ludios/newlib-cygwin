@@ -690,7 +690,10 @@ fhandler_pty_master::flush_to_slave ()
 {
   WaitForSingleObject (input_mutex, mutex_timeout);
   if (get_readahead_valid () && !(get_ttyp ()->ti.c_lflag & ICANON))
-    accept_input ();
+    {
+      apply_line_edit_to_transferred_input ();
+      accept_input ();
+    }
   ReleaseMutex (input_mutex);
 }
 
@@ -705,6 +708,7 @@ fhandler_pty_master::discard_input ()
   while (::bytes_available (bytes_in_pipe, from_master) && bytes_in_pipe)
     ReadFile (from_master, buf, sizeof(buf), &n, NULL);
   ResetEvent (input_available_event);
+  ResetEvent (input_transferred_to_cyg);
   if (!get_ttyp ()->pcon_activated)
     while (::bytes_available (bytes_in_pipe, from_master_nat) && bytes_in_pipe)
       ReadFile (from_master_nat, buf, sizeof(buf), &n, NULL);
@@ -1684,6 +1688,7 @@ fhandler_pty_slave::mask_switch_to_nat_pipe (bool mask, bool xfer)
   bool need_mutex = mask || xfer;
   if (need_mutex)
     WaitForSingleObject (input_mutex, mutex_timeout);
+  bool transferred = false;
   char name[MAX_PATH];
   shared_name (name, TTY_SLAVE_READING, get_minor ());
   HANDLE masked = OpenEvent (READ_CONTROL, FALSE, name);
@@ -1710,6 +1715,7 @@ fhandler_pty_slave::mask_switch_to_nat_pipe (bool mask, bool xfer)
 	  transfer_input (tty::to_cyg, get_handle_nat (), get_ttyp (),
 			  input_available_event, input_transferred_to_cyg);
 	  release_attach_mutex ();
+	  transferred = true;
 	}
       else if (!mask && get_ttyp ()->pty_input_state_eq (tty::to_cyg))
 	{
@@ -1721,6 +1727,8 @@ fhandler_pty_slave::mask_switch_to_nat_pipe (bool mask, bool xfer)
     }
   if (need_mutex)
     ReleaseMutex (input_mutex);
+  if (transferred)
+    wait_for_line_edit (input_transferred_to_cyg);
 }
 
 /* Return true when the non-cygwin app is reading the input. */
@@ -2833,6 +2841,7 @@ fhandler_pty_master::write (const void *ptr, size_t len)
 
       DWORD n;
       WaitForSingleObject (input_mutex, mutex_timeout);
+      apply_line_edit_to_transferred_input ();
       len = 0;
       for (size_t i = 0; i < orig_len; i++)
 	{
@@ -3038,6 +3047,7 @@ fhandler_pty_master::write (const void *ptr, size_t len)
   /* The code path reaches here when pseudo console is not activated
      or cygwin process is foreground even though pseudo console is
      activated. */
+  apply_line_edit_to_transferred_input ();
   size_t n = len;
   if (!(ti.c_lflag & ICANON) && get_ttyp ()->pty_input_state == tty::to_cyg)
     {
@@ -3423,23 +3433,37 @@ reply:
   return 0;
 }
 
+/* If transfer_input() has put input into the cyg pipe, apply line_edit() to it.
+   The caller owns input_mutex, and has to call this before it writes to the cyg
+   pipe, so that the input doesn't get mixed. */
 void
 fhandler_pty_master::apply_line_edit_to_transferred_input ()
 {
-  /* cyg pipe is fhandler_pty_common::pipesize (128K) depth, so memory
-     allocated by w_get() (128K) is enough here. */
+  if (!IsEventSignalled (input_transferred_to_cyg))
+    return;
+
   tmp_pathbuf tp;
   char *buf = (char *) tp.w_get ();
-  DWORD n;
-  ReadFile (from_master, buf, NT_MAX_PATH * 2, &n, NULL);
-  char *p = buf;
-  while (n)
+  DWORD left, n;
+  if (!PeekNamedPipe (from_master, NULL, 0, NULL, &left, NULL))
+    left = 0;
+  /* line_edit() writes to the same pipe, so don't read more than there was.  If
+     there was a Ctrl-C, discard_input() has discarded the rest. */
+  while (left && IsEventSignalled (input_transferred_to_cyg)
+	 && ReadFile (from_master, buf, MIN (left, NT_MAX_PATH * sizeof (WCHAR)),
+		      &n, NULL) && n)
     {
-      ssize_t ret;
-      line_edit (p, n, get_ttyp ()->ti, &ret);
-      n -= ret;
-      p += ret;
+      left -= n;
+      char *p = buf;
+      while (n)
+	{
+	  ssize_t ret;
+	  line_edit (p, n, get_ttyp ()->ti, &ret);
+	  n -= ret;
+	  p += ret;
+	}
     }
+  ResetEvent (input_transferred_to_cyg);
 }
 
 static DWORD
@@ -3671,8 +3695,13 @@ wait_event:
 	  ResetEvent (ov.hEvent);
 	  break;
 	case WAIT_OBJECT_0 + 1:
-	  p->master->apply_line_edit_to_transferred_input ();
-	  ResetEvent (p->input_transferred_to_cyg);
+	  /* Who owns the mutex might wait until this thread has made space for
+	     more output, so don't wait for long. */
+	  if (WaitForSingleObject (p->input_mutex, 10) != WAIT_TIMEOUT)
+	    {
+	      p->master->apply_line_edit_to_transferred_input ();
+	      ReleaseMutex (p->input_mutex);
+	    }
 	  goto wait_event;
 	default:
 	  /* Not expected to happen */
@@ -4740,6 +4769,7 @@ fhandler_pty_master::get_master_fwd_thread_param (master_fwd_thread_param_t *p)
 {
   p->to_master = to_master;
   p->from_slave_nat = from_slave_nat;
+  p->input_mutex = input_mutex;
   p->output_mutex = output_mutex;
   p->ttyp = get_ttyp ();
   p->input_transferred_to_cyg = input_transferred_to_cyg;
@@ -4950,17 +4980,28 @@ fhandler_pty_slave::transfer_input (tty::xfer_dir dir, HANDLE from, tty *ttyp,
   /* Fix input_available_event which indicates availability in cyg pipe. */
   if (dir == tty::to_nat) /* all data is transfered to nat pipe,
 			     so no data available in cyg pipe. */
-    ResetEvent (input_available_event);
-  else if (transfered) /* There is data transfered to cyg pipe. */
     {
-      SetEvent (input_transferred_to_cyg);
-      /* Wait for line_edit() to be applied to the data in the cyg pipe.
-	 Holding input mutex while waiting here is necessary to
-	 prevent mixing transferred input and new master::write() input. */
-      while (IsEventSignalled (input_transferred_to_cyg))
-	yield ();
+      ResetEvent (input_available_event);
+      ResetEvent (input_transferred_to_cyg);
     }
+  else if (transfered) /* There is data transfered to cyg pipe. */
+    /* The master applies line_edit() to it, see wait_for_line_edit(). */
+    SetEvent (input_transferred_to_cyg);
   ttyp->discard_input = false;
+}
+
+/* After transfer_input() to the cyg pipe, wait until the master has applied
+   line_edit() to the data, so that it can be read.  The caller must have released
+   its mutexes, because the master needs them.  master_fwd_thread does it, unless
+   the terminal doesn't read and the thread waits for space.  Then the next
+   master::write() does, so don't wait for long. */
+void
+fhandler_pty_slave::wait_for_line_edit (HANDLE input_transferred_to_cyg)
+{
+  ULONGLONG deadline = GetTickCount64 () + 500;
+  while (IsEventSignalled (input_transferred_to_cyg)
+	 && GetTickCount64 () < deadline)
+    yield ();
 }
 
 void
@@ -5043,6 +5084,7 @@ fhandler_pty_slave::cleanup_for_non_cygwin_app (handle_set_t *p, tty *ttyp,
 						bool stdin_is_ptys,
 						DWORD force_switch_to)
 {
+  bool transferred = false;
   ttyp->wait_fwd ();
   WaitForSingleObject (p->pipe_sw_mutex, INFINITE);
   WaitForSingleObject (p->input_mutex, mutex_timeout);
@@ -5057,6 +5099,7 @@ fhandler_pty_slave::cleanup_for_non_cygwin_app (handle_set_t *p, tty *ttyp,
 			  p->input_available_event,
 			  p->input_transferred_to_cyg);
 	  release_attach_mutex ();
+	  transferred = true;
 	}
     }
   ReleaseMutex (p->input_mutex);
@@ -5065,6 +5108,8 @@ fhandler_pty_slave::cleanup_for_non_cygwin_app (handle_set_t *p, tty *ttyp,
   else
     hand_over_only (ttyp, force_switch_to);
   ReleaseMutex (p->pipe_sw_mutex);
+  if (transferred)
+    wait_for_line_edit (p->input_transferred_to_cyg);
 }
 
 void
@@ -5072,6 +5117,7 @@ fhandler_pty_slave::setpgid_aux (pid_t pid)
 {
   reset_switch_to_nat_pipe ();
 
+  bool transferred = false;
   WaitForSingleObject (pipe_sw_mutex, INFINITE);
   WaitForSingleObject (input_mutex, mutex_timeout);
   bool was_nat_fg = get_ttyp ()->nat_fg (tc ()->pgid);
@@ -5107,9 +5153,12 @@ fhandler_pty_slave::setpgid_aux (pid_t pid)
 	resume_from_temporarily_attach (state);
       else
 	release_attach_mutex ();
+      transferred = true;
     }
   ReleaseMutex (input_mutex);
   ReleaseMutex (pipe_sw_mutex);
+  if (transferred)
+    wait_for_line_edit (input_transferred_to_cyg);
 }
 
 bool
@@ -5222,6 +5271,7 @@ fhandler_pty_slave::replace_nat_handles (HANDLE new_input, HANDLE new_output)
 void
 fhandler_pty_slave::fixup_input_state_for_cygwin_app ()
 {
+  bool transferred = false;
   DWORD wait = WaitForSingleObject (input_mutex, mutex_timeout);
   if (wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED_0)
     {
@@ -5238,9 +5288,12 @@ fhandler_pty_slave::fixup_input_state_for_cygwin_app ()
 	  transfer_input (tty::to_cyg, get_handle_nat (), get_ttyp (),
 			  input_available_event, input_transferred_to_cyg);
 	  release_attach_mutex ();
+	  transferred = true;
 	}
       else
 	termios_printf ("input fixup attach wait returned %u", wait);
     }
   ReleaseMutex (input_mutex);
+  if (transferred)
+    wait_for_line_edit (input_transferred_to_cyg);
 }
