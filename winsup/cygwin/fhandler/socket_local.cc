@@ -902,16 +902,11 @@ fhandler_socket_local::af_local_set_no_getpeereid ()
 void
 fhandler_socket_local::af_local_set_cred ()
 {
-  struct sockaddr_in sin;
-  int len = sizeof sin;
-
   sec_pid = getpid ();
   sec_uid = geteuid ();
   sec_gid = getegid ();
   sec_peer_pid = (pid_t) 0;
-  if (!user_proof
-      && (::getsockname (get_socket (), (struct sockaddr *) &sin, &len)
-	  || !prove_user (sin.sin_port, 0)))
+  if (!user_proof)
     sec_pid = 0;
 }
 
@@ -1382,6 +1377,15 @@ fhandler_socket_local::connect (const struct sockaddr *name, int namelen)
 int
 fhandler_socket_local::listen (int backlog)
 {
+  struct sockaddr_in own;
+  int own_len = sizeof own;
+
+  /* As soon as it listens, a client might look for this. */
+  if (get_socket_type () == SOCK_STREAM && connect_state () == unconnected
+      && !user_proof
+      && !::getsockname (get_socket (), (struct sockaddr *) &own, &own_len))
+    prove_user (own.sin_port, 0);
+
   int res = ::listen (get_socket (), backlog);
   if (res && WSAGetLastError () == WSAEINVAL)
     {
