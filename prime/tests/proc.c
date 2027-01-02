@@ -36,21 +36,6 @@ wait_for_signals (void *arg UNUSED)
     }
 }
 
-/* Return whether SIGKILL ends a child within 3 s. */
-static bool
-can_be_killed (pid_t child)
-{
-  int status;
-  pid_t ended = 0;
-  CHECK (kill (child, SIGKILL) == 0);
-  for (int i = 0; i < 300 && ended == 0; i++)
-    {
-      sleep_ms (10);
-      ended = waitpid (child, &status, WNOHANG);
-    }
-  return ended == child && WIFSIGNALED (status) && WTERMSIG (status) == SIGKILL;
-}
-
 /* Cygwin keeps the names of open files in a heap of its own.  If something
    writes beyond a block there, or frees one twice, either a name is wrong, or
    this process ends. */

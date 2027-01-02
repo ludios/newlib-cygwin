@@ -266,6 +266,21 @@ succeeds (pid_t pid)
   return WIFEXITED (status) && WEXITSTATUS (status) == 0;
 }
 
+/* Return whether SIGKILL ends a child within 3 s. */
+static inline bool
+can_be_killed (pid_t child)
+{
+  int status;
+  pid_t ended = 0;
+  CHECK (kill (child, SIGKILL) == 0);
+  for (int i = 0; i < 300 && ended == 0; i++)
+    {
+      sleep_ms (10);
+      ended = waitpid (child, &status, WNOHANG);
+    }
+  return ended == child && WIFSIGNALED (status) && WTERMSIG (status) == SIGKILL;
+}
+
 static inline pthread_t
 start_thread (void *(*run) (void *), void *arg)
 {
