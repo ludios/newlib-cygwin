@@ -2171,7 +2171,17 @@ fhandler_pty_slave::tcflush (int queue)
       pipe_request req = { FLUSH_INPUT, GetCurrentProcessId () };
       pipe_reply repl;
       DWORD n;
+      DWORD res = WaitForSingleObject (input_mutex, MIN (mutex_timeout, 1000));
       CallNamedPipe (pipe, &req, sizeof req, &repl, sizeof repl, &n, 500);
+      /* If the master hasn't applied line_edit() to transferred input yet,
+	 discard it as it is. */
+      if (IsEventSignalled (input_transferred_to_cyg))
+	{
+	  ResetEvent (input_transferred_to_cyg);
+	  SetEvent (input_available_event);
+	}
+      if (res != WAIT_TIMEOUT)
+	ReleaseMutex (input_mutex);
       size_t len = UINT_MAX;
       read (NULL, len);
       ret = ((int) len) >= 0 ? 0 : -1;
@@ -3513,6 +3523,7 @@ fhandler_pty_master::apply_line_edit_to_transferred_input ()
 	}
     }
   ResetEvent (input_transferred_to_cyg);
+  get_ttyp ()->discard_input = false;
 }
 
 static DWORD

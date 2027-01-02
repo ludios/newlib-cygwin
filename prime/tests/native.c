@@ -503,7 +503,7 @@ TEST (typed_ahead, 40,
 /* Write so much that the program only just gets rid of it while the terminal
    doesn't read: less than two pipes of 128 KB and a buffer of 32 KB. */
 static void
-fill_and_read_line (void)
+write_file (void)
 {
   FILE *f = fopen ("file", "w");
   CHECK (f);
@@ -512,6 +512,12 @@ fill_and_read_line (void)
       fprintf (f, "%048d\r\n", i);
     }
   CHECK (fclose (f) == 0);
+}
+
+static void
+fill_and_read_line (void)
+{
+  write_file ();
   run_cmd ("echo ready& type file");
   read_line ();
 }
@@ -527,6 +533,32 @@ FIX (key_while_ending, 60,
       sleep_ms (1000);	/* Now Cygwin moves these keys to the next program. */
       CHECK (ends (start_thread (write_all_keys, "re\r"), 10000));
       expect (&terminal, "own=more");
+      finish (&terminal);
+    }
+}
+
+static void
+fill_flush_and_read_line (void)
+{
+  write_file ();
+  run_cmd ("echo ready& type file");
+  CHECK (tcflush (0, TCIFLUSH) == 0);
+  say ("flushed");
+  read_line ();
+}
+
+FIX (flush_typed_ahead, 60,
+     "tcflush() discards what a Windows program didn't read")
+{
+  for (int pcon = 0; pcon < 2; pcon++)
+    {
+      start_terminal (&terminal, fill_flush_and_read_line, pcon);
+      expect (&terminal, "ready");
+      write_keys (&terminal, "old\r");
+      sleep_ms (2000);	/* The terminal doesn't read until tcflush() ends. */
+      expect (&terminal, "flushed");
+      write_keys (&terminal, "new\r");
+      expect (&terminal, "own=new");
       finish (&terminal);
     }
 }
