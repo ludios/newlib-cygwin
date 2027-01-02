@@ -4798,7 +4798,8 @@ fhandler_pty_master::get_master_thread_param (master_thread_param_t *p)
   p->to_slave = get_output_handle ();
   p->master_ctl = master_ctl;
   p->input_available_event = input_available_event;
-  p->master = this;
+  /* This fhandler can be closed before its duplicates are. */
+  p->master = (fhandler_pty_master *) (archetype ?: this);
   SetEvent (thread_param_copied_event);
 }
 
@@ -4811,7 +4812,8 @@ fhandler_pty_master::get_master_fwd_thread_param (master_fwd_thread_param_t *p)
   p->output_mutex = output_mutex;
   p->ttyp = get_ttyp ();
   p->input_transferred_to_cyg = input_transferred_to_cyg;
-  p->master = this;
+  /* This fhandler can be closed before its duplicates are. */
+  p->master = (fhandler_pty_master *) (archetype ?: this);
   SetEvent (thread_param_copied_event);
 }
 

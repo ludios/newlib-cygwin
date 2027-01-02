@@ -1162,6 +1162,18 @@ FIX (nonblocking_paste, 20,
   CHECK (!readable (slave, 100));
 }
 
+
+FIX (line_of_copies, 10, "the copies of a master edit the same line")
+{
+  open_pty ();
+  type ("on");
+  int copy = dup (master);
+  CHECK (close (master) == 0);
+  master = copy;
+  type ("e\n");
+  check_read (slave, "one\n");
+}
+
 /* ---- Invalid pointers ---- */
 
 FIX (invalid_read, 10,

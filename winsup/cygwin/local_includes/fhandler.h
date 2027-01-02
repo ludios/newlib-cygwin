@@ -2778,6 +2778,18 @@ public:
     fhandler_pty_master *master;
   };
 private:
+  /* All duplicates share the line that is being edited.  The threads of the
+     master edit it, too. */
+  struct rabuf_t &line ()
+  {
+    return archetype ? ((fhandler_pty_master *) archetype.get ())->ra : ra;
+  }
+  char *&rabuf () { return line ().rabuf; }
+  size_t &ralen () { return line ().ralen; }
+  size_t &raixget () { return line ().raixget; }
+  size_t &raixput () { return line ().raixput; }
+  size_t &rabuflen () { return line ().rabuflen; }
+
   int pktmode;			// non-zero if pty in a packet mode.
   HANDLE master_ctl;		// Control socket for handle duplication
   cygthread *master_thread;	// Master control thread
