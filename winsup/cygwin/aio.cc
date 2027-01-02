@@ -152,54 +152,46 @@ aionotify_on_pthread (struct sigevent *evp)
 }
 
 static void
-aionotify (struct aiocb *aio)
+aiosendevent (struct sigevent *evp)
 {
   siginfo_t si = {0};
   si.si_code = SI_ASYNCIO;
 
-  /* If signal notification wanted, send AIO-complete signal */
-  switch (aio->aio_sigevent.sigev_notify) {
+  switch (evp->sigev_notify) {
   case SIGEV_NONE:
     break;
 
   case SIGEV_SIGNAL:
-    si.si_signo = aio->aio_sigevent.sigev_signo;
-    si.si_value = aio->aio_sigevent.sigev_value;
+    si.si_signo = evp->sigev_signo;
+    si.si_value = evp->sigev_value;
     if (si.si_signo)
       sig_send (myself, si);
     break;
 
   case SIGEV_THREAD:
-    aionotify_on_pthread (&aio->aio_sigevent);
+    aionotify_on_pthread (evp);
     break;
   }
+}
 
-  /* If this op is on LIO list and is last op, send LIO-complete signal */
-  if (aio->aio_liocb)
+static void
+lionotify (struct __liocb *lio)
+{ /* An op of this LIO list is complete; notify and clean up if it's the last */
+  if (lio && 1 == InterlockedExchangeAdd (&lio->lio_count, -1))
     {
-      if (1 == InterlockedExchangeAdd (&aio->aio_liocb->lio_count, -1))
-        {
-          /* LIO's count has decremented to zero */
-          switch (aio->aio_liocb->lio_sigevent->sigev_notify) {
-          case SIGEV_NONE:
-            break;
-
-          case SIGEV_SIGNAL:
-            si.si_signo = aio->aio_liocb->lio_sigevent->sigev_signo;
-            si.si_value = aio->aio_liocb->lio_sigevent->sigev_value;
-            if (si.si_signo)
-              sig_send (myself, si);
-            break;
-
-          case SIGEV_THREAD:
-            aionotify_on_pthread (aio->aio_liocb->lio_sigevent);
-            break;
-          }
-
-          free (aio->aio_liocb);
-          aio->aio_liocb = NULL;
-        }
+      aiosendevent (lio->lio_sigevent);
+      free (lio);
     }
+}
+
+static void
+aionotify (struct aiocb *aio)
+{
+  struct __liocb *lio = aio->aio_liocb;
+
+  /* If signal notification wanted, send AIO-complete signal */
+  aiosendevent (&aio->aio_sigevent);
+  lionotify (lio);
 }
 
 static DWORD __attribute__ ((noreturn))
@@ -577,8 +569,6 @@ aio_cancel (int fildes, struct aiocb *aio)
 {
   int           aiocount = 0;
   struct aiocb *ptr;
-  siginfo_t     si = {0};
-  si.si_code = SI_ASYNCIO;
 
   /* Note 'aio' is allowed to be NULL here; it's used as a wildcard */
 restart:
@@ -595,21 +585,7 @@ restart:
           ptr->aio_rbytes = -1;
 
           /* If signal notification wanted, send AIO-canceled signal */
-          switch (ptr->aio_sigevent.sigev_notify) {
-          case SIGEV_NONE:
-            break;
-
-          case SIGEV_SIGNAL:
-            si.si_signo = ptr->aio_sigevent.sigev_signo;
-            si.si_value = ptr->aio_sigevent.sigev_value;
-            if (si.si_signo)
-              sig_send (myself, si);
-            break;
-
-          case SIGEV_THREAD:
-            aionotify_on_pthread (&ptr->aio_sigevent);
-            break;
-          }
+          aionotify (ptr);
 
           ++aiocount;
           goto restart;
@@ -686,8 +662,8 @@ aio_fsync (int mode, struct aiocb *aio)
   return aio->aio_rbytes;
 }
 
-int
-aio_read (struct aiocb *aio)
+static int
+lio_read (struct aiocb *aio, struct __liocb *lio)
 {
   ssize_t       res = 0;
 
@@ -704,6 +680,7 @@ aio_read (struct aiocb *aio)
       return -1;
     }
 
+  aio->aio_liocb = lio;
   aio->aio_lio_opcode = LIO_READ;
   aio->aio_errno = EINPROGRESS;
   aio->aio_rbytes = -1;
@@ -739,6 +716,12 @@ aio_read (struct aiocb *aio)
     }
 
   return res < 0 ? (int) res : 0; /* return 0 on success */
+}
+
+int
+aio_read (struct aiocb *aio)
+{
+  return lio_read (aio, NULL);
 }
 
 ssize_t
@@ -876,8 +859,8 @@ aio_suspend (const struct aiocb *const aiolist[],
     return 0;
 }
 
-int
-aio_write (struct aiocb *aio)
+static int
+lio_write (struct aiocb *aio, struct __liocb *lio)
 {
   ssize_t       res = 0;
 
@@ -894,6 +877,7 @@ aio_write (struct aiocb *aio)
       return -1;
     }
 
+  aio->aio_liocb = lio;
   aio->aio_lio_opcode = LIO_WRITE;
   aio->aio_errno = EINPROGRESS;
   aio->aio_rbytes = -1;
@@ -935,6 +919,12 @@ aio_write (struct aiocb *aio)
 }
 
 int
+aio_write (struct aiocb *aio)
+{
+  return lio_write (aio, NULL);
+}
+
+int
 lio_listio (int mode, struct aiocb *__restrict const aiolist[__restrict_arr],
             int nent, struct sigevent *__restrict sig)
 {
@@ -952,15 +942,19 @@ lio_listio (int mode, struct aiocb *__restrict const aiolist[__restrict_arr],
 
   if (sig && nent && mode == LIO_NOWAIT)
     {
-      lio = (struct __liocb *) malloc (sizeof (struct __liocb));
+      /* The caller's sigevent may be gone when the last op completes */
+      lio = (struct __liocb *) malloc (sizeof (struct __liocb) + sizeof *sig);
       if (!lio)
         {
           set_errno (ENOMEM);
           return -1;
         }
 
-      lio->lio_count = nent;
-      lio->lio_sigevent = sig;
+      /* One more for this function, as the first ops may complete before the
+       * last ones are launched */
+      lio->lio_count = nent + 1;
+      lio->lio_sigevent = (struct sigevent *) (lio + 1);
+      *lio->lio_sigevent = *sig;
     }
   else
     lio = NULL;
@@ -971,26 +965,25 @@ lio_listio (int mode, struct aiocb *__restrict const aiolist[__restrict_arr],
       aio = (struct aiocb *) aiolist[i];
       if (!aio)
         {
-          if (lio)
-            InterlockedDecrement (&lio->lio_count);
+          lionotify (lio);
           continue;
         }
 
-      aio->aio_liocb = lio;
       switch (aio->aio_lio_opcode)
         {
           case LIO_NOP:
-            if (lio)
-              InterlockedDecrement (&lio->lio_count);
+            lionotify (lio);
             continue;
 
           case LIO_READ:
-            aio_read (aio);
+            if (lio_read (aio, lio))
+              lionotify (lio);
             ++aiocount;
             continue;
 
           case LIO_WRITE:
-            aio_write (aio);
+            if (lio_write (aio, lio))
+              lionotify (lio);
             ++aiocount;
             continue;
 
@@ -998,11 +991,11 @@ lio_listio (int mode, struct aiocb *__restrict const aiolist[__restrict_arr],
             break;
         }
 
-      if (lio)
-        InterlockedDecrement (&lio->lio_count);
+      lionotify (lio);
       aio->aio_errno = EINVAL;
       aio->aio_rbytes = -1;
     }
+  lionotify (lio);
 
   /* mode is LIO_NOWAIT so return some kind of answer immediately */
   if (mode == LIO_NOWAIT)

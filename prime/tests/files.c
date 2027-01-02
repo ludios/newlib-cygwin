@@ -208,6 +208,44 @@ FIX (aio_append, 20, "aio_write() appends with O_APPEND")
   CHECK (signals == 1);
 }
 
+FIX (aio_list, 20, "lio_listio() notifies when all of the list is done")
+{
+  char data[3];
+  int fds[2];
+  CHECK (pipe (fds) == 0);
+  int fd = open ("file", O_RDWR | O_CREAT | O_APPEND, 0600);
+  struct aiocb
+    write_now = { .aio_fildes = fd, .aio_buf = "abc", .aio_nbytes = 3,
+		  .aio_lio_opcode = LIO_WRITE },
+    nothing = { .aio_lio_opcode = LIO_NOP },
+    read_later = { .aio_fildes = fds[0], .aio_buf = data, .aio_nbytes = 3,
+		   .aio_lio_opcode = LIO_READ };
+  write_now.aio_sigevent.sigev_notify = SIGEV_NONE;
+  read_later.aio_sigevent.sigev_notify = SIGEV_NONE;
+  struct sigevent event = { .sigev_notify = SIGEV_SIGNAL,
+			    .sigev_signo = SIGUSR1 };
+  struct aiocb *list[] = { &write_now, &nothing, NULL, &read_later };
+  handle_signal (SIGUSR1, count_signal, SA_RESTART);
+
+  CHECK (lio_listio (LIO_NOWAIT, list, 3, &event) == 0);
+  while (signals == 0)
+    {
+      sleep_ms (1);
+    }
+
+  CHECK (lio_listio (LIO_NOWAIT, list + 1, 3, &event) == 0);
+  /* lio_listio() doesn't need it anymore.  SIGUSR2 would end the test. */
+  event.sigev_signo = SIGUSR2;
+  sleep_ms (200);
+  CHECK (signals == 1);
+  CHECK (write (fds[1], "abc", 3) == 3);
+  while (signals == 1)
+    {
+      sleep_ms (1);
+    }
+  CHECK (aio_error (&read_later) == 0 && aio_return (&read_later) == 3);
+}
+
 /*** Lengths of 4 GB and more ***/
 
 /* Return the address of that much memory.  It's the same 16 MB again and again,
