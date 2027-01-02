@@ -461,8 +461,10 @@ fhandler_pty_slave::req_fixup_pcon_state (void)
 					 is just for transfer input */
   get_ttyp ()->pcon_start = true;
   get_ttyp ()->pcon_start_pid = myself->pid;
-  WriteFile (get_output_handle (), "\033[6n", 4, &n, NULL);
+  /* If the pipe is full, WriteFile() waits until the terminal reads, and that
+     might need the mutex first, in order to write a key. */
   ReleaseMutex (input_mutex);
+  WriteFile (get_output_handle (), "\033[6n", 4, &n, NULL);
   deadline = GetTickCount64 () + 3000;
   while (get_ttyp ()->pcon_start_pid && GetTickCount64 () <= deadline)
     /* wait for completion of fixing-up in master::write(). */
@@ -4170,8 +4172,9 @@ fhandler_pty_slave::setup_pseudoconsole ()
 	  get_ttyp ()->req_fixup_pcon_cur_pos = true;
 	  get_ttyp ()->pcon_start = true;
 	  get_ttyp ()->pcon_start_pid = myself->pid;
-	  WriteFile (get_output_handle (), "\033[6n", 4, &n, NULL);
+	  /* Not while writing, see req_fixup_pcon_state(). */
 	  ReleaseMutex (input_mutex);
+	  WriteFile (get_output_handle (), "\033[6n", 4, &n, NULL);
 	  while (get_ttyp ()->pcon_start_pid)
 	    /* wait for completion of transfer_input() in master::write(). */
 	    Sleep (1);
@@ -4679,8 +4682,9 @@ fhandler_pty_slave::term_has_pcon_cap (const WCHAR *env)
   get_ttyp ()->pcon_activated = true;
   /* pcon_start will be cleared in master write() when CSI6n is responded. */
   get_ttyp ()->pcon_start = true;
-  WriteFile (get_output_handle (), "\033[6n", 4, &n, NULL);
+  /* Not while writing, see req_fixup_pcon_state(). */
   ReleaseMutex (input_mutex);
+  WriteFile (get_output_handle (), "\033[6n", 4, &n, NULL);
   p = buf;
   len = sizeof (buf) - 1;
   do

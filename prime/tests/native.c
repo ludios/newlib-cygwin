@@ -531,7 +531,7 @@ FIX (key_while_ending, 60,
     }
 }
 
-/* Wait until the terminal has created the file "go". */
+/* Wait until somebody has created the file "go". */
 static void
 wait_for_file (void)
 {
@@ -539,6 +539,31 @@ wait_for_file (void)
     {
       sleep_ms (1);
     }
+}
+
+static void
+fill_and_start_cmd (void)
+{
+  static char output[10000];
+  memset (output, 'o', sizeof output);
+  set_nonblocking (1, true);
+  while (write (1, output, sizeof output) > 0)
+    {
+    }
+  set_nonblocking (1, false);
+  CHECK (creat ("go", 0600) >= 0);
+  run_cmd ("echo two");
+}
+
+FIX (key_while_starting, 40,
+     "a terminal can write a key before a Windows program asks for the cursor")
+{
+  start_terminal (&terminal, fill_and_start_cmd, true);
+  wait_for_file ();
+  sleep_ms (2000);	/* Now Cygwin waits for space for its question. */
+  CHECK (ends (start_thread (write_all_keys, "k"), 10000));
+  expect (&terminal, "two");
+  finish (&terminal);
 }
 
 /* Read a line while a Windows program waits for one, too. */
