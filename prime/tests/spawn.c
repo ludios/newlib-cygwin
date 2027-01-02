@@ -149,4 +149,99 @@ FIX (not_in_path, 10, "spawnlp() doesn't look for a program in the current"
   CHECK (spawnlpe (_P_WAIT, "program", "program", NULL, environ) == 7 << 8);
 }
 
+/* Run a batch file with up to 9 arguments, and check what it prints. */
+static void __attribute__ ((sentinel))
+check_batch (const char *name, const char *expected, ...)
+{
+  char *args[11] = { (char *) name }, output[1000] = "";
+  int fds[2], count = 1;
+  size_t length = 0;
+  ssize_t n;
+  va_list ap;
+
+  va_start (ap, expected);
+  while ((args[count] = va_arg (ap, char *)))
+    {
+      count++;
+    }
+  va_end (ap);
+  CHECK (pipe2 (fds, O_CLOEXEC) == 0);
+  pid_t pid = fork ();
+  CHECK (pid >= 0);
+  if (pid == 0)
+    {
+      dup2 (fds[1], 1);
+      execv (name, args);
+      _exit (1);
+    }
+  CHECK (close (fds[1]) == 0);
+  while ((n = read (fds[0], output + length, sizeof output - 1 - length)) > 0)
+    {
+      length += n;
+    }
+  CHECK (close (fds[0]) == 0);
+  CHECK (succeeds (pid));
+  output[strcspn (output, "\r\n")] = '\0';
+  if (strcmp (output, expected) != 0)
+    {
+      fprintf (stderr, "        %s printed: %s\n        expected: %s\n", name,
+	       output, expected);
+      _exit (FAILED);
+    }
+}
+
+/* Create a batch file that prints its arguments. */
+static void
+write_batch (const char *name)
+{
+  char path[MAX_PATH], text[MAX_PATH + 30];
+  CHECK (cygwin_conv_path (CCP_POSIX_TO_WIN_A, "/bin/printf.exe", path,
+			   sizeof path) == 0);
+  snprintf (text, sizeof text, "@\"%s\" \"[%%%%s]\" %%*\r\n", path);
+  write_program (name, text);
+}
+
+FIX (batch_arguments, 20, "cmd.exe doesn't run a part of an argument")
+{
+  write_batch ("print.cmd");
+  check_batch ("./print.cmd", "[a&echo>created][b|c][<][(x)][^]",
+	       "a&echo>created", "b|c", "<", "(x)", "^", NULL);
+  check_batch ("./print.cmd", "[say \"a & echo > created\"][\"][&echo>created]",
+	       "say \"a & echo > created\"", "\"", "&echo>created", NULL);
+  check_batch ("./print.cmd", "[\\\"&echo>created\\][a b\\][c]",
+	       "\\\"&echo>created\\", "a b\\", "c", NULL);
+  check_batch ("./print.cmd", "[%PATH%][100%][%][a b%cd%%]",
+	       "%PATH%", "100%", "%", "a b%cd%%", NULL);
+  /* cmd.exe ignores carriage returns. */
+  check_batch ("./print.cmd", "[a\\][\\\" b][]", "a\\\r", "\\\r\" b\r", "\r",
+	       NULL);
+  CHECK (access ("created", F_OK) == -1);
+
+  CHECK (spawnl (_P_WAIT, "./print.cmd", "print.cmd", "a\nb", NULL) == -1);
+  CHECK (errno == EINVAL);
+}
+
+FIX (batch_name, 10, "cmd.exe doesn't run a part of a batch file's name")
+{
+  CHECK (mkdir ("a b", 0755) == 0);
+  write_batch ("a b/print.bat");
+  check_batch ("a b/print.bat", "[a][b c][d&e]", "a", "b c", "d&e", NULL);
+  CHECK (mkdir ("a&b %PATH%^(c)", 0755) == 0);
+  write_batch ("a&b %PATH%^(c)/print.bat");
+  check_batch ("a&b %PATH%^(c)/print.bat", "[a][b c]", "a", "b c", NULL);
+  CHECK (mkdir ("a&b", 0755) == 0);
+  write_batch ("a&b/print.bat");
+  check_batch ("a&b/print.bat", "[a][b c]", "a", "b c", NULL);
+}
+
+TEST (batch_options, 10, "batch files get harmless arguments without quotes")
+{
+  write_program ("echo.bat", "@echo {%1}{%2}{%3}{%4}\r\n");
+  /* To cmd.exe, "=" separates arguments.  vcvarsall.bat, for example, needs
+     that for its options. */
+  check_batch ("./echo.bat", "{--a}{b}{/c:\\d}{}", "--a=b", "/c:\\d", NULL);
+  check_batch ("./echo.bat", "{\"a b\"}{@x#y}{C:\\a\\}{\"\"}", "a b", "@x#y",
+	       "C:\\a\\", "", NULL);
+}
+
 #endif

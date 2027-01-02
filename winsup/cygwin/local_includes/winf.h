@@ -77,6 +77,8 @@ class linebuf
   void add (const char *, int);
   void add (const char *what) {add (what, strlen (what));}
   void prepend (const char *, int);
+  void add_batch_arg (const char *, bool, bool);
+  bool add_batch_args (av&, const char *);
   void finish (bool);
   bool fromargv(av&, const char *, bool);;
   operator size_t () const { return ix + 1; }
