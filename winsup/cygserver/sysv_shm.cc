@@ -724,7 +724,8 @@ shmget_existing(struct thread *td, struct shmget_args *uap, int mode, int segnum
 	td->td_retval[0] = IXSEQ_TO_IPCID(segnum, shmseg->shm_perm);
 #ifdef __CYGWIN__
 	td->td_retval[1] =
-		vm_object_duplicate(td, shmseg->shm_internal->shm_object);
+		vm_object_duplicate(td, shmseg->shm_internal->shm_object,
+				    &shmseg->shm_perm);
 #endif /* __CYGWIN__ */
 	return (0);
 }
@@ -825,7 +826,8 @@ shmget_allocate_segment(struct thread *td, struct shmget_args *uap, int mode)
 	td->td_retval[0] = shmid;
 #ifdef __CYGWIN__
 	td->td_retval[1] =
-		vm_object_duplicate(td, shmseg->shm_internal->shm_object);
+		vm_object_duplicate(td, shmseg->shm_internal->shm_object,
+				    &shmseg->shm_perm);
 #endif /* __CYGWIN__ */
 	return (0);
 }

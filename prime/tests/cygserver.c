@@ -8,6 +8,7 @@
 #include <sys/sem.h>
 #include <sys/shm.h>
 #ifdef __CYGWIN__
+#include <wchar.h>
 #include <winternl.h>
 #endif
 
@@ -752,6 +753,104 @@ FIX (exec_handles, 10, "programs don't inherit handles of shared memory")
 }
 
 /*** What cygserver allows ***/
+
+/* How a process describes itself, and a request for shmget(), as in
+   cygserver_ipc.h and cygserver_shm.h */
+struct process
+{
+  pid_t pid;
+  DWORD winpid;
+  uid_t uid;
+  gid_t gid;
+  int gid_count;
+  gid_t *gids;
+  bool is_admin;
+  void *vmspace;
+  HANDLE signal_arrived;
+};
+
+struct shmget_request
+{
+  int operation;
+  struct process process;
+  char arguments_of_others[48];
+  key_t key;
+  size_t size;
+  int flags;
+  struct process parent;
+};
+
+/* Send cygserver a request of our own, which the DLL wouldn't send.  Store the
+   reply if there is one, and return the error.
+   code: from request_code_t in cygserver.h */
+static int
+send_request (int code, const void *request, size_t size, void *reply,
+	      size_t reply_size)
+{
+  struct { size_t size; int code_or_error; } header = { size, code };
+  wchar_t installation[20], name[60];
+  DWORD done;
+  cygwin_internal (CW_GET_INSTKEY, installation);
+  swprintf (name, 60, L"\\\\.\\pipe\\cygwin-%ls-lpc", installation);
+  HANDLE pipe;
+  while ((pipe = CreateFileW (name, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+			      OPEN_EXISTING, 0, NULL)) == INVALID_HANDLE_VALUE)
+    {
+      CHECK (GetLastError () == ERROR_PIPE_BUSY);
+      WaitNamedPipeW (name, 1000);
+    }
+  CHECK (WriteFile (pipe, &header, sizeof header, &done, NULL));
+  CHECK (WriteFile (pipe, request, size, &done, NULL));
+  CHECK (ReadFile (pipe, &header, sizeof header, &done, NULL));
+  CHECK (header.size <= reply_size);
+  CHECK (header.size == 0
+	 || (ReadFile (pipe, reply, header.size, &done, NULL)
+	     && done == header.size));
+  CloseHandle (pipe);
+  return header.code_or_error;
+}
+
+/* Ask cygserver for an existing segment, as shmget() does, but return the
+   handle that it sends. */
+static HANDLE
+get_segment_handle (key_t key, bool is_admin)
+{
+  struct shmget_request request
+    = { .operation = 3, .process = { .pid = getpid (),
+				     .winpid = GetCurrentProcessId (),
+				     .is_admin = is_admin }, .key = key };
+  struct { intptr_t id; HANDLE handle; } reply;
+  CHECK (send_request (6, &request, sizeof request, &reply, sizeof reply) == 0);
+  return reply.handle;
+}
+
+/* Return whether memory can be mapped with that access, also with a duplicate
+   of the handle. */
+static bool
+can_map (HANDLE handle, DWORD access)
+{
+  HANDLE duplicate;
+  return MapViewOfFile (handle, access, 0, 0, 0)
+	 || (DuplicateHandle (GetCurrentProcess (), handle,
+			      GetCurrentProcess (), &duplicate, access, FALSE,
+			      0)
+	     && MapViewOfFile (duplicate, access, 0, 0, 0));
+}
+
+FIX (segment_handle, 10, "shmget() only gives the access that a process has")
+{
+  skip_administrator ();
+  start_server (NULL, NULL);
+  static const int modes[] = { 0600, 0400, 0200, 0 };
+  for (int i = 0; i < 4; i++)
+    {
+      int id = make_segment (make_key (), modes[i]);
+      HANDLE handle = get_segment_handle (make_key (), false);
+      CHECK (can_map (handle, FILE_MAP_READ) == (modes[i] >= 0400));
+      CHECK (can_map (handle, FILE_MAP_WRITE) == (modes[i] == 0600));
+      remove_segment (id);
+    }
+}
 
 /* What GetCurrentProcessId() reads */
 static void

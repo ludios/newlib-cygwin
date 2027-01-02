@@ -54,7 +54,8 @@ int ipcunload (void);
 
 vm_object_t _vm_pager_allocate (int, int);
 #define vm_pager_allocate(a,b,s,c,d) _vm_pager_allocate((s),(mode))
-vm_object_t vm_object_duplicate (class thread *td, vm_object_t object);
+vm_object_t vm_object_duplicate (class thread *td, vm_object_t object,
+				 struct ipc_perm *perm);
 void vm_object_deallocate (vm_object_t object);
 
 void tunable_param_init (const char *, bool);

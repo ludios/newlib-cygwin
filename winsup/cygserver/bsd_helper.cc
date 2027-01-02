@@ -220,11 +220,20 @@ SECURITY_ATTRIBUTES sec_all_nih = { sizeof (SECURITY_ATTRIBUTES),
 				    &sec_all_nih_sd,
 				    FALSE };
 
+static ACL sec_none_acl;
+static SECURITY_DESCRIPTOR sec_none_sd;
+static SECURITY_ATTRIBUTES sec_none = { sizeof (SECURITY_ATTRIBUTES),
+					&sec_none_sd,
+					FALSE };
+
 void
 securityinit ()
 {
   InitializeSecurityDescriptor (&sec_all_nih_sd, SECURITY_DESCRIPTOR_REVISION);
   SetSecurityDescriptorDacl (&sec_all_nih_sd, TRUE, 0, FALSE);
+  InitializeAcl (&sec_none_acl, sizeof sec_none_acl, ACL_REVISION);
+  InitializeSecurityDescriptor (&sec_none_sd, SECURITY_DESCRIPTOR_REVISION);
+  SetSecurityDescriptorDacl (&sec_none_sd, TRUE, &sec_none_acl, FALSE);
   init_admin_sid ();
 }
 
@@ -418,13 +427,10 @@ faulty:
 vm_object_t
 _vm_pager_allocate (int size, int shmflg)
 {
-  /* Create the file mapping object with full access for everyone.  This is
-     necessary to allow later calls to shmctl(..., IPC_SET,...) to
-     change the access rights and ownership of a shared memory region.
-     The access rights are tested at the beginning of every shm... function.
-     Note that this does not influence the actual read or write access
-     defined in a call to shmat. */
-  vm_object_t object = CreateFileMapping (INVALID_HANDLE_VALUE, &sec_all_nih,
+  /* Create the file mapping object without access for anyone.  Otherwise, a
+     process could get more access rights than those of the handle it got from
+     vm_object_duplicate, by calling DuplicateHandle. */
+  vm_object_t object = CreateFileMapping (INVALID_HANDLE_VALUE, &sec_none,
 					  PAGE_READWRITE, 0, size, NULL);
   if (!object)
     log (LOG_ERR, "CreateFileMapping in _vm_pager_allocate failed, %u",
@@ -432,15 +438,21 @@ _vm_pager_allocate (int size, int shmflg)
   return object;
 }
 
-/* Duplicate the handle into the client process.  Return NULL if that fails,
-   e.g. because the process has ended meanwhile. */
+/* Duplicate the handle into the client process, only with the access rights
+   that perm gives it.  Return NULL if that's none, or if the process has ended
+   meanwhile. */
 vm_object_t
-vm_object_duplicate (struct thread *td, vm_object_t object)
+vm_object_duplicate (struct thread *td, vm_object_t object, ipc_perm *perm)
 {
   vm_object_t dup_object;
+  DWORD access = SECTION_QUERY | SECTION_MAP_READ;
+  if (ipcperm (td, perm, IPC_R))
+    return NULL;
+  if (!ipcperm (td, perm, IPC_W))
+    access |= SECTION_MAP_WRITE;
   if (!DuplicateHandle (GetCurrentProcess (), object,
 		        td->client, &dup_object,
-		        0, TRUE, DUPLICATE_SAME_ACCESS))
+		        access, TRUE, 0))
     {
       log (LOG_ERR, "DuplicateHandle in vm_object_duplicate failed, %u",
 	   GetLastError ());
