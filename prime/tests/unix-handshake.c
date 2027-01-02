@@ -7,7 +7,6 @@
 #ifdef __CYGWIN__
 
 #include <netinet/in.h>
-#include <pwd.h>
 #include <sys/ioctl.h>
 #include <winternl.h>
 
@@ -323,18 +322,6 @@ FIX (stranger, 20, "accept() rejects clients that don't know the secret")
   CHECK (reaches ("server", server));
 }
 
-static bool
-has_no_credentials (int fd)
-{
-  struct ucred cred;
-  uid_t uid;
-  gid_t gid;
-  socklen_t size = sizeof cred;
-  return getsockopt (fd, SOL_SOCKET, SO_PEERCRED, &cred, &size) == -1
-	 && errno == ENOTCONN && getpeereid (fd, &uid, &gid) == -1
-	 && errno == ENOTCONN;
-}
-
 NTSTATUS NTAPI NtCreateEvent (HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *, int,
 			      BOOLEAN);
 
@@ -366,16 +353,18 @@ accept_part (int server, int fd, const struct part *part)
 FIX (claims, 20, "nobody can lie about who he is")
 {
   struct part part;
-  struct ucred cred;
   struct linger linger = { 1, 0 };
   struct sockaddr_in own, peer;
   socklen_t size = sizeof own;
   int server = new_server ("server", 0);
 
+  /* Windows knows which process has made the socket. */
   int fd = new_tcp_client ("server", &part);
-  CHECK (has_no_credentials (accept_part (server, fd, &part)));
+  part.cred.uid = 18;
+  part.cred.gid = 544;
+  CHECK (peer_pid (accept_part (server, fd, &part)) == getpid ());
 
-  /* With a proof, it's the user that counts, not what he says. */
+  /* With a proof, only the process ID is what the client says. */
   fd = new_tcp_client ("server", &part);
   CHECK (getsockname (fd, (struct sockaddr *) &own, &size) == 0);
   CHECK (getpeername (fd, (struct sockaddr *) &peer, &size) == 0);
@@ -383,9 +372,7 @@ FIX (claims, 20, "nobody can lie about who he is")
   part.cred.uid = 18;
   part.cred.gid = 544;
   int accepted = accept_part (server, fd, &part);
-  size = sizeof cred;
-  CHECK (getsockopt (accepted, SOL_SOCKET, SO_PEERCRED, &cred, &size) == 0);
-  CHECK (cred.uid == geteuid () && cred.gid == getpwuid (cred.uid)->pw_gid);
+  CHECK (peer_pid (accepted) == 1234);
 
   /* Somebody else can get the port after a reset, but not use the proof. */
   CHECK (setsockopt (fd, SOL_SOCKET, SO_LINGER, &linger, sizeof linger) == 0);
@@ -393,14 +380,14 @@ FIX (claims, 20, "nobody can lie about who he is")
   fd = socket (AF_INET, SOCK_STREAM, 0);
   CHECK (bind (fd, (struct sockaddr *) &own, sizeof own) == 0);
   CHECK (connect (fd, (struct sockaddr *) &peer, sizeof peer) == 0);
-  CHECK (has_no_credentials (accept_part (server, fd, &part)));
+  CHECK (peer_pid (accept_part (server, fd, &part)) == getpid ());
 
   fd = new_socket (SOCK_NONBLOCK);
   server = new_tcp_server ("other", &part);
   begin_connect (fd, "other");
   accepted = accept_one (server);
   CHECK (write (accepted, &part, sizeof part) == sizeof part);
-  CHECK (end_connect (fd) == 0 && has_no_credentials (fd));
+  CHECK (end_connect (fd) == 0 && peer_pid (fd) == getpid ());
 }
 
 /* A datagram socket, one that is connected to it, and a UDP socket that is,

@@ -576,6 +576,7 @@ LoadDLLfunc (DnsQuery_A, dnsapi)
 LoadDLLfunc (DnsFree, dnsapi)
 
 LoadDLLfunc (GetAdaptersAddresses, iphlpapi)
+LoadDLLfunc (GetExtendedTcpTable, iphlpapi)
 LoadDLLfunc (GetIfEntry, iphlpapi)
 LoadDLLfunc (GetIpAddrTable, iphlpapi)
 LoadDLLfunc (GetIpForwardTable, iphlpapi)

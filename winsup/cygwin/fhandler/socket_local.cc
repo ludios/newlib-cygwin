@@ -27,6 +27,7 @@
 #define cmsghdr __ms_cmsghdr
 #include <w32api/mswsock.h>
 #undef cmsghdr
+#include <w32api/iphlpapi.h>
 #include <unistd.h>
 #include <asm/byteorder.h>
 #include <sys/socket.h>
@@ -557,6 +558,80 @@ find_user (USHORT port, USHORT peer_port, BYTE (&sid)[SECURITY_MAX_SID_SIZE])
   NtClose (h);
 }
 
+/* Programs with another DLL and native ones have no such event.  But Windows
+   knows which process has made the socket with these ports, and when.  If that
+   is one of our own user, let PID and SID tell that, otherwise clear them.  PID
+   is what the other side has sent, and gets -1 if it's no Cygwin process.
+
+   Another process might use the socket by now.  But only services give theirs
+   to other users, e.g. sshd, and run as SYSTEM.  So don't believe that the
+   other side is SYSTEM.  If the process is younger than the socket, it just has
+   the same ID as one that has ended.  We can't know whether the process only
+   passes on what others send, as ssh -D does. */
+static void
+find_process (USHORT port, USHORT peer_port, pid_t &pid,
+	      BYTE (&sid)[SECURITY_MAX_SID_SIZE])
+{
+  PMIB_TCPTABLE_OWNER_MODULE tab = NULL;
+  /* A signal handler may have interrupted the program's own malloc. */
+  HANDLE heap = GetProcessHeap ();
+  DWORD size = 0, ret;
+  const DWORD addr = htonl (INADDR_LOOPBACK);
+
+  if (pid && sid[0])
+    return;
+  pid = 0;
+  memset (sid, 0, sizeof sid);
+  if (cygheap->user.sid () == well_known_system_sid)
+    return;
+  while ((ret = GetExtendedTcpTable (tab, &size, FALSE, AF_INET,
+				     TCP_TABLE_OWNER_MODULE_ALL, 0))
+	 == ERROR_INSUFFICIENT_BUFFER)
+    {
+      if (tab)
+	HeapFree (heap, 0, tab);
+      size += 20 * sizeof *tab->table;	/* There might be more by then. */
+      tab = (PMIB_TCPTABLE_OWNER_MODULE) HeapAlloc (heap, 0, size);
+      if (!tab)
+	return;
+    }
+  for (DWORD i = 0; ret == NO_ERROR && i < tab->dwNumEntries; ++i)
+    {
+      PMIB_TCPROW_OWNER_MODULE row = &tab->table[i];
+      KERNEL_USER_TIMES times;
+      cygsid user (NO_SID);
+      HANDLE proc, tok;
+
+      if (row->dwLocalAddr != addr || (USHORT) row->dwLocalPort != port
+	  || (peer_port ? row->dwRemoteAddr != addr
+			  || (USHORT) row->dwRemotePort != peer_port
+			: row->dwState != MIB_TCP_STATE_LISTEN))
+	continue;
+      proc = OpenProcess (PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+			  row->dwOwningPid);
+      if (!proc)
+	break;
+      if (NT_SUCCESS (NtQueryInformationProcess (proc, ProcessTimes, &times,
+						 sizeof times, NULL))
+	  && times.CreateTime.QuadPart < row->liCreateTimestamp.QuadPart
+	  && NT_SUCCESS (NtOpenProcessToken (proc, TOKEN_QUERY, &tok)))
+	{
+	  if (NT_SUCCESS (NtQueryInformationToken (tok, TokenUser, &user,
+						   sizeof user, &size))
+	      && user == cygheap->user.sid ())
+	    {
+	      pid = cygwin_pid (row->dwOwningPid) ?: -1;
+	      RtlCopySid (sizeof sid, sid, user);
+	    }
+	  NtClose (tok);
+	}
+      CloseHandle (proc);
+      break;
+    }
+  if (tab)
+    HeapFree (heap, 0, tab);
+}
+
 void
 fhandler_socket_local::af_local_setblocking (bool &async, bool &nonblocking)
 {
@@ -649,7 +724,6 @@ fhandler_socket_local::af_local_recv_cred ()
     {
       debug_printf ("Received eid credentials: pid: %d, uid: %d, gid: %d",
 		    out.pid, out.uid, out.gid);
-      sec_peer_pid = out.pid;
       sec_peer_gid = out.gid;
       /* The client waits for our credentials, so its event still exists.  Only
 	 look at 127.0.0.1, because others can use the same port with
@@ -660,7 +734,11 @@ fhandler_socket_local::af_local_recv_cred ()
 	  && !::getpeername (get_socket (), (struct sockaddr *) &peer,
 			     &peer_len)
 	  && peer.sin_addr.s_addr == htonl (INADDR_LOOPBACK))
-	find_user (peer.sin_port, own.sin_port, sec_peer_sid);
+	{
+	  find_user (peer.sin_port, own.sin_port, sec_peer_sid);
+	  find_process (peer.sin_port, own.sin_port, out.pid, sec_peer_sid);
+	}
+      sec_peer_pid = out.pid;
     }
   else
     debug_printf ("Receiving eid credentials failed");
@@ -757,6 +835,8 @@ fhandler_socket_local::af_local_connect ()
       debug_printf ("Received eid credentials: pid: %d, uid: %d, gid: %d",
 		    handshake->server.cred.pid, handshake->server.cred.uid,
 		    handshake->server.cred.gid);
+      find_process (handshake->server_port, 0, handshake->server.cred.pid,
+		    handshake->server_sid);
       af_local_copy_server ();
       handshake->state = handshake_done;
       drop_user_proof ();
@@ -1812,7 +1892,7 @@ fhandler_socket_local::getpeereid (pid_t *pid, uid_t *euid, gid_t *egid)
   /* Another descriptor or process might have got them from the server. */
   if (!sec_peer_pid && handshake && handshake->state == handshake_done)
     af_local_copy_server ();
-  /* sec_peer_sid is only valid if the peer could prove who it is. */
+  /* sec_peer_sid is only valid if we know who the peer is. */
   if (connect_state () != connected || !sec_peer_pid || !sec_peer_sid[0])
     {
       set_errno (ENOTCONN);
@@ -1833,7 +1913,7 @@ fhandler_socket_local::getpeereid (pid_t *pid, uid_t *euid, gid_t *egid)
      another user's process. */
   pid_t peer_pid = sec_peer_pid;
   pinfo p (peer_pid);
-  if (p && p->uid != peer_uid)
+  if (peer_pid < 0 || (p && p->uid != peer_uid))
     peer_pid = 0;
 
   __try
