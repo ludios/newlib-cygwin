@@ -7,6 +7,9 @@
 #include <sys/msg.h>
 #include <sys/sem.h>
 #include <sys/shm.h>
+#ifdef __CYGWIN__
+#include <winternl.h>
+#endif
 
 static pid_t server UNUSED;
 
@@ -63,6 +66,24 @@ make_shared_variable (void)
 		       MAP_SHARED | MAP_ANONYMOUS, -1, 0);
   CHECK (memory != MAP_FAILED);
   return memory;
+}
+
+/* Users with administrator's rights may use everything. */
+static void
+skip_administrator (void)
+{
+  gid_t groups[500];
+  int count = getgroups (500, groups);
+  CHECK (count >= 0);
+  bool found = geteuid () == 0;
+  for (int i = 0; i < count; i++)
+    {
+      found = found || groups[i] == 544;
+    }
+  if (found)
+    {
+      SKIP ("This user has administrator's rights");
+    }
 }
 
 /*** Message queues ***/
@@ -514,6 +535,23 @@ count_attached (int id)
   return status.shm_nattch;
 }
 
+static void
+make_key_segment (void *mode)
+{
+  make_segment (make_key (), *(int *) mode);
+}
+
+/* Let another process make a segment with these permissions, and return its
+   identifier. */
+static int
+make_segment_elsewhere (int mode)
+{
+  CHECK (succeeds (start_child (make_key_segment, &mode)));
+  int id = shmget (make_key (), 0, 0);
+  CHECK (id >= 0);
+  return id;
+}
+
 TEST (shared_memory, 10, "fork() keeps shared memory, and processes detach it")
 {
   start_server (NULL, NULL);
@@ -587,6 +625,52 @@ FIX (attach_in_child, 10, "a child can attach what its parent has only made")
   remove_segment (id);
 }
 
+static pthread_barrier_t barrier;
+
+static void *
+attach_often (void *id)
+{
+  for (int i = 0; i < 300; i++)
+    {
+      pthread_barrier_wait (&barrier);
+      CHECK (shmdt (attach (*(int *) id, 0)) == 0);
+    }
+  return NULL;
+}
+
+FIX (attach_in_threads, 20, "threads can attach memory at the same time")
+{
+  pthread_t threads[3];
+  start_server (NULL, NULL);
+  int id = make_segment (IPC_PRIVATE, 0600);
+  CHECK (pthread_barrier_init (&barrier, NULL, 3) == 0);
+  for (int i = 0; i < 3; i++)
+    {
+      threads[i] = start_thread (attach_often, &id);
+    }
+  for (int i = 0; i < 3; i++)
+    {
+      CHECK (pthread_join (threads[i], NULL) == 0);
+    }
+  remove_segment (id);
+}
+
+FIX (shmat_denied, 10, "shmat() fails at once without permission")
+{
+  skip_administrator ();
+  start_server (NULL, NULL);
+  int id = make_segment (IPC_PRIVATE, 0600), other = make_segment_elsewhere (0);
+  attach (id, 0);
+  CHECK (shmat (other, NULL, SHM_RDONLY) == (void *) -1 && errno == EACCES);
+  CHECK (shmat (other, NULL, 0) == (void *) -1 && errno == EACCES);
+  remove_segment (other);
+  other = make_segment_elsewhere (0400);
+  CHECK (shmat (other, NULL, 0) == (void *) -1 && errno == EACCES);
+  CHECK (attach (other, SHM_RDONLY)[0] == 0);
+  remove_segment (other);
+  remove_segment (id);
+}
+
 static void
 attach_from_pipe (void *fd)
 {
@@ -614,6 +698,59 @@ FIX (attach_removed, 10, "shmat() can attach a removed segment, if configured")
 }
 
 #ifdef __CYGWIN__
+FIX (restart, 20, "fork() keeps shared memory after a restart of cygserver")
+{
+  start_server (NULL, NULL);
+  char *memory = attach (make_segment (IPC_PRIVATE, 0600), 0);
+  CHECK (kill (server, SIGKILL) == 0 && waitpid (server, NULL, 0) == server);
+  start_server (NULL, NULL);
+  pid_t pid = fork ();
+  CHECK (pid >= 0);
+  if (pid == 0)
+    {
+      memory[0] = 'x';
+      _exit (0);
+    }
+  CHECK (succeeds (pid) && memory[0] == 'x');
+  CHECK (server_runs ());
+}
+
+NTSTATUS NTAPI NtQuerySection (HANDLE, int, PVOID, SIZE_T, PSIZE_T);
+
+FIX (exec_handles, 10, "programs don't inherit handles of shared memory")
+{
+  char c;
+  int fds[2];
+  start_server (NULL, NULL);
+  attach (make_segment (IPC_PRIVATE, 0600), 0);
+  make_segment (IPC_PRIVATE, 0600);
+  CHECK (pipe (fds) == 0);
+  pid_t pid = fork ();
+  CHECK (pid >= 0);
+  if (pid == 0)
+    {
+      CHECK (dup2 (fds[1], 1) == 1);
+      execl ("/bin/sh", "sh", "-c", "echo; sleep 10; echo", NULL);
+      _exit (127);
+    }
+  CHECK (read (fds[0], &c, 1) == 1);
+  HANDLE process = OpenProcess (PROCESS_DUP_HANDLE, FALSE,
+				cygwin_internal (CW_CYGWIN_PID_TO_WINPID, pid));
+  CHECK (process);
+  for (uintptr_t i = 4; i < 0x4000; i += 4)
+    {
+      struct { PVOID base; ULONG attributes; LARGE_INTEGER size; } info;
+      HANDLE handle;
+      if (DuplicateHandle (process, (HANDLE) i, GetCurrentProcess (), &handle,
+			   0, FALSE, DUPLICATE_SAME_ACCESS))
+	{
+	  CHECK (NtQuerySection (handle, 0, &info, sizeof info, NULL) < 0
+		 || info.size.QuadPart != SEGMENT_SIZE);
+	  CloseHandle (handle);
+	}
+    }
+}
+
 /*** What cygserver allows ***/
 
 /* What GetCurrentProcessId() reads */

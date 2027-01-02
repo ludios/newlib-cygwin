@@ -19,6 +19,13 @@ details. */
 #include "ntdll.h"
 #include "mmap_alloc.h"
 
+/* These hide struct proc from cygserver_ipc.h behind a variable. */
+#include "path.h"
+#include "fhandler.h"
+#include "dtable.h"
+#include "cygheap.h"
+#include "child_info.h"
+
 /* __getpagesize is only available from libcygwin.a */
 #undef SHMLBA
 #define SHMLBA (wincap.allocation_granularity ())
@@ -83,7 +90,7 @@ client_request_shm::client_request_shm (key_t key,
   msglen (sizeof (_parameters.in));
 }
 
-client_request_shm::client_request_shm (proc *p1)
+client_request_shm::client_request_shm (struct proc *p1)
   : client_request (CYGSERVER_REQUEST_SHM, &_parameters, sizeof (_parameters))
 {
   _parameters.in.shmop = SHMOP_shmfork;
@@ -92,22 +99,11 @@ client_request_shm::client_request_shm (proc *p1)
   _parameters.in.forkargs = *p1;
 }
 
-/* List of shmid's with file mapping HANDLE and size, returned by shmget. */
-struct shm_shmid_list {
-  SLIST_ENTRY (shm_shmid_list) ssh_next;
-  int shmid;
-  vm_object_t hdl;
-  size_t size;
-  int ref_count;
-};
-
-static SLIST_HEAD (, shm_shmid_list) ssh_list;
-
 /* List of attached mappings, as returned by shmat. */
 struct shm_attached_list {
   SLIST_ENTRY (shm_attached_list) sph_next;
   vm_object_t ptr;
-  shm_shmid_list *parent;
+  HANDLE hdl;		/* Needed to attach it in a forked child, too. */
   ULONG access;
 };
 
@@ -123,25 +119,28 @@ fixup_shms_after_fork ()
   if (!SLIST_FIRST (&sph_list))
     return 0;
   pinfo p (myself->ppid);
-  proc parent = { myself->ppid, p->dwProcessId, p->uid, p->gid };
+  struct proc parent = { myself->ppid, p->dwProcessId, p->uid, p->gid };
 
+  /* If this fails, cygserver has been stopped or restarted, and doesn't count
+     the segments anymore, but they still exist. */
   client_request_shm request (&parent);
   if (request.make_request () == -1 || request.retval () == -1)
-    {
-      syscall_printf ("-1 [%d] = fixup_shms_after_fork ()", request.error_code ());
-      set_errno (request.error_code ());
-      return 0;
-    }
+    syscall_printf ("-1 [%d] = fixup_shms_after_fork ()", request.error_code ());
   shm_attached_list *sph_entry;
   /* Reconstruct map from list... */
   SLIST_FOREACH (sph_entry, &sph_list, sph_next)
     {
       NTSTATUS status;
       vm_object_t ptr = sph_entry->ptr;
-      SIZE_T viewsize = sph_entry->parent->size;
-      status = NtMapViewOfSection (sph_entry->parent->hdl, NtCurrentProcess (),
-				   &ptr, 0, sph_entry->parent->size, NULL,
-				   &viewsize, ViewShare, 0, sph_entry->access);
+      SIZE_T viewsize = 0;
+      if (!DuplicateHandle (fork_info->parent, sph_entry->hdl,
+			    GetCurrentProcess (), &sph_entry->hdl,
+			    0, FALSE, DUPLICATE_SAME_ACCESS))
+	api_fatal ("fixup_shms_after_fork: DuplicateHandle (%p), %E.  Terminating.",
+		   sph_entry->hdl);
+      status = NtMapViewOfSection (sph_entry->hdl, NtCurrentProcess (), &ptr,
+				   0, 0, NULL, &viewsize, ViewShare, 0,
+				   sph_entry->access);
       if (!NT_SUCCESS (status) || ptr != sph_entry->ptr)
 	api_fatal ("fixup_shms_after_fork: NtMapViewOfSection (%p), status %y.  Terminating.",
 		   sph_entry->ptr, status);
@@ -159,43 +158,6 @@ shmat (int shmid, const void *shmaddr, int shmflg)
   syscall_printf ("shmat (shmid = %d, shmaddr = %p, shmflg = %y)",
 		  shmid, shmaddr, shmflg);
 
-  SLIST_LOCK ();
-  shm_shmid_list *ssh_entry;
-  SLIST_FOREACH (ssh_entry, &ssh_list, ssh_next)
-    {
-      if (ssh_entry->shmid == shmid)
-	break;
-    }
-  if (!ssh_entry)
-    {
-      /* The shmid is unknown to this process so far.  Try to get it from
-	 the server if it exists.  Use special internal call to shmget,
-	 which interprets the key as a shmid and only returns a valid
-	 shmid if one exists.  Since shmctl inserts a new entry for this
-	 shmid into ssh_list automatically, we just have to go through
-	 that list again.  If that still fails, well, bad luck. */
-      SLIST_UNLOCK ();
-      if (shmid && shmget ((key_t) shmid, 0, IPC_KEY_IS_SHMID) != -1)
-	{
-	  SLIST_LOCK ();
-	  SLIST_FOREACH (ssh_entry, &ssh_list, ssh_next)
-	    {
-	      if (ssh_entry->shmid == shmid)
-		goto inc_ref_count;
-	    }
-	  SLIST_UNLOCK ();
-	}
-      /* Invalid shmid */
-      set_errno (EINVAL);
-      return (void *) -1;
-    }
-inc_ref_count:
-  /* Early increment ref counter.  This allows further actions to run with
-     unlocked lists, because shmdt or shmctl(IPC_RMID) won't delete this
-     ssh_entry. */
-  ++ssh_entry->ref_count;
-  SLIST_UNLOCK ();
-
   vm_object_t attach_va = NULL;
   if (shmaddr)
     {
@@ -208,7 +170,6 @@ inc_ref_count:
       if (!attach_va || (vm_offset_t)attach_va % SHMLBA)
 	{
 	  set_errno (EINVAL);
-	  --ssh_entry->ref_count;
 	  return (void *) -1;
 	}
     }
@@ -217,22 +178,51 @@ inc_ref_count:
   if (!sph_entry)
     {
       set_errno (ENOMEM);
-      --ssh_entry->ref_count;
       return (void *) -1;
     }
-  NTSTATUS status;
-  SIZE_T viewsize = ssh_entry->size;
-  vm_object_t ptr = mmap_alloc.alloc (NULL, viewsize, false);
+  /* Get a handle to the file mapping.  For this special internal call to
+     shmget, the key is a shmid.  The handle only has the access rights that
+     this process has to the segment now, and is missing if that's none. */
+  client_request_shm get_request ((key_t) shmid, 0, IPC_KEY_IS_SHMID);
+  if (get_request.make_request () == -1 || get_request.retval () == -1)
+    {
+      int err = get_request.error_code ();
+      syscall_printf ("-1 [%d] = shmat ()", err);
+      delete sph_entry;
+      set_errno (err == ENOENT ? EINVAL : err);
+      return (void *) -1;
+    }
+  HANDLE hdl = get_request.objval ();
+  if (!hdl)
+    {
+      delete sph_entry;
+      set_errno (EACCES);
+      return (void *) -1;
+    }
+  /* A forked child duplicates the handle.  An exec'ed one doesn't need it. */
+  SetHandleInformation (hdl, HANDLE_FLAG_INHERIT, 0);
 
   ULONG access = (shmflg & SHM_RDONLY) ? PAGE_READONLY : PAGE_READWRITE;
-  status = NtMapViewOfSection (ssh_entry->hdl, NtCurrentProcess (), &ptr, 0,
-			       ssh_entry->size, NULL, &viewsize, ViewShare,
-			       MEM_TOP_DOWN, access);
+  SECTION_BASIC_INFORMATION sbi;
+  vm_object_t ptr = NULL;
+  NTSTATUS status = NtQuerySection (hdl, SectionBasicInformation, &sbi,
+				    sizeof sbi, NULL);
+  if (NT_SUCCESS (status))
+    {
+      SIZE_T viewsize = sbi.MaximumSize.QuadPart;
+      /* alloc only looks for a free address, so let only one thread do it. */
+      SLIST_LOCK ();
+      ptr = mmap_alloc.alloc (NULL, viewsize, false);
+      status = NtMapViewOfSection (hdl, NtCurrentProcess (), &ptr, 0, viewsize,
+				   NULL, &viewsize, ViewShare, MEM_TOP_DOWN,
+				   access);
+      SLIST_UNLOCK ();
+    }
   if (!NT_SUCCESS (status))
     {
       __seterrno_from_nt_status (status);
+      CloseHandle (hdl);
       delete sph_entry;
-      --ssh_entry->ref_count;
       return (void *) -1;
     }
   /* Use returned ptr address as is, so it's stored using the exact value
@@ -242,13 +232,13 @@ inc_ref_count:
     {
       syscall_printf ("-1 [%d] = shmat ()", request.error_code ());
       UnmapViewOfFile (ptr);
+      CloseHandle (hdl);
       delete sph_entry;
       set_errno (request.error_code ());
-      --ssh_entry->ref_count;
       return (void *) -1;
     }
   sph_entry->ptr = ptr;
-  sph_entry->parent = ssh_entry;
+  sph_entry->hdl = hdl;
   sph_entry->access = access;
   SLIST_LOCK ();
   SLIST_INSERT_HEAD (&sph_list, sph_entry, sph_next);
@@ -270,29 +260,6 @@ shmctl (int shmid, int cmd, struct shmid_ds *buf)
 	  set_errno (request.error_code ());
 	  __leave;
 	}
-      if (cmd == IPC_RMID)
-	{
-	  /* Cleanup */
-	  shm_shmid_list *ssh_entry, *ssh_next_entry;
-	  SLIST_LOCK ();
-	  SLIST_FOREACH_SAFE (ssh_entry, &ssh_list, ssh_next, ssh_next_entry)
-	    {
-	      if (ssh_entry->shmid == shmid)
-		{
-		  /* Remove this entry from the list and close the handle
-		     only if it's not in use anymore. */
-		  if (ssh_entry->ref_count <= 0)
-		    {
-		      SLIST_REMOVE (&ssh_list, ssh_entry, shm_shmid_list,
-				    ssh_next);
-		      CloseHandle (ssh_entry->hdl);
-		      delete ssh_entry;
-		    }
-		  break;
-		}
-	    }
-	  SLIST_UNLOCK ();
-	}
       return request.retval ();
     }
   __except (EFAULT) {}
@@ -304,38 +271,31 @@ extern "C" int
 shmdt (const void *shmaddr)
 {
   syscall_printf ("shmdt (shmaddr = %p)", shmaddr);
-  client_request_shm request (shmaddr);
-  if (request.make_request () == -1 || request.retval () == -1)
-    {
-      syscall_printf ("-1 [%d] = shmdt ()", request.error_code ());
-      set_errno (request.error_code ());
-      return -1;
-    }
-  shm_attached_list *sph_entry, *sph_next_entry;
+  shm_attached_list *sph_entry;
   /* Remove map from list... */
   SLIST_LOCK ();
-  SLIST_FOREACH_SAFE (sph_entry, &sph_list, sph_next, sph_next_entry)
-    {
-      if (sph_entry->ptr == shmaddr)
-	{
-	  SLIST_REMOVE (&sph_list, sph_entry, shm_attached_list, sph_next);
-	  /* ...unmap view... */
-	  UnmapViewOfFile (sph_entry->ptr);
-	  /* ...and, if this was the last reference to this shared section... */
-	  shm_shmid_list *ssh_entry = sph_entry->parent;
-	  if (--ssh_entry->ref_count <= 0)
-	    {
-	      /* ...delete parent entry and close handle. */
-	      SLIST_REMOVE (&ssh_list, ssh_entry, shm_shmid_list, ssh_next);
-	      CloseHandle (ssh_entry->hdl);
-	      delete ssh_entry;
-	    }
-	  delete sph_entry;
-	  break;
-	}
-    }
+  SLIST_FOREACH (sph_entry, &sph_list, sph_next)
+    if (sph_entry->ptr == shmaddr)
+      {
+	SLIST_REMOVE (&sph_list, sph_entry, shm_attached_list, sph_next);
+	break;
+      }
   SLIST_UNLOCK ();
-  return request.retval ();
+  if (!sph_entry)
+    {
+      syscall_printf ("-1 [%d] = shmdt ()", EINVAL);
+      set_errno (EINVAL);
+      return -1;
+    }
+  /* ...tell cygserver, which doesn't know about it if it has been restarted... */
+  client_request_shm request (shmaddr);
+  if (request.make_request () == -1 || request.retval () == -1)
+    syscall_printf ("-1 [%d] = shmdt ()", request.error_code ());
+  /* ...and unmap view. */
+  UnmapViewOfFile (sph_entry->ptr);
+  CloseHandle (sph_entry->hdl);
+  delete sph_entry;
+  return 0;
 }
 
 extern "C" int
@@ -343,53 +303,15 @@ shmget (key_t key, size_t size, int shmflg)
 {
   syscall_printf ("shmget (key = %U, size = %d, shmflg = %y)",
 		  key, size, shmflg);
-  /* Try allocating memory before calling cygserver. */
-  shm_shmid_list *ssh_new_entry = new (shm_shmid_list);
-  if (!ssh_new_entry)
-    {
-      set_errno (ENOMEM);
-      return -1;
-    }
   client_request_shm request (key, size, shmflg);
   if (request.make_request () == -1 || request.retval () == -1)
     {
       syscall_printf ("-1 [%d] = shmget ()", request.error_code ());
-      delete ssh_new_entry;
       set_errno (request.error_code ());
       return -1;
     }
-  int shmid = request.retval ();	/* Shared mem ID */
-  vm_object_t hdl = request.objval ();	/* HANDLE associated with it. */
-  shm_shmid_list *ssh_entry;
-  SLIST_LOCK ();
-  SLIST_FOREACH (ssh_entry, &ssh_list, ssh_next)
-    {
-      if (ssh_entry->shmid == shmid)
-	{
-	  /* We already maintain an entry for this shmid.  That means,
-	     the hdl returned by cygserver is a superfluous duplicate
-	     of the original hdl maintained by cygserver.  We can safely
-	     delete it. */
-	  CloseHandle (hdl);
-	  delete ssh_new_entry;
-	  SLIST_UNLOCK ();
-	  return shmid;
-	}
-    }
-  /* We arrive here only if shmid is a new one for this process.  Add the
-     shmid and hdl value to the list. */
-  ssh_new_entry->shmid = shmid;
-  ssh_new_entry->hdl = hdl;
-  /* Fetch segment size from server.  If this is an already existing segment,
-     the size value in this shmget call is supposed to be meaningless. */
-  struct shmid_ds stat;
-  client_request_shm stat_req (shmid, IPC_STAT, &stat);
-  if (stat_req.make_request () == -1 || stat_req.retval () == -1)
-    ssh_new_entry->size = size;
-  else
-    ssh_new_entry->size = stat.shm_segsz;
-  ssh_new_entry->ref_count = 0;
-  SLIST_INSERT_HEAD (&ssh_list, ssh_new_entry, ssh_next);
-  SLIST_UNLOCK ();
-  return shmid;
+  /* shmat gets a handle of its own. */
+  if (request.objval ())
+    CloseHandle (request.objval ());
+  return request.retval ();
 }
