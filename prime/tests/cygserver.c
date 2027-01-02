@@ -991,6 +991,35 @@ FIX (account_requests, 10, "cygserver refuses names and SIDs without an end")
   CHECK (send_request (8, &request, start + 12, line, sizeof line) == EINVAL);
 }
 
+struct msgrcv_request
+{
+  int operation;
+  struct process process;
+  int queue;
+  void *message;
+  size_t size;
+  long type;
+  int flags;
+};
+
+FIX (handle_of_signal, 10, "cygserver goes on if it can't wait for a handle")
+{
+  start_server (NULL, NULL);
+  int id = make_queue (0600);
+  struct message m;
+  ssize_t reply;
+  struct msgrcv_request request
+    = { .operation = 2, .process = { .pid = getpid (),
+				     .winpid = GetCurrentProcessId () },
+	.queue = id, .message = &m, .size = 100 };
+  CHECK (DuplicateHandle (GetCurrentProcess (), GetCurrentProcess (),
+			  GetCurrentProcess (), &request.process.signal_arrived,
+			  PROCESS_QUERY_LIMITED_INFORMATION, FALSE, 0));
+  CHECK (send_request (4, &request, sizeof request, &reply, sizeof reply)
+	 == EIDRM);
+  CHECK (server_runs () && msgctl (id, IPC_RMID, NULL) == 0);
+}
+
 /* What GetCurrentProcessId() reads */
 static void
 set_winpid (DWORD winpid)

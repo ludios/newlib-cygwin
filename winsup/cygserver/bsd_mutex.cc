@@ -339,14 +339,8 @@ _msleep (void *ident, struct mtx *mtx, int priority,
         ret = EWOULDBLOCK;
         break;
       default:
-	/* There's a chance that a process has been terminated before
-	   WaitForMultipleObjects has been called.  In this case the handles
-	   might be invalid.  The error code returned is ERROR_INVALID_HANDLE.
-	   Since we can trust the values of these handles otherwise, we
-	   treat an ERROR_INVALID_HANDLE as a normal process termination and
-	   hope for the best. */
-	if (GetLastError () != ERROR_INVALID_HANDLE)
-	  panic ("wait in msleep (%s) failed, %u", wmesg, GetLastError ());
+	/* The process might have been terminated before, or it has sent a
+	   handle for signal_arrived that one can't wait for. */
 	debug ("wait in msleep (%s) failed for %d, %u", wmesg,
 	       td->td_proc->winpid, GetLastError ());
 	ret = EIDRM;
