@@ -248,6 +248,19 @@ FIX (empty_memory, 60, "new memory is empty after munmap() of a part")
   CHECK (is_filled (memory, 'x') && is_filled (memory + 15 * PAGE, 'x'));
 }
 
+/* Cygwin has a list of the mappings of each file, and one of the anonymous
+   ones, which here gets the memory of the former list of the file. */
+FIX (file_and_memory, 60, "new memory isn't a part of a file")
+{
+  int fd = open_file (4, false);
+  CHECK (munmap (map (4, PROT_READ, MAP_PRIVATE, fd, 0), 4 * PAGE) == 0);
+  map_memory (1, MAP_PRIVATE);
+  char *file = map (4, PROT_READ, MAP_PRIVATE, fd, 0);
+  CHECK (munmap (file + 2 * PAGE, 2 * PAGE) == 0);
+  char *memory = map_memory (2, MAP_PRIVATE);
+  CHECK (is_filled (memory, 0) && is_filled (memory + PAGE, 0));
+}
+
 FIX (replaced_memory, 60, "MAP_FIXED replaces memory with empty memory")
 {
   static const int types[] = { MAP_PRIVATE, MAP_SHARED };

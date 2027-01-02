@@ -725,7 +725,8 @@ mmap_areas::get_list_by_fd (int fd, struct stat *st)
       /* The fd isn't sufficient since it could already be the fd of another
 	 file.  So we use the inode number as evaluated by fstat to identify
 	 the file. */
-      if (fd != -1 && st && ml->get_hash () == st->st_ino)
+      if (fd != -1 && st && !ml->anonymous ()
+	  && ml->get_hash () == st->st_ino)
 	return ml;
     }
   return 0;
