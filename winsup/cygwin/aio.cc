@@ -326,6 +326,28 @@ asyncwrite (struct aiocb *aio)
   return res;
 }
 
+static bool
+append (struct aiocb *aio)
+{ /* Do a write to a file with O_APPEND; return false if it isn't one */
+  {
+    cygheap_fdget cfd (aio->aio_fildes, false, false);
+    if (cfd < 0 || cfd->get_device () != FH_FS
+        || !(cfd->get_flags () & O_APPEND))
+      return false;
+  }
+
+  /* POSIX demands that the data goes to the end of the file, in the order of
+   * the calls, whatever aio_offset is.  With several slots and workers, the
+   * order would be random.  As Windows only ever extends files synchronously,
+   * there is nothing to gain from them, so finish this AIO right away.
+   */
+  aio->aio_rbytes = write (aio->aio_fildes, (void *) aio->aio_buf,
+                           aio->aio_nbytes);
+  aio->aio_errno = aio->aio_rbytes == -1 ? get_errno () : 0;
+  aionotify (aio);
+  return true;
+}
+
 /* Have to forward ref because of chicken v. egg situation */
 static DWORD __attribute__ ((noreturn)) aioworker (void *);
 
@@ -875,8 +897,11 @@ aio_write (struct aiocb *aio)
   if (aio->aio_sigevent.sigev_signo == 0)
     aio->aio_sigevent.sigev_notify = SIGEV_NONE;
 
-  /* Try to launch inline async write; only on ESPIPE/ENOBUFS is it queued */
   pthread_testcancel ();
+  if (append (aio))
+    return 0;
+
+  /* Try to launch inline async write; only on ESPIPE/ENOBUFS is it queued */
   res = asyncwrite (aio);
 
   /* If async write couldn't be launched, queue the AIO for a worker thread */

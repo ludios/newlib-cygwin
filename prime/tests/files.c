@@ -1,6 +1,7 @@
 /* files.c: pread(), pwrite(), posix_fallocate() and asynchronous I/O */
 
 #include "test.h"
+#include <aio.h>
 
 #ifndef FALLOC_FL_KEEP_SIZE
 /* The Cygwin that the compiler comes with is older than this function. */
@@ -160,4 +161,46 @@ FIX (pread_after_exec, 20, "a program can pread() a file it gets by exec()")
     }
   CHECK (succeeds (pid));
   CHECK (pread (fd, &c, 1, 0) == 1 && c == 'R');
+}
+
+/*** Asynchronous I/O ***/
+
+/* Whatever aio_offset is, and in the order of the calls */
+FIX (aio_append, 20, "aio_write() appends with O_APPEND")
+{
+  enum { COUNT = 26 };
+  struct aiocb writes[COUNT] = { };
+  char text[COUNT + 10] = "";
+  CHECK (write (create ("file"), "first,", 6) == 6);
+  int fd = open ("file", O_RDWR | O_APPEND);
+  handle_signal (SIGUSR1, count_signal, SA_RESTART);
+  for (int i = 0; i < COUNT; i++)
+    {
+      writes[i].aio_fildes = fd;
+      writes[i].aio_buf = "abcdefghijklmnopqrstuvwxyz" + i;
+      writes[i].aio_nbytes = 1;
+      writes[i].aio_offset = i % 3;
+      writes[i].aio_sigevent.sigev_notify = SIGEV_NONE;
+    }
+  writes[COUNT - 1].aio_sigevent.sigev_notify = SIGEV_SIGNAL;
+  writes[COUNT - 1].aio_sigevent.sigev_signo = SIGUSR1;
+  for (int i = 0; i < COUNT; i++)
+    {
+      CHECK (aio_write (&writes[i]) == 0);
+    }
+  for (int i = 0; i < COUNT; i++)
+    {
+      while (aio_error (&writes[i]) == EINPROGRESS)
+	{
+	  sleep_ms (1);
+	}
+      CHECK (aio_error (&writes[i]) == 0 && aio_return (&writes[i]) == 1);
+    }
+  CHECK (pread (fd, text, sizeof text, 0) == 6 + COUNT);
+  CHECK (strcmp (text, "first,abcdefghijklmnopqrstuvwxyz") == 0);
+  while (signals == 0)
+    {
+      sleep_ms (1);
+    }
+  CHECK (signals == 1);
 }
