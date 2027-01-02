@@ -97,9 +97,15 @@ PWCHAR transform_chars_af_unix (PWCHAR, const char *, __socklen_t);
 /* Get handle count of an object. */
 ULONG get_obj_handle_count (HANDLE h);
 
+/* Like on Linux, no call reads or writes more bytes than that.  Many Windows
+   functions can't, because their lengths have 32 bits. */
+#define MAX_RW_COUNT ((size_t) 0x7ffff000)
+
 ssize_t check_iovec (const struct iovec *, int, bool);
 #define check_iovec_for_read(a, b) check_iovec ((a), (b), false)
 #define check_iovec_for_write(a, b) check_iovec ((a), (b), true)
+const struct iovec *limit_iovec (const struct iovec *, int, ssize_t &,
+				 class tmp_pathbuf &);
 
 void touch_user_memory (const void *, size_t);
 bool copy_to_user (void *, const void *, size_t);

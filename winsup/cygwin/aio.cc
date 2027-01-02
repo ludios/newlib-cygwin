@@ -12,9 +12,11 @@ details. */
 #include "dtable.h"
 #include "cygheap.h"
 #include "sigproc.h"
+#include "miscfuncs.h"
 #include <aio.h>
 #include <fcntl.h>
 #include <semaphore.h>
+#include <sys/param.h>
 #include <unistd.h>
 
 #ifdef __cplusplus
@@ -281,7 +283,8 @@ asyncread (struct aiocb *aio)
           EnterCriticalSection (&evt_locks[slot]);
           aio->aio_errno = EBUSY; /* Mark AIO as physically underway now */
           aio->aio_wincb.event = (void *) evt_handles[slot];
-          res = cfd->pread ((void *) aio->aio_buf, aio->aio_nbytes,
+          res = cfd->pread ((void *) aio->aio_buf,
+                            MIN (aio->aio_nbytes, MAX_RW_COUNT),
                             aio->aio_offset, (void *) aio);
           LeaveCriticalSection (&evt_locks[slot]);
         }
@@ -312,7 +315,8 @@ asyncwrite (struct aiocb *aio)
           EnterCriticalSection (&evt_locks[slot]);
           aio->aio_errno = EBUSY; /* Mark AIO as physically underway now */
           aio->aio_wincb.event = (void *) evt_handles[slot];
-          res = cfd->pwrite ((void *) aio->aio_buf, aio->aio_nbytes,
+          res = cfd->pwrite ((void *) aio->aio_buf,
+                             MIN (aio->aio_nbytes, MAX_RW_COUNT),
                              aio->aio_offset, (void *) aio);
           LeaveCriticalSection (&evt_locks[slot]);
         }
@@ -502,6 +506,7 @@ look4work:
         {
           ssize_t res = 0;
           off_t curpos;
+          size_t nbytes = MIN (aio->aio_nbytes, MAX_RW_COUNT);
 
           cygheap_fdget cfd (aio->aio_fildes);
           if (cfd < 0)
@@ -525,13 +530,13 @@ look4work:
             {
               case LIO_READ:
                 /* 2nd argument to cfd->read() is passed by reference... */
-                cfd->read ((void *) aio->aio_buf, aio->aio_nbytes);
+                cfd->read ((void *) aio->aio_buf, nbytes);
                 /* ...so on return it contains the number of bytes read */
-                res = aio->aio_nbytes;
+                res = nbytes;
                 break;
 
               case LIO_WRITE:
-                res = cfd->write ((void *) aio->aio_buf, aio->aio_nbytes);
+                res = cfd->write ((void *) aio->aio_buf, nbytes);
                 break;
             }
 

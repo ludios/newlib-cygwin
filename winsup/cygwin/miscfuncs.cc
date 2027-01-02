@@ -8,6 +8,7 @@ details. */
 
 #include "winsup.h"
 #include "miscfuncs.h"
+#include <sys/param.h>
 #include <sys/uio.h>
 #include "ntdll.h"
 #include "path.h"
@@ -39,6 +40,8 @@ dummytest (volatile char *p)
   return *p;
 }
 
+/* Return the total length, or -1.  Each buffer counts for MAX_RW_COUNT bytes at
+   most, so the sum can't overflow. */
 ssize_t
 check_iovec (const struct iovec *iov, int iovcnt, bool forwrite)
 {
@@ -55,11 +58,12 @@ check_iovec (const struct iovec *iov, int iovcnt, bool forwrite)
 
       while (iovcnt > 0)
 	{
-	  if (iov->iov_len > SSIZE_MAX || (tot += iov->iov_len) > SSIZE_MAX)
+	  if (iov->iov_len > SSIZE_MAX)
 	    {
 	      set_errno (EINVAL);
 	      __leave;
 	    }
+	  tot += MIN (iov->iov_len, MAX_RW_COUNT);
 
 	  volatile char *p = ((char *) iov->iov_base) + iov->iov_len - 1;
 	  if (!iov->iov_len)
@@ -73,14 +77,34 @@ check_iovec (const struct iovec *iov, int iovcnt, bool forwrite)
 	  iovcnt--;
 	}
 
-      if (tot <= SSIZE_MAX)
-	return (ssize_t) tot;
-
-      set_errno (EINVAL);
+      return (ssize_t) tot;
     }
   __except (EFAULT)
   __endtry
   return -1;
+}
+
+/* TOT is what check_iovec has returned.  If the buffers may have more than
+   MAX_RW_COUNT bytes, reduce it to that, and return a copy of IOV without the
+   rest. */
+const struct iovec *
+limit_iovec (const struct iovec *iov, int iovcnt, ssize_t &tot,
+	     tmp_pathbuf &tp)
+{
+  if (tot < (ssize_t) MAX_RW_COUNT)
+    return iov;
+
+  static_assert (IOV_MAX * sizeof *iov <= NT_MAX_PATH);
+  struct iovec *copy = (struct iovec *) tp.c_get ();
+  size_t left = MAX_RW_COUNT;
+  for (int i = 0; i < iovcnt; ++i)
+    {
+      copy[i].iov_base = iov[i].iov_base;
+      copy[i].iov_len = MIN (iov[i].iov_len, left);
+      left -= copy[i].iov_len;
+    }
+  tot = MAX_RW_COUNT;
+  return copy;
 }
 
 /* If the program passes an invalid pointer to a system call, the fault goes

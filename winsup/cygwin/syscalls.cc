@@ -8,6 +8,7 @@ details. */
 
 #include "winsup.h"
 #include "miscfuncs.h"
+#include <sys/param.h>
 #include <sys/stat.h>
 #include <sys/vfs.h> /* needed for statfs */
 #include <sys/statvfs.h> /* needed for statvfs */
@@ -1279,6 +1280,7 @@ read (int fd, void *ptr, size_t len)
       syscall_printf ("read(%d, %p, %d) %sblocking",
 		      fd, ptr, len, cfd->is_nonblocking () ? "non" : "");
 
+      len = MIN (len, MAX_RW_COUNT);
       cfd->read (ptr, len);
       res = len;
     }
@@ -1289,15 +1291,16 @@ read (int fd, void *ptr, size_t len)
 }
 
 extern "C" ssize_t
-readv (int fd, const struct iovec *const iov, const int iovcnt)
+readv (int fd, const struct iovec *iov, const int iovcnt)
 {
   ssize_t res = -1;
+  tmp_pathbuf tp;
 
   pthread_testcancel ();
 
   __try
     {
-      const ssize_t tot = check_iovec_for_read (iov, iovcnt);
+      ssize_t tot = check_iovec_for_read (iov, iovcnt);
 
       cygheap_fdget cfd (fd);
       if (cfd < 0)
@@ -1320,6 +1323,7 @@ readv (int fd, const struct iovec *const iov, const int iovcnt)
       syscall_printf ("readv(%d, %p, %d) %sblocking",
 		      fd, iov, iovcnt, cfd->is_nonblocking () ? "non" : "");
 
+      iov = limit_iovec (iov, iovcnt, tot, tp);
       res = cfd->readv (iov, iovcnt, tot);
     }
   __except (EFAULT) {}
@@ -1344,7 +1348,7 @@ pread (int fd, void *ptr, size_t len, off_t off)
       res = -1;
     }
   else
-    res = cfd->pread (ptr, len, off);
+    res = cfd->pread (ptr, MIN (len, MAX_RW_COUNT), off);
 
   syscall_printf ("%lR = pread(%d, %p, %d, %d)", res, fd, ptr, len, off);
   return res;
@@ -1376,7 +1380,7 @@ write (int fd, const void *ptr, size_t len)
       else
 	syscall_printf  ("write(%d, %p, %d)", fd, ptr, len);
 
-      res = cfd->write (ptr, len);
+      res = cfd->write (ptr, MIN (len, MAX_RW_COUNT));
     }
   __except (EFAULT) {}
   __endtry
@@ -1385,15 +1389,16 @@ write (int fd, const void *ptr, size_t len)
 }
 
 extern "C" ssize_t
-writev (const int fd, const struct iovec *const iov, const int iovcnt)
+writev (const int fd, const struct iovec *iov, const int iovcnt)
 {
   ssize_t res = -1;
+  tmp_pathbuf tp;
 
   pthread_testcancel ();
 
   __try
     {
-      const ssize_t tot = check_iovec_for_write (iov, iovcnt);
+      ssize_t tot = check_iovec_for_write (iov, iovcnt);
 
       cygheap_fdget cfd (fd);
       if (cfd < 0)
@@ -1418,6 +1423,7 @@ writev (const int fd, const struct iovec *const iov, const int iovcnt)
       else
 	syscall_printf  ("writev(%d, %p, %d)", fd, iov, iovcnt);
 
+      iov = limit_iovec (iov, iovcnt, tot, tp);
       res = cfd->writev (iov, iovcnt, tot);
     }
   __except (EFAULT) {}
@@ -1444,7 +1450,8 @@ pwrite (int fd, const void *ptr, size_t len, off_t off)
       res = -1;
     }
   else
-    res = cfd->pwrite (const_cast<void *> (ptr), len, off);
+    res = cfd->pwrite (const_cast<void *> (ptr), MIN (len, MAX_RW_COUNT),
+		       off);
 
   syscall_printf ("%lR = pwrite(%d, %p, %d, %d)", res, fd, ptr, len, off);
   return res;

@@ -1,7 +1,10 @@
-/* files.c: pread(), pwrite(), posix_fallocate() and asynchronous I/O */
+/* files.c: pread(), pwrite(), posix_fallocate(), asynchronous I/O, and very
+   long reads and writes */
 
 #include "test.h"
 #include <aio.h>
+#include <sys/mman.h>
+#include <sys/uio.h>
 
 #ifndef FALLOC_FL_KEEP_SIZE
 /* The Cygwin that the compiler comes with is older than this function. */
@@ -203,4 +206,64 @@ FIX (aio_append, 20, "aio_write() appends with O_APPEND")
       sleep_ms (1);
     }
   CHECK (signals == 1);
+}
+
+/*** Lengths of 4 GB and more ***/
+
+/* Return the address of that much memory.  It's the same 16 MB again and again,
+   because Windows looks whether it can write to all of it. */
+static char *
+map_repeatedly (size_t size)
+{
+  const size_t piece = 16 << 20;
+  int fd = create ("memory");
+  CHECK (ftruncate (fd, piece) == 0);
+  size = (size + piece - 1) / piece * piece;
+  char *memory = mmap (NULL, size, PROT_NONE,
+		       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  CHECK (memory != MAP_FAILED && munmap (memory, size) == 0);
+  for (size_t i = 0; i < size; i += piece)
+    {
+      CHECK (mmap (memory + i, piece, PROT_READ | PROT_WRITE,
+		   MAP_SHARED | MAP_FIXED, fd, 0) == memory + i);
+    }
+  CHECK (close (fd) == 0);
+  return memory;
+}
+
+/* Windows functions have lengths of 32 bits, so they would only see the 2. */
+FIX (long_transfers, 60, "a program can pass a buffer of more than 4 GB")
+{
+  const size_t size = (4ULL << 30) + 2;
+  char *memory = map_repeatedly (size);
+  int fd = create ("file"), fds[2];
+  CHECK (write (fd, "0123456789", 10) == 10 && lseek (fd, 0, SEEK_SET) == 0);
+  CHECK (read (fd, memory, size) == 10);
+  CHECK (memcmp (memory, "0123456789", 10) == 0);
+  CHECK (pread (fd, memory, size, 3) == 7);
+  CHECK (memcmp (memory, "3456789789", 10) == 0);
+  CHECK (lseek (fd, 1, SEEK_SET) == 1);
+  CHECK (readv (fd, &(struct iovec) { memory, size }, 1) == 9);
+  struct aiocb aio = { .aio_fildes = fd, .aio_buf = memory, .aio_nbytes = size,
+		       .aio_offset = 4 };
+  CHECK (aio_read (&aio) == 0);
+  while (aio_error (&aio) == EINPROGRESS)
+    {
+      sleep_ms (1);
+    }
+  CHECK (aio_error (&aio) == 0 && aio_return (&aio) == 6);
+
+  /* As much as fits into the pipe gets there. */
+  CHECK (pipe (fds) == 0);
+  set_nonblocking (fds[0], true);
+  set_nonblocking (fds[1], true);
+  for (size_t i = 0; i < sizeof data; i++)
+    {
+      data[i] = memory[i] = i % 251;
+    }
+  ssize_t written = write (fds[1], memory, size);
+  CHECK (written > 2 && written <= (ssize_t) sizeof data);
+  CHECK (read (fds[0], memory, size) == written);
+  CHECK (memcmp (memory, data, written) == 0);
+  CHECK (read (fds[0], memory, size) == -1 && errno == EAGAIN);
 }
