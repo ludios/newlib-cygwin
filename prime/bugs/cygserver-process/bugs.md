@@ -15,4 +15,4 @@
 
 ## What else was checked
 
-I read process.cc and process.h completely, with the queue, the serve() functions, bsd_helper.cc, bsd_mutex.cc and the client side in the DLL; the file is the same upstream. These suspicions were wrong: the sizes of the wait arrays (310 processes fit exactly), lost wakeups of `_cache_add_trigger`, reused pids (the open handle prevents that), and closing INVALID_HANDLE_VALUE (harmless). With a full cache, msgrcv() also returns garbage instead of -1, but the cause is rcvval() in cygserver_msg.h, and the agent for sysv_msg.cc already has a program for that (gone.c), so I left it out. I didn't check whether a multithreaded program that exits while another thread is in an IPC call also triggers the second and fourth bug, but I expect it to.
+I read process.cc and process.h completely, with the queue, the serve() functions, bsd_helper.cc, bsd_mutex.cc and the client side in the DLL; the file is the same upstream. These suspicions were wrong: the sizes of the wait arrays (310 processes fit exactly), lost wakeups of `_cache_add_trigger`, reused pids (the open handle prevents that), and closing INVALID_HANDLE_VALUE (harmless).

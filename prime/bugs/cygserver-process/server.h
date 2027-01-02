@@ -62,14 +62,3 @@ start_server (const char *arg1, const char *arg2)
   printf ("cygserver did not start: %s\n", buf);
   exit (2);
 }
-
-static void
-show_log (void)
-{
-  char buf[4096];
-  int fd = open (server_log, O_RDONLY);
-  ssize_t n = pread (fd, buf, sizeof buf - 1, 0);
-  buf[n > 0 ? n : 0] = 0;
-  close (fd);
-  printf ("cygserver's log: %s\n", buf);
-}

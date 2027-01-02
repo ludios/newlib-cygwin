@@ -61,7 +61,7 @@
 ## cygserver panics when it is stopped while programs use message queues
 
 - Line 257, low, ran on Windows.
-- Problem: main() in cygserver.cc calls ipcunload(), and so msgunload(), before request_queue.stop(). So the queues are freed and msq_mtx is destroyed while requests still run and new ones come in. The next mtx_lock() waits for a NULL handle, panics, and ends cygserver with status 1, and the clients lose their connections, which makes msgrcv() and msgsnd() return 2 and 3 (see the bug about that).
+- Problem: main() in cygserver.cc calls ipcunload(), and so msgunload(), before request_queue.stop(). So the queues are freed and msq_mtx is destroyed while requests still run and new ones come in. The next mtx_lock() waits for a NULL handle, panics, and ends cygserver with status 1, and the clients lose their connections.
 - Example: Send SIGTERM to cygserver while 4 processes send and receive messages: it ended with status 1 in 10 of 10 rounds, expected a normal shutdown with status 0.
 - Fix: In main() of cygserver.cc, first wake up the waiting requests with wakeup_all(), then call request_queue.stop(), and only then free everything with the rest of ipcunload().
 - Also in: cygserver/sysv_sem.cc

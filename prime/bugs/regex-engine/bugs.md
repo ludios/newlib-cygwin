@@ -65,7 +65,7 @@
 - Line 757, low, ran on Windows.
 - Problem: backref() counts the back references on its way that match the empty string, and fails once there are more than MAX_RECURSION (100) or so. This was meant to stop endless recursion, but also hits repetitions that do advance through other characters. regexec() then returns REG_NOMATCH for strings that match.
 - Example: regexec() of /^( `*)(\1a)*$/` on 200 times 'a': REG_NOMATCH, expected a match, as with 100.
-- Fix: Restore m->lastpos[] when going back (see the bug in line 782), which ends endless repetitions, and remove the limit.
+- Fix: Remove the limit. m->lastpos[] ends endless repetitions now.
 - Run: `./run regex-engine/emptyback.c`
 - Printed:
 
