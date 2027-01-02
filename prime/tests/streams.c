@@ -555,6 +555,53 @@ TEST (fork_while_writing, 30, "A child can exit while threads write to a file")
     }
 }
 
+/* Write 0, 1, 2 etc. to a file, each in a line of 8 bytes. */
+static void *
+write_numbers (void *f)
+{
+  for (int i = 0; !stop; i++)
+    {
+      CHECK (fprintf (f, "%07d\n", i) == 8);
+    }
+  return NULL;
+}
+
+/* Check that a child of fork() has a consistent copy of the stream. */
+static void
+check_copy (FILE *f)
+{
+  char text[BUFSIZ + 1] = "";
+  int copy = open ("copy", O_RDWR | O_CREAT | O_TRUNC, 0600), last = -1;
+  CHECK (dup2 (copy, fileno (f)) >= 0 && fflush (f) == 0);
+  CHECK (pread (copy, text, BUFSIZ, 0) >= 0);
+  for (char *line = strchr (text, '\n'); line && strlen (line) > 8; line += 8)
+    {
+      int number = atoi (line + 1);
+      CHECK (line[8] == '\n' && (last == -1 || number == last + 1));
+      last = number;
+    }
+}
+
+TEST (fork_while_writing_numbers, 30, "A child doesn't get half of a change")
+{
+  FILE *f = fopen ("numbers", "w");
+  CHECK (f);
+  pthread_t thread = start_thread (write_numbers, f);
+  for (double end = now () + 2000; now () < end; )
+    {
+      pid_t pid = fork ();
+      CHECK (pid >= 0);
+      if (pid == 0)
+	{
+	  check_copy (f);
+	  _exit (0);
+	}
+      CHECK (succeeds (pid));
+    }
+  stop = true;
+  CHECK (ends (thread, 10000));
+}
+
 /* Open and close streams all the time. */
 static void *
 use_streams (void *arg UNUSED)

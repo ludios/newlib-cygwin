@@ -94,20 +94,11 @@ __srefill_r (struct _reent * ptr,
   /*
    * Before reading from a line buffered or unbuffered file,
    * flush all line buffered output files, per the ANSI C
-   * standard.
+   * standard.  That leaves this file alone, because it's in
+   * read mode by now.
    */
   if (fp->_flags & (__SLBF | __SNBF))
-    {
-      /* Ignore this file in _fwalk_sglue to avoid potential deadlock. */
-      short orig_flags = fp->_flags;
-      fp->_flags = 1;
-      (void) _fwalk_sglue (_GLOBAL_REENT, lflush, &__sglue);
-      fp->_flags = orig_flags;
-
-      /* Now flush this file without locking it. */
-      if ((fp->_flags & (__SLBF|__SWR)) == (__SLBF|__SWR))
-	__sflush_r (ptr, fp);
-    }
+    (void) _fwalk_sglue (_GLOBAL_REENT, lflush, &__sglue);
 
   fp->_p = fp->_bf._base;
   fp->_r = fp->_read (ptr, fp->_cookie, (char *) fp->_p, fp->_bf._size);

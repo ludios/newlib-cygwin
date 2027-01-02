@@ -24,6 +24,10 @@ details. */
 #    define _ftrylockfile(fp) (((fp)->_flags & __SSTR) ? 0 : \
 		  __cygwin_lock_trylock ((_LOCK_T *)&(fp)->_lock))
 #  endif
+#  if !defined(_ftimedlockfile)	/* ms: how many milliseconds to wait */
+#    define _ftimedlockfile(fp, ms) (((fp)->_flags & __SSTR) ? 0 : \
+		  __cygwin_lock_timedlock ((_LOCK_T *)&(fp)->_lock, (ms)))
+#  endif
 #  if !defined(_funlockfile)
 #    define _funlockfile(fp) ({ if (!((fp)->_flags & __SSTR)) \
 		  __cygwin_lock_unlock ((_LOCK_T *)&(fp)->_lock); })

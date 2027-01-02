@@ -118,6 +118,14 @@ __cygwin_lock_trylock (_LOCK_T *lock)
   return pthread_mutex_trylock ((pthread_mutex_t*) lock);
 }
 
+/* ms: how many milliseconds to wait at most */
+extern "C" int
+__cygwin_lock_timedlock (_LOCK_T *lock, unsigned int ms)
+{
+  LARGE_INTEGER timeout = { .QuadPart = -10000LL * ms };
+  int res = __cygwin_lock_trylock (lock);
+  return res == EBUSY ? (*(pthread_mutex_t *) lock)->lock (&timeout) : res;
+}
 
 extern "C" void
 __cygwin_lock_unlock (_LOCK_T *lock)

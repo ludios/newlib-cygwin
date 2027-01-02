@@ -287,14 +287,17 @@ __sfp_lock_release (void)
 }
 
 /* Walkable file locking routine.  Don't wait for a stream that another thread
-   is using, because that thread may wait for input forever.  __fp_unlock leaves
-   such a stream alone, as only the owner of a lock can release it.  */
+   is reading, because that thread may wait for input forever.  Writing rarely
+   takes long, and the child of a fork needs a stream that nobody changes while
+   it is copied, or what the child writes at its end is garbled.  __fp_unlock
+   leaves a stream alone that wasn't locked, as only the owner of a lock can
+   release it.  */
 static int
 __fp_lock (struct _reent * ptr __unused, FILE * fp)
 {
   if (!(fp->_flags2 & __SNLK))
-#ifdef _ftrylockfile
-    (void) _ftrylockfile (fp);
+#ifdef _ftimedlockfile
+    (void) _ftimedlockfile (fp, fp->_flags & __SRD ? 0 : 100);
 #else
     _flockfile (fp);
 #endif

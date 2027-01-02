@@ -44,6 +44,7 @@ void __cygwin_lock_init_recursive(_LOCK_T *);
 void __cygwin_lock_fini(_LOCK_T *);
 void __cygwin_lock_lock(_LOCK_T *);
 int __cygwin_lock_trylock(_LOCK_T *);
+int __cygwin_lock_timedlock(_LOCK_T *, unsigned int);
 void __cygwin_lock_unlock(_LOCK_T *);
 #ifdef __cplusplus
 }
