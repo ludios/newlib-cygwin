@@ -72,46 +72,7 @@ client_request_get_version::check_version () const
   return ok;
 }
 
-client_request_attach_tty::client_request_attach_tty (DWORD nmaster_pid,
-						      HANDLE nfrom_master,
-						      HANDLE nto_master)
-  : client_request (CYGSERVER_REQUEST_ATTACH_TTY, &req, sizeof (req))
-{
-  req.pid = GetCurrentProcessId ();
-  req.master_pid = nmaster_pid;
-  req.from_master = nfrom_master;
-  req.to_master = nto_master;
-
-  syscall_printf (("created: pid = %u, master_pid = %u, "
-		   "from_master = %p, to_master = %p"),
-		  req.pid, req.master_pid, req.from_master, req.to_master);
-}
 #endif /* __INSIDE_CYGWIN__ */
-
-/*
- * client_request_attach_tty::send ()
- *
- * Wraps the base method to provide error handling support.  If the
- * reply contains a body but is flagged as an error, close any handles
- * that have been returned by cygserver and then discard the message
- * body, i.e. the client either sees a successful result with handles
- * or an unsuccessful result with no handles.
- */
-
-void
-client_request_attach_tty::send (transport_layer_base * const conn)
-{
-  client_request::send (conn);
-
-  if (msglen () && error_code ())
-    {
-      if (from_master ())
-	CloseHandle (from_master ());
-      if (to_master ())
-	CloseHandle (to_master ());
-      msglen (0);
-    }
-}
 
 client_request::header_t::header_t (const request_code_t request_code,
 				    const size_t len)
@@ -216,11 +177,6 @@ client_request::send (transport_layer_base * const conn)
 
 #ifdef __OUTSIDE_CYGWIN__
 
-client_request_attach_tty::client_request_attach_tty ()
-  : client_request (CYGSERVER_REQUEST_ATTACH_TTY, &req, sizeof (req))
-{
-}
-
 /*
  * client_request::handle_request ()
  *
@@ -268,9 +224,6 @@ client_request::handle_request (transport_layer_base *const conn,
       break;
     case CYGSERVER_REQUEST_SHUTDOWN:
       req = new client_request_shutdown;
-      break;
-    case CYGSERVER_REQUEST_ATTACH_TTY:
-      req = new client_request_attach_tty;
       break;
     case CYGSERVER_REQUEST_MSG:
       req = new client_request_msg;

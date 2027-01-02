@@ -39,7 +39,7 @@ protected:
     CYGSERVER_REQUEST_INVALID,
     CYGSERVER_REQUEST_GET_VERSION,
     CYGSERVER_REQUEST_SHUTDOWN,
-    CYGSERVER_REQUEST_ATTACH_TTY,
+    CYGSERVER_REQUEST_ATTACH_TTY,	/* Not used anymore */
     CYGSERVER_REQUEST_MSG,
     CYGSERVER_REQUEST_SEM,
     CYGSERVER_REQUEST_SHM,
@@ -138,41 +138,6 @@ private:
 };
 
 #endif /* !__INSIDE_CYGWIN__ */
-
-/*---------------------------------------------------------------------------*
- * class client_request_attach_tty
- *---------------------------------------------------------------------------*/
-
-class client_request_attach_tty : public client_request
-{
-private:
-  struct request_attach_tty
-  {
-    DWORD pid, master_pid;
-    HANDLE from_master, to_master;
-  };
-
-public:
-#ifdef __INSIDE_CYGWIN__
-  client_request_attach_tty (DWORD nmaster_pid,
-			     HANDLE nfrom_master, HANDLE nto_master);
-#else
-  client_request_attach_tty ();
-#endif
-
-  HANDLE from_master () const { return req.from_master; };
-  HANDLE to_master () const { return req.to_master; };
-
-protected:
-  virtual void send (transport_layer_base *);
-
-private:
-  struct request_attach_tty req;
-
-#ifndef __INSIDE_CYGWIN__
-  virtual void serve (transport_layer_base *, process_cache *);
-#endif
-};
 
 #ifndef __INSIDE_CYGWIN__
 extern PSID admininstrator_group_sid;

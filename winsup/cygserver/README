@@ -7,8 +7,6 @@ What is Cygserver?
 
   The implemented services so far are:
 
-  - Control slave tty/pty handle dispersal from tty owner to other
-    processes without compromising the owner processes' security.
   - XSI IPC Message Queues.
   - XSI IPC Semaphores.
   - XSI IPC Shared Memory.
