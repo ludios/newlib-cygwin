@@ -528,4 +528,22 @@ FIX (incomplete_text, 30, "acl_from_text() refuses incomplete entries")
   CHECK (acl_from_text ("u::rwx,g::r-x,o::---,u:18:rwx"));
   CHECK (!acl_from_text ("u::rwx,g::r-x,o::---,u:18") && errno == EINVAL);
 }
+
+/* ---- setfacl ---- */
+
+static void
+run (const char *command)
+{
+  CHECK (system (command) == 0);
+}
+
+FIX (setfacl_deletes_nothing, 30, "setfacl -x and -m can delete nothing")
+{
+  find_sids ();
+  make_file ("file", 0640);
+  run ("setfacl -x u:197109 -m g:546:r-- file");
+  CHECK (entry_of ("file", USER, GUEST) == -1);
+  CHECK (entry_of ("file", GROUP, GUESTS) == 4);
+  CHECK (entry_of ("file", CLASS_OBJ, -1) == 4);
+}
 #endif

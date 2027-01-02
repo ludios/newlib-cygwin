@@ -278,8 +278,11 @@ modacl (aclent_t *tgt, int tcnt, aclent_t *src, int scnt)
       if (t < 0)
 	return -1;
       /* ILLEGAL_MODE means "delete". */
-      if (src[s].a_perm == ILLEGAL_MODE && t < tcnt)
-	tcnt = delace (tgt, tcnt, t);
+      if (src[s].a_perm == ILLEGAL_MODE)
+	{
+	  if (t < tcnt)
+	    tcnt = delace (tgt, tcnt, t);
+	}
       else
 	{
 	  tgt[t] = src[s];
