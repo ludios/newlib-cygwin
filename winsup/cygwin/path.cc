@@ -77,7 +77,7 @@ suffix_info stat_suffixes[] =
 
 class symlink_info
 {
-  char contents[SYMLINK_MAX + 1];
+  char *contents;	/* A buffer of NT_MAX_PATH bytes. */
   char *ext_here;
   bool _ext_tacked_on;
   size_t _path_len;
@@ -90,6 +90,7 @@ class symlink_info
   dev_t _dev;
   __mode_t _mode;
 public:
+  symlink_info (char *buf) : contents (buf) {}
   void reset () {
     clear_content ();
     path_flags (0);
@@ -666,13 +667,14 @@ path_conv::check (const char *src, unsigned opt,
 		  const suffix_info *suffixes)
 {
   /* The tmp_buf array is used when expanding symlinks.  It is NT_MAX_PATH * 2
-     in length so that we can hold the expanded symlink plus a trailer.  */
+     in length so that we can hold the expanded symlink plus a trailer.  Until
+     then, its second half holds the contents of the symlink. */
   tmp_pathbuf tp;
   char *path_copy = tp.c_get ();
   char *pathbuf = tp.c_get ();
   char *tmp_buf = tp.t_get ();
   char *THIS_path = tp.c_get ();
-  symlink_info sym;
+  symlink_info sym (tmp_buf + NT_MAX_PATH);
   bool need_directory = 0;
   bool add_ext = false;
   bool is_relpath;
@@ -857,6 +859,12 @@ path_conv::check (const char *src, unsigned opt,
 			     basically nothing happened yet, just copy it over
 			     into full_path and jump back to the
 			     conv_to_win32_path call.  What a mess. */
+			  if (strlen (fh->get_filebuf ()) >= NT_MAX_PATH)
+			    {
+			      delete fh;
+			      error = ENAMETOOLONG;
+			      return;
+			    }
 			  stpcpy (path_copy, fh->get_filebuf ());
 			  delete fh;
 			  goto retry_fs_via_processfd;
@@ -1171,7 +1179,8 @@ path_conv::check (const char *src, unsigned opt,
 	    }
 
 	 /* Copy the symlink contents to the end of tmp_buf.
-	    Convert slashes. */
+	    Convert slashes.  headptr can't overtake p, because the contents
+	    begin at tmp_buf + NT_MAX_PATH. */
 	  for (const char *p = sym.content (); *p; p++)
 	    *headptr++ = *p == '\\' ? '/' : *p;
 	  *headptr = '\0';
@@ -2777,7 +2786,7 @@ symlink_info::check_reparse_point (HANDLE h, bool remote)
   tmp_pathbuf tp;
   PREPARSE_DATA_BUFFER rp = (PREPARSE_DATA_BUFFER) tp.c_get ();
   UNICODE_STRING symbuf;
-  char srcbuf[SYMLINK_MAX + 7];
+  char *srcbuf = tp.c_get ();
 
   int ret = check_reparse_point_target (h, remote, rp, &symbuf);
   if (ret <= 0)
@@ -2797,7 +2806,7 @@ symlink_info::check_reparse_point (HANDLE h, bool remote)
   path_flags (path_flags () | ret);
   if (ret & PATH_SYMLINK)
     {
-      sys_wcstombs (srcbuf, SYMLINK_MAX + 7, symbuf.Buffer,
+      sys_wcstombs (srcbuf, NT_MAX_PATH, symbuf.Buffer,
 		    symbuf.Length / sizeof (WCHAR));
       /* A symlink is never a directory. */
       fileattr (fileattr () & ~FILE_ATTRIBUTE_DIRECTORY);
@@ -2862,11 +2871,19 @@ symlink_info::posixify (char *srcbuf)
      The above rules are used exactly the same way on Cygwin specific symlinks
      (sysfiles and shortcuts) to eliminate non-POSIX paths in the output. */
 
+  /* Make sure that the result fits into contents, with a cygdrive prefix or
+     a network share in front of it. */
+  if (strlen (srcbuf) >= NT_MAX_PATH - 2 * MAX_PATH)
+    {
+      set_error (ENAMETOOLONG);
+      return 0;
+    }
+
   /* Eliminate native NT prefixes. */
   if (srcbuf[0] == '\\' && !strncmp (srcbuf + 1, "??\\", 3))
     {
       srcbuf += 4;
-      if (srcbuf[1] != ':') /* native UNC path */
+      if (!strncmp (srcbuf, "UNC\\", 4)) /* native UNC path */
 	*(srcbuf += 2) = '\\';
     }
   if (isdrive (srcbuf))
@@ -2877,7 +2894,8 @@ symlink_info::posixify (char *srcbuf)
 	slashify (srcbuf, contents, 0);
       else /* Paths starting with \ are current drive relative. */
 	{
-	  char cvtbuf[SYMLINK_MAX + 1];
+	  tmp_pathbuf tp;
+	  char *cvtbuf = tp.c_get ();
 
 	  stpcpy (cvtbuf + cygheap->cwd.get_drive (cvtbuf), srcbuf);
 	  mount_table->conv_to_posix_path (cvtbuf, contents, 0);
@@ -3693,7 +3711,7 @@ restart:
 int
 symlink_info::set (char *path)
 {
-  strcpy (contents, path);
+  size_t len = strlen (path);
   mount_flags (0);
   path_flags (PATH_SYMLINK);
   fileattr (FILE_ATTRIBUTE_NORMAL);
@@ -3703,7 +3721,13 @@ symlink_info::set (char *path)
   ext_here = NULL;
   path_len (0);
   dev (FH_NADA);
-  return strlen (path);
+  if (len >= NT_MAX_PATH)
+    {
+      error (ENAMETOOLONG);
+      return 0;
+    }
+  strcpy (contents, path);
+  return len;
 }
 
 /* readlink system call */
@@ -3740,6 +3764,12 @@ readlink (const char *__restrict path, char *__restrict buf, size_t buflen)
     }
 
   size_t pathbuf_len = strlen (pathbuf.get_win32 ());
+  /* Programs rely on that limit.  Following a longer link still works. */
+  if (pathbuf_len > SYMLINK_MAX)
+    {
+      set_errno (ENAMETOOLONG);
+      return -1;
+    }
   ssize_t len = MIN (buflen, pathbuf_len);
   memcpy (buf, pathbuf.get_win32 (), len);
 

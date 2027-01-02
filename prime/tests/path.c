@@ -11,6 +11,60 @@
 #include <wchar.h>
 #endif
 
+enum { LEVELS = 18 };
+
+/* The name of each level, 250 characters */
+static const char *
+level_name (void)
+{
+  static char name[251];
+  memset (name, 'd', sizeof name - 1);
+  return name;
+}
+
+/* Make a directory whose path has more than PATH_MAX characters, and go there.
+   rm can't delete it, so use leave_deep_directory() in the same process. */
+static void
+enter_deep_directory (void)
+{
+  for (int i = 0; i < LEVELS; i++)
+    {
+      CHECK (mkdir (level_name (), 0755) == 0);
+      CHECK (chdir (level_name ()) == 0);
+    }
+}
+
+static void
+leave_deep_directory (void)
+{
+  for (int i = 0; i < LEVELS; i++)
+    {
+      CHECK (chdir ("..") == 0);
+      CHECK (rmdir (level_name ()) == 0);
+    }
+}
+
+static void
+look_at_cwd (void *arg UNUSED)
+{
+  struct stat cwd, link;
+  char target[2 * PATH_MAX];
+  CHECK (stat (".", &cwd) == 0);
+  CHECK (stat ("/proc/self/cwd", &link) == 0);
+  CHECK (cwd.st_ino == link.st_ino && cwd.st_dev == link.st_dev);
+  CHECK (readlink ("/proc/self/cwd", target, sizeof target) == -1);
+  CHECK (errno == ENAMETOOLONG);
+}
+
+FIX (long_cwd, 20, "/proc/self/cwd leads to a directory with a very long path")
+{
+  enter_deep_directory ();
+  pid_t child = start_child (look_at_cwd, NULL);
+  bool good = succeeds (child);
+  leave_deep_directory ();
+  CHECK (good);
+}
+
 FIX (loop_before_parent, 10, "a symlink that leads to itself has no parent")
 {
   struct stat st;
@@ -196,5 +250,91 @@ FIX (nested_links, 30, "stat() of nested links with \"..\" works, or fails")
       snprintf (target, sizeof target, "link%d/../directory", i + 1);
       CHECK (symlink (target, name) == 0);
     }
+}
+
+/* Turn a new file or directory into a reparse point.  It is deleted when the
+   handle is closed, because rm can't delete it if Cygwin can't read it. */
+static HANDLE
+make_reparse_point (const char *name, bool directory, DWORD tag,
+		    const void *data, WORD size)
+{
+  static struct
+  {
+    DWORD tag;
+    WORD size, reserved;
+    char data[16376];
+  } point;
+  wchar_t *path = windows_path (name);
+  DWORD done;
+  point.tag = tag;
+  point.size = size;
+  memcpy (point.data, data, size);
+  CHECK (!directory || CreateDirectoryW (path, NULL));
+  HANDLE h = CreateFileW (path, GENERIC_READ | GENERIC_WRITE | DELETE,
+			  FILE_SHARE_READ | FILE_SHARE_WRITE
+			  | FILE_SHARE_DELETE, NULL,
+			  directory ? OPEN_EXISTING : CREATE_NEW,
+			  FILE_FLAG_OPEN_REPARSE_POINT
+			  | FILE_FLAG_BACKUP_SEMANTICS
+			  | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+  CHECK (h != INVALID_HANDLE_VALUE);
+  CHECK (DeviceIoControl (h, FSCTL_SET_REPARSE_POINT, &point, 8 + size, NULL,
+			  0, &done, NULL));
+  free (path);
+  return h;
+}
+
+static void
+look_through_junction (void *directory)
+{
+  struct stat st;
+  char target[2 * PATH_MAX];
+  CHECK (chdir (directory) == 0);
+  CHECK (lstat ("junction", &st) == 0 && S_ISLNK (st.st_mode));
+  CHECK (readlink ("junction", target, sizeof target) == -1);
+  CHECK (errno == ENAMETOOLONG);
+  CHECK (stat ("junction/file", &st) == 0 && S_ISREG (st.st_mode));
+  CHECK (stat ("junction/nothing", &st) == -1 && errno == ENOENT);
+
+  DIR *d = opendir (".");
+  int count = 0;
+  CHECK (d);
+  errno = 0;
+  while (readdir (d))
+    {
+      count++;
+    }
+  CHECK (errno == 0 && count == 5);
+}
+
+FIX (long_junction, 20, "a junction can lead to a directory with a very long path")
+{
+  char *top = getcwd (NULL, 0);
+  write_file ("zzz", "", 0);
+  enter_deep_directory ();
+  write_file ("file", "", 0);
+
+  static struct
+  {
+    WORD target_offset, target_size, name_offset, name_size;
+    wchar_t target[8000];
+  } data;
+  wchar_t *path = windows_path (".");
+  size_t length = wcslen (path);
+  CHECK (length > PATH_MAX && length < 8000 - 2);
+  CHECK (wcsncmp (path, L"\\\\?\\", 4) == 0);
+  wcscpy (data.target, path);
+  data.target[1] = L'?';
+  data.target_size = length * 2;
+  data.name_offset = length * 2 + 2;
+  char name[PATH_MAX];
+  snprintf (name, sizeof name, "%s/junction", top);
+  HANDLE h = make_reparse_point (name, true, IO_REPARSE_TAG_MOUNT_POINT, &data,
+				 8 + length * 2 + 4);
+  bool good = succeeds (start_child (look_through_junction, top));
+  CloseHandle (h);
+  CHECK (unlink ("file") == 0);
+  leave_deep_directory ();
+  CHECK (good);
 }
 #endif
