@@ -257,6 +257,44 @@ FIX (dup_shutdown, 30, "shutdown() and getpeername() work with a duplicate")
     }
 }
 
+/* Most calls for a socket that was just connected would let Winsock wait for
+   the next tick of the system timer, up to 16 ms. */
+TEST (connect_fast, 30, "connect() doesn't wait for the system timer")
+{
+  int listener = new_listener (1), slow = 0;
+  for (int i = 0; i < 40; i++)
+    {
+      int fd = new_socket (SOCK_STREAM);
+      double start = now ();
+      CHECK (connect_to_server (fd) == 0);
+      slow += now () - start > 5;
+      close (accept (listener, NULL, NULL));
+      close (fd);
+    }
+  CHECK (slow < 20);
+}
+
+/* Winsock itself tells the kernel a bit later that the socket is connected. */
+RARE (dup_nonblocking, 30, "duplicates are connected as soon as poll() returns")
+{
+  int listener = new_listener (1);
+  for (int i = 0; i < 200; i++)
+    {
+      int fd = new_socket (SOCK_STREAM), copy = dup (fd);
+      struct sockaddr_in peer;
+      socklen_t size = sizeof peer;
+      set_nonblocking (fd, true);
+      begin_to_connect (fd);
+      int accepted = accept (listener, NULL, NULL);
+      CHECK (writable (fd, SOON));
+      CHECK (getpeername (copy, (struct sockaddr *) &peer, &size) == 0);
+      CHECK (peer.sin_port == server.sin_port);
+      close (fd);
+      close (copy);
+      close (accepted);
+    }
+}
+
 FIX (dup_linger, 30, "getpeername() doesn't reset the connection")
 {
   int listener = new_listener (1), fd = new_socket (SOCK_STREAM), pair[2];

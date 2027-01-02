@@ -780,6 +780,8 @@ class fhandler_socket_wsock: public fhandler_socket
   }
   int wait_for_events (const long event_mask, const DWORD flags);
   bool never_readable ();
+  HANDLE new_handle ();
+  void wait_until_known ();
   HANDLE new_handle_if_connected ();
   void close_new_handle (HANDLE);
   int wsock_getpeername (struct sockaddr_storage *, int *);
