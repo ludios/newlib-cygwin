@@ -186,6 +186,14 @@ FIX (tcp_silent, 20, "res_query() doesn't wait forever for the answer by TCP")
   CHECK (ask () == -1 && h_errno == TRY_AGAIN);
 }
 
+FIX (no_server, 10, "res_query() fails if there is no name server")
+{
+  CHECK (res_init () == 0);
+  _res.qhook = NULL;
+  _res.nscount = 0;
+  CHECK (ask () == -1 && h_errno == NETDB_INTERNAL);
+}
+
 #endif
 
 static uint16_t

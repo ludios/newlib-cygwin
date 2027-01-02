@@ -460,6 +460,12 @@ int res_nsend( res_state statp, const unsigned char * MsgPtr,
     }
   }
 
+  if (statp->nscount <= 0) {
+    errno = ESRCH;
+    statp->res_h_errno = NETDB_INTERNAL;
+    return -1;
+  }
+
   /* Each query gets a socket of its own, and with it another port. */
   fd = open_sock(& mySockAddr, statp->options & RES_DEBUG);
   if (fd < 0) {
