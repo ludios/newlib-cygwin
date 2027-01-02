@@ -186,7 +186,7 @@ class tty_list
 
 public:
   tty * operator [](int n) {return ttys + device::minor (n);}
-  int allocate (HANDLE& r, HANDLE& w);	/* allocate a pty */
+  int allocate (HANDLE& r, HANDLE& w, int first);	/* allocate a pty */
   int connect (int);
   void init ();
   tty_min *get_cttyp ();

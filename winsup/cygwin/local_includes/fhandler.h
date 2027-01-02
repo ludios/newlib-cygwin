@@ -2812,7 +2812,7 @@ public:
   int ptsname_r (char *, size_t);
 
   bool hit_eof ();
-  bool setup ();
+  bool setup (int &unit);
   int dup (fhandler_base *, int);
   void fixup_after_fork (HANDLE parent);
   void fixup_after_exec ();

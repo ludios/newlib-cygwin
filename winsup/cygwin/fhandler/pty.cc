@@ -2488,11 +2488,15 @@ fhandler_pty_master::fhandler_pty_master (int unit, dev_t via)
 int
 fhandler_pty_master::open (int flags, mode_t)
 {
-  if (!setup ())
-    {
-      set_errno (EMFILE);
-      return 0;
-    }
+  int unit = 0;
+  /* This fails if a process that is just ending has closed only some handles of
+     a pty.  Then try the next one. */
+  while (!setup (unit))
+    if (unit++ < 0)
+      {
+	set_errno (EMFILE);
+	return 0;
+      }
   set_open_status ();
   dwProcessId = GetCurrentProcessId ();
   return 1;
@@ -3807,8 +3811,10 @@ is_running_as_service (void)
     || cygheap->user.saved_sid () == well_known_system_sid;
 }
 
+/* Create the first pty from UNIT on that is free, and set UNIT to its number,
+   or to -1 if there is none. */
 bool
-fhandler_pty_master::setup ()
+fhandler_pty_master::setup (int &unit)
 {
   int res;
   security_descriptor sd;
@@ -3816,7 +3822,7 @@ fhandler_pty_master::setup ()
 
   /* Find an unallocated pty to use. */
   /* Create a pipe for cygwin app (master to slave) simultaneously. */
-  int unit = cygwin_shared->tty.allocate (from_master, get_output_handle ());
+  unit = cygwin_shared->tty.allocate (from_master, get_output_handle (), unit);
   if (unit < 0)
     return false;
 

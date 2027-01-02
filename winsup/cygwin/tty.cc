@@ -173,17 +173,17 @@ tty_list::find_pcon_pty ()
   return -1;
 }
 
-/* Search for a free tty and allocate it.
+/* Search for a free tty, beginning with number FIRST, and allocate it.
    Return tty number or -1 if error.
  */
 int
-tty_list::allocate (HANDLE& r, HANDLE& w)
+tty_list::allocate (HANDLE& r, HANDLE& w, int first)
 {
   lock_ttys here;
   int freetty = -1;
 
   tty *t = NULL;
-  for (int i = 0; i < NTTYS; i++)
+  for (int i = first; i < NTTYS; i++)
     if (ttys[i].not_allocated (r, w))
       {
 	t = ttys + i;

@@ -1442,19 +1442,17 @@ FIX (system_handles, 15, "system() and popen() leave no handle open")
   CHECK (leaked_handles (call_popen) < 0.5);
 }
 
-static int failed_opens;
+static int skipped_ptys;
 
-/* Let posix_openpt() fail late, because one of its pipes already exists. */
+/* Let posix_openpt() fail late to create a pty, because one of its pipes still
+   exists, as if the process that had it was just ending. */
 static void
-fail_to_open (void)
+skip_pty (void)
 {
   wchar_t key[100];
   char path[500];
   int fd = posix_openpt (O_RDWR | O_NOCTTY);
-  if (fd < 0)
-    {
-      return;	/* Another process does the same right now. */
-    }
+  CHECK (fd >= 0);
   int number = pty_number (fd);
   CHECK (close (fd) == 0);
   CHECK (cygwin_internal (CW_GET_INSTKEY, key) == 0);
@@ -1466,23 +1464,18 @@ fail_to_open (void)
     {
       return;	/* Another process has got the pty with that number. */
     }
-  fd = posix_openpt (O_RDWR | O_NOCTTY);
+  CHECK ((fd = posix_openpt (O_RDWR | O_NOCTTY)) >= 0);
+  CHECK (pty_number (fd) != number);
+  CHECK (close (fd) == 0);
   CHECK (CloseHandle (pipe));
-  if (fd < 0)
-    {
-      failed_opens++;
-    }
-  else	/* Another process had it for a moment. */
-    {
-      CHECK (close (fd) == 0);
-    }
+  skipped_ptys++;
 }
 
-FIX (failed_open_handles, 10,
-     "posix_openpt() leaves no handle open if it fails")
+FIX (skip_pty_handles, 10,
+     "posix_openpt() skips a pty that isn't closed yet, and leaks no handle")
 {
-  CHECK (leaked_handles (fail_to_open) < 0.5);
-  CHECK (failed_opens > 0);
+  CHECK (leaked_handles (skip_pty) < 0.5);
+  CHECK (skipped_ptys > 0);
 }
 
 static int
