@@ -314,11 +314,13 @@ dll_list::alloc (HINSTANCE h, per_process *p, dll_type type)
   /* Already loaded?  For linked DLLs, only compare the basenames.  Linked
      DLLs are loaded using just the basename and the default DLL search path.
      The Windows loader picks up the first one it finds.
-     This also applies to cygwin1.dll and the main-executable (DLL_SELF)
-     and native DLLs (DLL_NATIVE).
+     This also applies to cygwin1.dll and the main-executable (DLL_SELF).
+     Native DLLs (DLL_NATIVE) only get here from dlopen, and never in the
+     forkee.  Another one can have the same basename, so compare the handles.
      When in_load_after_fork, dynamically loaded dll's are reloaded
      using their parent's forkable_ntname, if available.  */
-  dll *d = (type != DLL_LOAD) ? dlls.find_by_modname (modname) :
+  dll *d = type == DLL_NATIVE ? dlls.find (h, true) :
+	   type != DLL_LOAD ? dlls.find_by_modname (modname) :
 	   in_load_after_fork ? dlls.find_by_forkedntname (ntname) : dlls[ntname];
   if (d)
     {
@@ -565,9 +567,9 @@ dll_list::find (void *retaddr, bool from_dlfcn)
   return d;
 }
 
-/* Detach a DLL from the chain. */
+/* Detach a DLL from the chain.  For from_dlfcn, see find. */
 void
-dll_list::detach (void *retaddr)
+dll_list::detach (void *retaddr, bool from_dlfcn)
 {
   dll *d;
   /* Don't attempt to call destructors if we're still in fork processing
@@ -576,7 +578,7 @@ dll_list::detach (void *retaddr)
   if (!myself || __in_forkee == FORKING)
     return;
   guard (true);
-  if ((d = find (retaddr)))
+  if ((d = find (retaddr, from_dlfcn)))
     {
       /* Only run dtors for Cygwin DLLs. */
       if (d->type == DLL_LINK || d->type == DLL_LOAD)

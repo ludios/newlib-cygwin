@@ -133,7 +133,7 @@ public:
   dll *operator [] (PCWCHAR ntname);
   dll *alloc (HINSTANCE, per_process *, dll_type);
   dll *find (void *, bool = false);
-  void detach (void *);
+  void detach (void *, bool = false);
   void init ();
   void load_after_fork (HANDLE);
   void reserve_space ();

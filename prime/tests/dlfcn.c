@@ -58,3 +58,47 @@ FIX (dlsym_default, 10, "RTLD_DEFAULT finds the functions of the C library")
   CHECK (function ("5000000000", NULL, 10) == 5000000000);
   CHECK (dlsym (RTLD_DEFAULT, "no_such_symbol") == NULL);
 }
+
+#ifdef __CYGWIN__
+/* DLLs that don't use cygwin1.dll */
+
+#define VERSION "/cygdrive/c/Windows/System32/version.dll"
+
+FIX (fork_after_close, 20, "fork() works after dlclose() of a Windows DLL")
+{
+  void *handle = dlopen (VERSION, RTLD_LAZY);
+  CHECK (handle);
+  CHECK (dlclose (handle) == 0);
+  CHECK (!GetModuleHandle ("version.dll"));
+  pid_t pid = fork ();
+  CHECK (pid >= 0);
+  CHECK (!GetModuleHandle ("version.dll"));
+  if (pid > 0)
+    {
+      CHECK (succeeds (pid));
+    }
+}
+
+FIX (same_name, 20, "Two Windows DLLs can have the same file name")
+{
+  CHECK (system ("mkdir a b && cp " VERSION " a && cp " VERSION " b") == 0);
+  pid_t pid = fork ();
+  CHECK (pid >= 0);
+  if (pid == 0)
+    {
+      void *a = dlopen ("a/version.dll", RTLD_LAZY);
+      void *b = dlopen ("b/version.dll", RTLD_LAZY);
+      CHECK (a && b && a != b);
+      CHECK (dlclose (a) == 0);
+      pid = fork ();
+      CHECK (pid >= 0);
+      CHECK (!dlsym (a, "VerQueryValueW") && dlsym (b, "VerQueryValueW"));
+      CHECK (pid == 0 || succeeds (pid));
+      /* Without the fix, dlopen() ended the process with the status 0. */
+      _exit (pid ? 3 : 0);
+    }
+  int status;
+  CHECK (waitpid (pid, &status, 0) == pid);
+  CHECK (WIFEXITED (status) && WEXITSTATUS (status) == 3);
+}
+#endif

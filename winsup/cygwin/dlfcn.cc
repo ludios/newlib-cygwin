@@ -376,7 +376,7 @@ dlclose (void *handle)
 	  /* Native DLLs don't call cygwin_detach_dll so they have to be
 	     detached explicitely. */
 	  if (d->type == DLL_NATIVE && d->count <= 0)
-	    dlls.detach (handle);
+	    dlls.detach (handle, true);
 	  if (!FreeLibrary ((HMODULE) handle))
 	    {
 	      __seterrno ();
