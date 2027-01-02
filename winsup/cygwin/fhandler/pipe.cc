@@ -304,6 +304,7 @@ fhandler_pipe::raw_read (void *ptr, size_t& len)
   switch (waitret)
     {
     case WAIT_OBJECT_0:
+    case WAIT_ABANDONED_0:	/* The last reader was killed. */
       break;
     case WAIT_TIMEOUT:
       set_errno (EAGAIN);
@@ -360,7 +361,10 @@ fhandler_pipe::raw_read (void *ptr, size_t& len)
 		select_sem_timeout = 1;
 	      waitret = cygwait (select_sem, select_sem_timeout);
 	      if (waitret == WAIT_CANCELED)
-		pthread::static_cancel_self ();
+		{
+		  ReleaseMutex (pipe_mtx);
+		  pthread::static_cancel_self ();
+		}
 	      else if (waitret == WAIT_SIGNALED)
 		{
 		  set_errno (EINTR);
@@ -477,7 +481,7 @@ fhandler_pipe_fifo::wait_for_space (size_t left, ssize_t &avail)
       if (isclosed ())  /* A signal handler might have closed the fd. */
 	return WAIT_FAILED;
       waitret = cygwait (pipe_mtx);
-      if (waitret != WAIT_OBJECT_0)
+      if (waitret != WAIT_OBJECT_0 && waitret != WAIT_ABANDONED_0)
 	return waitret;
     }
 }
@@ -507,6 +511,7 @@ fhandler_pipe_fifo::raw_write (const void *ptr, size_t len)
       switch (waitret)
 	{
 	case WAIT_OBJECT_0:
+	case WAIT_ABANDONED_0:	/* The last writer was killed. */
 	  break;
 	case WAIT_TIMEOUT:
 	  set_errno (EAGAIN);

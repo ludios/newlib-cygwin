@@ -1,4 +1,5 @@
-/* pipe.c: write() on a full pipe, which has to wait for the reader */
+/* pipe.c: write() on a full pipe, which has to wait for the reader, and what
+   happens to a pipe if a process or thread ends while it waits */
 
 #include "test.h"
 
@@ -270,4 +271,66 @@ TEST (cancelled, 20, "pthread_cancel() ends write()")
     {
     }
   CHECK (succeeds (pid));
+}
+
+/*** Who ends while waiting ***/
+
+static void
+read_byte (void *fd)
+{
+  CHECK (read (*(int *) fd, received, 1) == 1);
+}
+
+static void *
+read_byte_in_thread (void *fd)
+{
+  read_byte (fd);
+  return NULL;
+}
+
+/* This process and another one can read and write a byte. */
+static void
+check_usable (int fds[2])
+{
+  for (int i = 0; i < 2; i++)
+    {
+      CHECK (write (fds[1], "ab", 2) == 2);
+      read_byte (&fds[0]);
+      CHECK (succeeds (start_child (read_byte, &fds[0])));
+    }
+}
+
+/* For example: (echo a; sleep 3; echo b) | (timeout 1 cat; cat) */
+FIX (killed, 20, "others can use a pipe after a process that waited is killed")
+{
+  int fds[2];
+  CHECK (pipe (fds) == 0);
+  pid_t pid = start_child (read_byte, &fds[0]);
+  sleep_ms (200);
+  CHECK (kill (pid, SIGKILL) == 0 && !succeeds (pid));
+  check_usable (fds);
+
+  fill (fds[1]);
+  pid = start_child (write_record, &fds[1]);
+  sleep_ms (200);
+  CHECK (kill (pid, SIGKILL) == 0 && !succeeds (pid));
+  set_nonblocking (fds[0], true);
+  while (read (fds[0], received, sizeof received) > 0)
+    {
+    }
+  CHECK (errno == EAGAIN);
+  set_nonblocking (fds[0], false);
+  check_usable (fds);
+}
+
+FIX (cancelled_reader, 20, "others can use a pipe after read() is cancelled")
+{
+  int fds[2];
+  void *result;
+  CHECK (pipe (fds) == 0);
+  pthread_t thread = start_thread (read_byte_in_thread, &fds[0]);
+  sleep_ms (200);
+  CHECK (pthread_cancel (thread) == 0);
+  CHECK (pthread_join (thread, &result) == 0 && result == PTHREAD_CANCELED);
+  check_usable (fds);
 }
