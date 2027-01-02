@@ -427,10 +427,13 @@ _vm_pager_allocate (int size, int shmflg)
   vm_object_t object = CreateFileMapping (INVALID_HANDLE_VALUE, &sec_all_nih,
 					  PAGE_READWRITE, 0, size, NULL);
   if (!object)
-    panic ("CreateFileMapping in _vm_pager_allocate failed, %u", GetLastError ());
+    log (LOG_ERR, "CreateFileMapping in _vm_pager_allocate failed, %u",
+	 GetLastError ());
   return object;
 }
 
+/* Duplicate the handle into the client process.  Return NULL if that fails,
+   e.g. because the process has ended meanwhile. */
 vm_object_t
 vm_object_duplicate (struct thread *td, vm_object_t object)
 {
@@ -438,7 +441,11 @@ vm_object_duplicate (struct thread *td, vm_object_t object)
   if (!DuplicateHandle (GetCurrentProcess (), object,
 		        td->client, &dup_object,
 		        0, TRUE, DUPLICATE_SAME_ACCESS))
-    panic ("!DuplicateHandle in vm_object_duplicate failed, %u", GetLastError ());
+    {
+      log (LOG_ERR, "DuplicateHandle in vm_object_duplicate failed, %u",
+	   GetLastError ());
+      return NULL;
+    }
   return dup_object;
 }
 

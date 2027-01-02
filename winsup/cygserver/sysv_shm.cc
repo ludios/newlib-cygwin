@@ -779,6 +779,14 @@ shmget_allocate_segment(struct thread *td, struct shmget_args *uap, int mode)
 		shm_handle->shm_object =
 		    vm_pager_allocate(OBJT_SWAP, 0, size, VM_PROT_DEFAULT, 0);
 	}
+#ifdef __CYGWIN__
+	if (shm_handle->shm_object == NULL) {
+		sys_free(shm_handle, M_SHM);
+		shmseg->shm_perm.mode = SHMSEG_FREE;
+		shm_last_free = segnum;
+		return (ENOMEM);
+	}
+#endif /* __CYGWIN__ */
 	VM_OBJECT_LOCK(shm_handle->shm_object);
 	vm_object_clear_flag(shm_handle->shm_object, OBJ_ONEMAPPING);
 	vm_object_set_flag(shm_handle->shm_object, OBJ_NOSPLIT);

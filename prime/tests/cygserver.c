@@ -648,4 +648,38 @@ FIX (exit_status_259, 20, "cygserver notices if a process ends with status 259")
   waitpid (start_child (end_strangely, NULL), NULL, 0);
   CHECK (succeeds (start_child (make_queue_soon, NULL)));
 }
+
+static void
+get_segment_forever (void *fd)
+{
+  CHECK (write (*(int *) fd, "x", 1) == 1);
+  for (key_t key = make_key ();;)
+    {
+      CHECK (shmget (key, 0, 0) >= 0);
+    }
+}
+
+RARE (killed, 30, "cygserver goes on if a process is killed during a request")
+{
+  char c;
+  int fds[2];
+  /* The output for -d makes cygserver slower, and this likelier. */
+  start_server ("-d", NULL);
+  make_segment (make_key (), 0600);
+  CHECK (pipe (fds) == 0);
+  for (int i = 0; i < 100; i++)
+    {
+      pid_t pid = start_child (get_segment_forever, &fds[1]);
+      CHECK (read (fds[0], &c, 1) == 1);
+      spin_ms (i % 10);
+      /* Cygwin's SIGKILL would wait for the end of the request. */
+      HANDLE process = OpenProcess (PROCESS_TERMINATE, FALSE,
+				    cygwin_internal (CW_CYGWIN_PID_TO_WINPID,
+						     pid));
+      CHECK (process && TerminateProcess (process, 1));
+      CloseHandle (process);
+      CHECK (waitpid (pid, NULL, 0) == pid);
+      CHECK (server_runs ());
+    }
+}
 #endif
