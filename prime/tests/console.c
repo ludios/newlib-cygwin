@@ -243,6 +243,27 @@ CONSOLE (FIX, bad_write, 30,
   CHECK (succeeds (start_child (use_console, NULL)));
 }
 
+/* A Windows program can turn off that Windows itself translates these keys. */
+CONSOLE (FIX, keys_of_xterm, 30,
+	 "Cygwin translates keys as xterm does if Windows doesn't")
+{
+  static const struct { WORD key; const char *text; } keys[] = {
+    { VK_UP, "\033[A" }, { VK_HOME, "\033[H" }, { VK_END, "\033[F" },
+    { VK_F1, "\033OP" }, { VK_F4, "\033OS" }, { VK_F5, "\033[15~" } };
+  DWORD mode;
+  HANDLE keyboard = open_keyboard ();
+  make_raw ();
+  CHECK (!readable (0, 0));	/* This sets the mode of the console. */
+  CHECK (GetConsoleMode (keyboard, &mode));
+  CHECK (SetConsoleMode (keyboard, mode & ~ENABLE_VIRTUAL_TERMINAL_INPUT));
+  for (size_t i = 0; i < sizeof keys / sizeof *keys; i++)
+    {
+      press (0, keys[i].key);
+      CHECK (readable (0, 5000));
+      check_read (keys[i].text);
+    }
+}
+
 CONSOLE (FIX, nul_in_sequence, 30,
 	 "a NUL byte in an escape sequence is ignored")
 {
