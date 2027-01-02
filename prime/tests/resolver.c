@@ -312,6 +312,65 @@ FIX (escaped_pointer, 5, "dn_comp() finds a name with escapes in the message")
 }
 
 #ifdef __CYGWIN__
+/* ---- gethostbyname2() ---- */
+
+/* On Linux, it might not ask our server, but e.g. nscd. */
+
+/* Add a record which says that www.old.test is an alias for www.new.test.
+   Return where the latter is in the message. */
+static int
+add_alias (void)
+{
+  add_record (NAME_AT, ns_t_cname, "\3www\3new\300\24", 10);
+  return RECORDS_AT + dns.size - 10;
+}
+
+static void
+add_address (int name_at, int last_byte)
+{
+  unsigned char address[] = { 192, 0, 2, last_byte };
+  add_record (name_at, ns_t_a, address, sizeof address);
+}
+
+/* Check that gethostbyname2() returns the alias, and the addresses 192.0.2.1
+   and 192.0.2.2. */
+static void
+check_host (void)
+{
+  struct hostent *host = gethostbyname2 (NAME, AF_INET);
+  CHECK (host && strcmp (host->h_name, "www.new.test") == 0);
+  CHECK (strcmp (host->h_aliases[0], NAME) == 0 && !host->h_aliases[1]);
+  CHECK (memcmp (host->h_addr_list[0], "\300\0\2\1", 4) == 0);
+  CHECK (memcmp (host->h_addr_list[1], "\300\0\2\2", 4) == 0);
+  CHECK (!host->h_addr_list[2]);
+}
+
+TEST (host, 10, "gethostbyname2() returns aliases and addresses")
+{
+  int name_at = add_alias ();
+  add_address (name_at, 1);
+  add_address (name_at, 2);
+  start_dns ();
+  check_host ();
+}
+
+FIX (other_records, 10, "gethostbyname2() ignores DNAME, TXT, etc.")
+{
+  /* Everything below old.test is an alias for the same below new.test. */
+  add_record (NAME_AT + 4, ns_t_dname, "\3new\4test", 10);
+  int name_at = add_alias ();
+  add_address (name_at, 1);
+  for (int i = 0; i < 60; i++)
+    {
+      add_record (name_at, ns_t_txt, "\1x", 2);
+    }
+  add_address (name_at, 2);
+  start_dns ();
+  check_host ();
+}
+
+/* ---- Windows' resolver ---- */
+
 /* By default, the resolver asks Windows, which knows localhost itself. */
 
 FIX (answer_id, 10, "the answer of res_send() has the id of the query")

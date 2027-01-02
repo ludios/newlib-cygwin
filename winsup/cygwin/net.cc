@@ -1128,6 +1128,8 @@ gethostby_helper (const char *name, const int af, const int type,
 	    continue;
 	  address_count++;
 	}
+      else /* E.g. the DNAME that belongs to a CNAME */
+	continue;
       /* Update the records */
       curptr->type = antype; /* Host byte order */
       curptr->namelen1 = namelen1;
