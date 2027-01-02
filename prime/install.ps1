@@ -82,26 +82,27 @@ function Test-Same([string] $a, [string] $b) {
 
 # Returns a new name for the file at $path, which Remove-Unused recognizes.
 function Get-UnusedName([string] $path) {
-    $path -replace '(\.\w+)$', "-unused-$(New-Guid)`$1"
+    $path -replace '(\.\w+)$', "-unused-$([Guid]::NewGuid())`$1"
 }
 
-# Renames the file at $path, if there is one, so that another can get its name.
-# Windows allows that even while programs use the file, but not to delete it.
-function Clear-Name([string] $path) {
-    if (Test-Path $path) {
-        [IO.File]::Move($path, (Get-UnusedName $path))
+# Renames the file at $from, if there is one. Windows allows that even while
+# programs use it, but not to delete it.
+function Rename-File([string] $from, [string] $to) {
+    if (Test-Path $from) {
+        [IO.File]::Move($from, $to)
     }
 }
 
 # Deletes the files in $root whose names are from Get-UnusedName. Those that
 # programs still use stay until this script runs again.
 function Remove-Unused([string] $root) {
-    $Files | ForEach-Object { "$root\$_" -replace '(\.\w+)$', '*-unused-*$1' } |
-        Get-ChildItem | Remove-Item -ErrorAction SilentlyContinue
+    $Files | ForEach-Object { "$root\$_" -replace '(\.\w+)$', '-unused-*$1' } |
+        Get-ChildItem -ErrorAction SilentlyContinue |
+        Remove-Item -ErrorAction SilentlyContinue
 }
 
-# Puts our version of each of $all in place of the installed one, which becomes
-# the backup. Programs that use that one go on with it.
+# Puts our version of each of $all in place of the installed one, which gets the
+# name .Old. Programs that use that one go on with it.
 function Install-Ours($all) {
     foreach ($file in $all) {
         Write-Host "Installing $($file.Ours) as $($file.Installed)"
@@ -109,32 +110,43 @@ function Install-Ours($all) {
         [IO.File]::Copy($file.Ours, $new)
         # This also copies the permissions of the installed file: Windows doesn't
         # load a DLL that isn't executable.
-        [IO.File]::Replace($new, $file.Installed, $file.Backup)
+        [IO.File]::Replace($new, $file.Installed, $file.Old)
     }
 }
 
-# Puts back the backup of each of $all that has one.
-function Restore-Backups($all) {
-    foreach ($file in $all | Where-Object { Test-Path $_.Backup }) {
+# Puts back each of $all whose previous version is at .$property. That one isn't
+# copied, because programs that still use it can only call fork() if they find
+# the same file.
+function Restore-Files($all, [string] $property) {
+    foreach ($file in $all | Where-Object { Test-Path $_.$property }) {
         Write-Host "Putting back $($file.Installed)"
-        Clear-Name $file.Installed
-        [IO.File]::Move($file.Backup, $file.Installed)
+        $unused = Get-UnusedName $file.Installed
+        Rename-File $file.Installed $unused
+        try {
+            [IO.File]::Move($file.$property, $file.Installed)
+        } catch {
+            Rename-File $unused $file.Installed
+            throw
+        }
     }
 }
 
 # Tells which of $programs, those that used our files before we replaced them, are
 # still running, and ends them if the user wants that.
 function Show-OldPrograms($programs) {
-    $programs = @($programs | Where-Object { -not $_.HasExited })
-    if (-not $programs) {
-        return
-    }
-    Write-Host ''
-    Write-Host 'These programs were running already, so they may still use the files from before:'
-    $programs | ForEach-Object { Write-Host "  $($_.ProcessName) (process $($_.Id))" }
-    Write-Host 'You can go on using them, e.g. to save your work. But they might fail to start'
-    Write-Host 'other programs, and until all of them have ended, new terminals might not open.'
-    if ((Read-Host 'Press Enter to let them run. Or type k and press Enter to end them all') -eq 'k') {
+    while ($programs = @($programs | Where-Object { -not $_.HasExited })) {
+        Write-Host ''
+        Write-Host 'These programs were running already, so they may still use the files from before:'
+        foreach ($program in $programs) {
+            Write-Host "  $($program.ProcessName) (process $($program.Id))"
+            # While we have a handle, no other program can get this number.
+            $program.Handle | Out-Null
+        }
+        Write-Host 'You can go on using them, e.g. to save your work. But most of them can''t start'
+        Write-Host 'other programs until you restart them. New terminals work.'
+        if ((Read-Host 'Press Enter to let them run. Or type k and press Enter to end them all') -ne 'k') {
+            return
+        }
         $programs | Stop-Process -Force -ErrorAction SilentlyContinue
         $programs | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue
     }
@@ -142,13 +154,13 @@ function Show-OldPrograms($programs) {
 
 # Returns the version that uname.exe in $bin prints. Throws if it doesn't run.
 function Get-RunningVersion([string] $bin) {
-    # It warns on stderr if older programs are running, which isn't an error.
+    # Otherwise, a warning on stderr would count as an error.
     $ErrorActionPreference = 'Continue'
     $output = @(& "$bin\uname.exe" -srv 2>&1 | ForEach-Object { "$_" })
     if ($LASTEXITCODE -ne 0) {
         throw "Cygwin programs do not start with the new DLL. $output"
     }
-    $output -match '^CYGWIN'
+    $output -cmatch '^CYGWIN_NT'
 }
 
 # Installs our $Files in $root, or with $undo, puts back those that the last
@@ -160,16 +172,20 @@ function Install-Files([string] $root, [bool] $undo) {
         $ours      = "$PSScriptRoot\$(Split-Path -Leaf $file)"
         [pscustomobject] @{
             Installed = $installed
+            Old       = Get-UnusedName $installed
             Backup    = $backup
             Ours      = $ours
             New       = if ($undo) { $backup } else { $ours }
         }
     }
     $dll = $all[0]
-    foreach ($file in @($dll.Installed) + @(if ($undo) { $dll.Backup } else { $all.Ours })) {
+    foreach ($file in @($dll.Installed) + @(if (-not $undo) { $all.Ours })) {
         if (-not (Test-Path $file)) {
             throw "$file does not exist."
         }
+    }
+    if ($undo -and -not ($all.Backup | Where-Object { Test-Path $_ })) {
+        throw "$root has no previous files, such as $($dll.Backup)."
     }
     # Leave programs alone that aren't installed, or weren't back then.
     $present = $all | Where-Object { Test-Path $(if ($undo) { $_.Backup } else { $_.Installed }) }
@@ -190,23 +206,26 @@ function Install-Files([string] $root, [bool] $undo) {
     }
     $programs = @(Get-Process | Where-Object {
         $_.Modules.FileName | Where-Object { $_ -in $present.Installed } })
-    if (-not $undo) {
-        # All backups must be from the same installation.
-        $all.Backup | ForEach-Object { Clear-Name $_ }
-    }
     try {
         if ($undo) {
-            Restore-Backups $present
+            Restore-Files $present 'Backup'
         } else {
             Install-Ours $present
         }
         $version = Get-RunningVersion "$root\bin"
     } catch {
         if ($undo) {
-            throw "$_ Reinstall the package `"cygwin`" with Cygwin's setup."
+            throw "$_ Try again, or reinstall the package `"cygwin`" with Cygwin's setup."
         }
-        Restore-Backups $present
+        Restore-Files $present 'Old'
         throw "$_ So the previous files are back."
+    }
+    if (-not $undo) {
+        # Replace all backups, so that they are from the same installation.
+        foreach ($file in $all) {
+            Rename-File $file.Backup (Get-UnusedName $file.Installed)
+            Rename-File $file.Old $file.Backup
+        }
     }
     Write-Host "Done. This Cygwin is now: $version" -ForegroundColor Green
     Show-OldPrograms $programs
