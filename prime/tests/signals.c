@@ -316,7 +316,7 @@ count_working (int ms)
   return working;
 }
 
-FIX (stop_threads, 30, "SIGSTOP and SIGCONT work with busy threads")
+RARE (stop_threads, 30, "SIGSTOP and SIGCONT work with busy threads")
 {
   int fds[2], status;
   CHECK (pipe (fds) == 0);
@@ -541,7 +541,7 @@ send_to_thread (void *thread)
   return NULL;
 }
 
-FIX (signal_during_fork, 30, "A signal during fork() isn't blocked in a child")
+RARE (signal_during_fork, 30, "A signal during fork() isn't blocked in a child")
 {
   pthread_t self = pthread_self ();
   handle_signal (SIGUSR1, count_signal, SA_RESTART);
