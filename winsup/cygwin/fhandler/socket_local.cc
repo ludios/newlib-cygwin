@@ -855,8 +855,9 @@ fhandler_socket_local::bind (const struct sockaddr *name, int namelen)
      so we can return with EADDRINUSE before having bound the socket.
      This allows an application to call bind again on the same socket using
      another filename.  If we bind first, the application will not be able
-     to call bind successfully ever again. */
-  path_conv pc (sun_path, PC_SYM_FOLLOW);
+     to call bind successfully ever again.  Don't follow a symbolic link, even
+     if its target doesn't exist.  Somebody else might have put it there. */
+  path_conv pc (sun_path, PC_SYM_NOFOLLOW);
   if (pc.error)
     {
       set_errno (pc.error);
@@ -914,7 +915,8 @@ fhandler_socket_local::bind (const struct sockaddr *name, int namelen)
 			 NULL, fattr, 0, FILE_CREATE,
 			 FILE_NON_DIRECTORY_FILE
 			 | FILE_SYNCHRONOUS_IO_NONALERT
-			 | FILE_OPEN_FOR_BACKUP_INTENT,
+			 | FILE_OPEN_FOR_BACKUP_INTENT
+			 | FILE_OPEN_REPARSE_POINT,
 			 NULL, 0);
   if (!NT_SUCCESS (status))
     {

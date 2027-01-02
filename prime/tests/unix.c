@@ -279,6 +279,13 @@ FIX (permission, 20, "connect() and sendto() need write permission")
   CHECK (chmod ("datagrams", 0600) == 0 && send_to (fd, "datagrams") == 1);
 }
 
+FIX (symlink, 20, "bind() doesn't follow a symbolic link")
+{
+  CHECK (symlink ("target", "link") == 0);
+  CHECK (with_path (bind, new_socket (0), "link") == -1);
+  CHECK (errno == EADDRINUSE && access ("target", F_OK) == -1);
+}
+
 /* Do all functions that receive something fail with EINVAL? */
 static bool
 cannot_receive (int fd)
