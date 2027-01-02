@@ -774,8 +774,7 @@ void
 fhandler_pty_master::doecho (const void *str, DWORD len)
 {
   ssize_t towrite = len;
-  if (!process_opost_output (echo_w, str, towrite, true,
-			     get_ttyp (), is_nonblocking ()))
+  if (!process_opost_output (echo_w, str, towrite, true, get_ttyp ()))
     termios_printf ("Write to echo pipe failed, %E");
 }
 
@@ -1564,11 +1563,68 @@ fhandler_pty_slave::reset_switch_to_nat_pipe (void)
   ReleaseMutex (pipe_sw_mutex);
 }
 
+/* Write until all len bytes are written, and count them in done.  If this has
+   to wait, and a signal arrives or the thread is cancelled, it gives its mutex
+   back and returns WAIT_SIGNALED or WAIT_CANCELED.  If it may not wait, it
+   returns WAIT_TIMEOUT, and after an error WAIT_FAILED. */
+DWORD
+fhandler_pty_slave::write_wait (const char *ptr, ssize_t len, ssize_t &done)
+{
+  /* Another process keeps the mutex while it waits for the terminal, so that
+     its output doesn't get mixed with ours. */
+  DWORD res = acquire_output_mutex (0);
+  if (res == WAIT_TIMEOUT && mutex_timeout)
+    {
+      res = cygwait (output_mutex, is_nonblocking () ? 10 : INFINITE,
+		     cw_cancel | cw_sig_eintr);
+      if (res == WAIT_SIGNALED || res == WAIT_CANCELED || res == WAIT_TIMEOUT)
+	return res;
+    }
+
+  precise_timer timer;
+  int waits = 0;
+  while (true)
+    {
+      ssize_t n = len - done;
+      BOOL ret = process_opost_output (get_output_handle (), ptr + done, n,
+				       false, get_ttyp ());
+      done += n;
+      if (!ret)
+	{
+	  DWORD err = GetLastError ();
+	  termios_printf ("WriteFile failed, %E");
+	  if (err == ERROR_NO_DATA)
+	    err = ERROR_IO_DEVICE;
+	  __seterrno_from_win_error (err);
+	  res = WAIT_FAILED;
+	  break;
+	}
+      if (done == len)
+	{
+	  res = WAIT_OBJECT_0;
+	  break;
+	}
+      if (is_nonblocking ())
+	{
+	  res = WAIT_TIMEOUT;
+	  break;
+	}
+      /* Usually, the master makes space within a few ms.  If it takes
+	 longer, stop using precise waits to save CPU time. */
+      if (n)
+	waits = 0;
+      res = cygwait (waits++ < 100 ? timer.start (1) : NULL, 1,
+		     cw_cancel | cw_sig_eintr);
+      if (res == WAIT_SIGNALED || res == WAIT_CANCELED)
+	break;
+    }
+  release_output_mutex ();
+  return res;
+}
+
 ssize_t
 fhandler_pty_slave::write (const void *ptr, size_t len)
 {
-  ssize_t towrite = len;
-
   touch_user_memory (ptr, len);
 
   bg_check_types bg = bg_check (SIGTTOU);
@@ -1579,25 +1635,32 @@ fhandler_pty_slave::write (const void *ptr, size_t len)
 
   push_process_state process_state (PID_TTYOU);
 
-  acquire_output_mutex (mutex_timeout);
-  if (!process_opost_output (get_output_handle (), ptr, towrite, false,
-			     get_ttyp (), is_nonblocking ()))
-    {
-      DWORD err = GetLastError ();
-      termios_printf ("WriteFile failed, %E");
-      switch (err)
-	{
-	case ERROR_NO_DATA:
-	  err = ERROR_IO_DEVICE;
-	  fallthrough;
-	default:
-	  __seterrno_from_win_error (err);
-	}
-      towrite = -1;
-    }
-  release_output_mutex ();
-
-  return towrite;
+  ssize_t done = 0;
+  while (true)
+    switch (write_wait ((const char *) ptr, len, done))
+      {
+      case WAIT_OBJECT_0:
+	return len;
+      case WAIT_CANCELED:
+	process_state.pop ();
+	pthread::static_cancel_self ();
+	/*NOTREACHED*/
+      case WAIT_SIGNALED:
+	/* The handler can leave write() with longjmp(). */
+	process_state.pop ();
+	if (_my_tls.call_signal_handler ())
+	  {
+	    process_state.push ();
+	    continue;
+	  }
+	set_sig_errno (EINTR);
+	return done ?: -1;
+      case WAIT_TIMEOUT:
+	set_errno (EAGAIN);
+	return done ?: -1;
+      default: /* errno is set. */
+	return done ?: -1;
+      }
 }
 
 /* This function is called from some slave pty reading functions
@@ -3696,7 +3759,7 @@ wait_event:
 	{
 	  if (!process_opost_output (p->to_master, ptr, wlen,
 				     true /* disable output_stopped */,
-				     p->ttyp, false))
+				     p->ttyp))
 	    {
 	      termios_printf ("WriteFile for forwarding failed, %E");
 	      break;
@@ -3955,18 +4018,19 @@ fhandler_pty_master::fixup_after_exec ()
       from_slave_nat = to_slave_nat = NULL;
 }
 
+/* Write to the master, and set len to how many bytes of ptr that were.  Unless
+   is_echo is true, this doesn't wait, and writes less if there isn't enough
+   space or if the output is stopped. */
 BOOL
 fhandler_pty_common::process_opost_output (HANDLE h, const void *ptr,
 					   ssize_t& len, bool is_echo,
-					   tty *ttyp, bool is_nonblocking)
+					   tty *ttyp)
 {
   ssize_t towrite = len;
   BOOL res = TRUE;
   if (ttyp->ti.c_lflag & FLUSHO)
     return res; /* Discard write data */
 
-  precise_timer timer;
-  int waits = 0;
   while (towrite)
     {
       ssize_t space = towrite;
@@ -3975,33 +4039,13 @@ fhandler_pty_common::process_opost_output (HANDLE h, const void *ptr,
 	  space = space_in_pipe (h);
 	  if (space < 0)
 	    {
-	      if (towrite < len)
-		break;
-	      len = -1;
-	      return FALSE;
+	      res = FALSE;
+	      break;
 	    }
 	  if (space && (ttyp->ti.c_oflag & OPOST))
 	    --space; /* The last character might need two bytes. */
-	  bool must_wait = ttyp->output_stopped || space == 0;
-	  if (must_wait && is_nonblocking)
-	    {
-	      if (towrite < len)
-		break;
-	      else
-		{
-		  set_errno (EAGAIN);
-		  len = -1;
-		  return TRUE;
-		}
-	    }
-	  if (must_wait)
-	    {
-	      /* Usually, the master makes space within a few ms.  If it takes
-		 longer, stop using precise waits to save CPU time. */
-	      cygwait (waits++ < 100 ? timer.start (1) : NULL, 1);
-	      continue;
-	    }
-	  waits = 0;
+	  if (ttyp->output_stopped || space == 0)
+	    break;
 	}
 
       if (!(ttyp->ti.c_oflag & OPOST))	// raw output mode

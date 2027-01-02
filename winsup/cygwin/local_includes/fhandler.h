@@ -2635,8 +2635,7 @@ class fhandler_pty_common: public fhandler_termios
 
  protected:
   static BOOL process_opost_output (HANDLE h, const void *ptr, ssize_t& len,
-				    bool is_echo, tty *ttyp,
-				    bool is_nonblocking);
+				    bool is_echo, tty *ttyp);
 };
 
 class fhandler_pty_slave: public fhandler_pty_common
@@ -2653,6 +2652,9 @@ class fhandler_pty_slave: public fhandler_pty_common
   /* Helper function for read. */
   DWORD read_wait (HANDLE h, DWORD ms, bool &masked, push_process_state &state);
   HANDLE get_wait_handle () { return input_available_event; }
+
+  /* Helper function for write. */
+  DWORD write_wait (const char *ptr, ssize_t len, ssize_t &done);
 
  public:
   pid_t tc_getpgid () { return _tc ? _tc->pgid : 0; }

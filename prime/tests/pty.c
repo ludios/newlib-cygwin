@@ -793,6 +793,180 @@ FIX (signal_while_locked, 10,
 }
 #endif
 
+/* ---- Leaving write() ---- */
+
+/* Open a pty on which write() waits until start_output(). */
+static void
+open_stopped_pty (void)
+{
+  open_raw_pty ();
+  stop_output ();
+}
+
+/* Does the output work again, for others, too? */
+static void
+check_output (void)
+{
+  start_output ();
+  CHECK (others_can_use_terminal ());
+}
+
+static void
+start_output_later (int signal UNUSED)
+{
+  if (++signals == 3)
+    {
+      start_output ();
+    }
+}
+
+TEST (signal_restarts_write, 10,
+      "write() goes on after a signal with SA_RESTART")
+{
+  open_stopped_pty ();
+  set_alarm (start_output_later, SA_RESTART, 100, 50);
+  CHECK (write (slave, "x", 1) == 1);
+  check_read (master, "x");
+}
+
+FIX (signal_interrupts_write, 10, "a signal without SA_RESTART ends write()")
+{
+  static char text[1 << 20];
+  for (size_t i = 0; i < sizeof text; i++)
+    {
+      text[i] = byte_at (i);
+    }
+  open_stopped_pty ();
+  set_alarm (count_signal, 0, 100, 100);
+  CHECK (write (slave, text, sizeof text) == -1 && errno == EINTR);
+  CHECK (signals > 0);
+
+  /* Now a part of it fits. */
+  start_output ();
+  ssize_t size = write (slave, text, sizeof text);
+  CHECK (size > 0 && size < (ssize_t) sizeof text);
+  alarm (0);
+  read_bytes (master, 0, size);
+  check_output ();
+}
+
+FIX (longjmp_out_of_write, 10, "a signal handler can leave write()")
+{
+  volatile int count = 0;
+  open_stopped_pty ();
+  while (sigsetjmp (jump_target, 1), count++ < 50)
+    {
+      set_alarm (jump, 0, 5, 0);
+      CHECK (write (slave, "x", 1) == 0);	/* It never returns. */
+    }
+#ifdef __CYGWIN__
+  CHECK (!is_waiting ());
+#endif
+  check_output ();
+}
+
+/* Let both processes go on with write(). */
+static void
+fork_and_start_output (int signal UNUSED)
+{
+  forked = fork ();
+  CHECK (forked >= 0);
+  if (forked > 0)
+    {
+      start_output ();
+    }
+}
+
+TEST (fork_during_write, 10, "a signal handler can fork during write()")
+{
+  open_stopped_pty ();
+  set_alarm (fork_and_start_output, SA_RESTART, 100, 0);
+  CHECK (write (slave, "x", 1) == 1);
+  if (forked == 0)
+    {
+      _exit (0);
+    }
+  CHECK (succeeds (forked));
+  check_read (master, "xx");
+  check_output ();
+}
+
+static void *
+write_in_thread (void *unused UNUSED)
+{
+  write_x (NULL);
+  return NULL;
+}
+
+FIX (cancel_during_write, 10, "a thread can be cancelled in write()")
+{
+  open_stopped_pty ();
+  pthread_t thread = start_thread (write_in_thread, NULL);
+  sleep_ms (200);
+  CHECK (pthread_cancel (thread) == 0);
+  CHECK (ends (thread, 10000));
+  check_output ();
+}
+
+FIX (stop_during_write, 10,
+     "a process that SIGSTOP stops during write() doesn't block others")
+{
+  open_stopped_pty ();
+  pid_t pid = start_child (write_x, NULL);
+  sleep_ms (200);
+  CHECK (kill (pid, SIGSTOP) == 0);
+  CHECK (waitpid (pid, NULL, WUNTRACED) == pid);
+  check_output ();
+  CHECK (kill (pid, SIGCONT) == 0);
+  check_read (master, "x");
+  CHECK (succeeds (pid));
+}
+
+FIX (nonblocking_during_write, 10,
+     "a nonblocking write() doesn't wait for that of another process")
+{
+  open_stopped_pty ();
+  int fd = open (ttyname (slave), O_RDWR | O_NOCTTY | O_NONBLOCK);
+  CHECK (fd >= 0);
+  pid_t pid = start_child (write_x, NULL);
+  sleep_ms (200);
+  CHECK (write (fd, "y", 1) == -1 && errno == EAGAIN);
+  start_output ();
+  check_read (master, "x");
+  CHECK (succeeds (pid));
+}
+
+static void
+write_letters (void *letter)
+{
+  static char text[300000];
+  memset (text, *(char *) letter, sizeof text);
+  CHECK (write (slave, text, sizeof text) == sizeof text);
+}
+
+TEST (writes_do_not_mix, 20, "what two processes write at once isn't mixed")
+{
+  static char text[65536];
+  char last = 0;
+  int changes = 0;
+  open_raw_pty ();
+  pid_t a = start_child (write_letters, "a");
+  pid_t b = start_child (write_letters, "b");
+  for (size_t left = 600000; left > 0; )
+    {
+      ssize_t size = read (master, text, sizeof text);
+      CHECK (size > 0);
+      left -= size;
+      for (ssize_t i = 0; i < size; i++)
+	{
+	  changes += text[i] != last;
+	  last = text[i];
+	}
+    }
+  CHECK (changes == 2);
+  CHECK (succeeds (a) && succeeds (b));
+}
+
 /* ---- Invalid pointers ---- */
 
 FIX (invalid_read, 10,
