@@ -542,8 +542,9 @@ get_cygwin_startup_info ()
   child_info *res = (child_info *) si.lpReserved2;
 
   /* We can't go on where the other DLL is, and mustn't run the program from its
-     beginning. */
-  if (si.cbReserved2 >= EXEC_MAGIC_SIZE && res
+     beginning.  Later, CW_ARGV and CW_ENVP get here, but ci->parent is closed
+     by then. */
+  if (!child_proc_info && si.cbReserved2 >= EXEC_MAGIC_SIZE && res
       && res->intro == PROC_MAGIC_GENERIC && res->type == _CH_FORK
       && !forked_by_this_dll (res))
     {
