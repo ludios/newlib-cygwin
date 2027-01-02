@@ -2890,25 +2890,31 @@ fhandler_pty_master::write (const void *ptr, size_t len)
     }
 
   /* Write terminal input to to_slave_nat pipe instead of output_handle
-     if current application is native console application. */
+     if current application is native console application.  Do that in pieces
+     that fit into the buffer.  Between them, all of this can change. */
   WaitForSingleObject (input_mutex, mutex_timeout);
-  if (get_ttyp ()->pcon_activated
-      && get_ttyp ()->pty_input_state == tty::to_nat)
+  while (get_ttyp ()->pcon_activated
+	 && get_ttyp ()->pty_input_state == tty::to_nat)
     { /* Reaches here when non-cygwin app is foreground and pseudo console
 	 is activated. */
       tmp_pathbuf tp;
       char *buf = tp.c_get ();
-      size_t nlen = len;
+      size_t piece, nlen;
       if (get_ttyp ()->term_code_page != CP_UTF8)
 	{
 	  static mbstate_t mbp;
+	  /* A byte becomes up to 3 bytes. */
+	  piece = MIN (len, NT_MAX_PATH / 4);
 	  nlen = NT_MAX_PATH;
 	  convert_mb_str (CP_UTF8, buf, &nlen,
-			  get_ttyp ()->term_code_page, (const char *) ptr, len,
-			  &mbp);
+			  get_ttyp ()->term_code_page, (const char *) ptr,
+			  piece, &mbp);
 	}
       else
-	memcpy (buf, ptr, nlen);
+	{
+	  nlen = piece = MIN (len, NT_MAX_PATH);
+	  memcpy (buf, ptr, nlen);
+	}
 
       if (get_ttyp ()->nat_pipe_owner_pid != nat_pipe_owner_pid_dupped)
 	{
@@ -2947,8 +2953,7 @@ fhandler_pty_master::write (const void *ptr, size_t len)
 	    GetConsoleMode (h_pcon_in_dupped, &cons_mode);
 	}
 
-      len = nlen;
-      for (size_t i = 0, j = 0; i < len; i++)
+      for (size_t i = 0, j = 0, end = nlen; i < end; i++)
 	{
 	  process_sig_state r = process_sigs (buf[i], get_ttyp (), this);
 	  if (r != done_with_debugger &&
@@ -2972,7 +2977,11 @@ fhandler_pty_master::write (const void *ptr, size_t len)
 	WriteFile (to_slave_nat, buf, nlen, &n, NULL);
       ReleaseMutex (input_mutex);
 
-      return orig_len;
+      ptr = (const char *) ptr + piece;
+      len -= piece;
+      if (len == 0)
+	return orig_len;
+      WaitForSingleObject (input_mutex, mutex_timeout);
     }
 
   /* The code path reaches here when pseudo console is not activated

@@ -8,6 +8,7 @@
 #include "terminal.h"
 
 #ifdef __CYGWIN__
+#include <locale.h>
 #include <process.h>
 #include <stdarg.h>
 
@@ -423,6 +424,51 @@ TEST (backspace, 40, "a pseudo console understands Ctrl+H")
   write_keys (&terminal, "help\blo\r");
   expect (&terminal, "got=hello");
   finish (&terminal);
+}
+
+/* Read 1000 lines, and print the last one. */
+static void
+read_1000_lines (void)
+{
+  run_cmd ("echo ready& (for /l %i in (1,1,1000) do @set /p x=)& "
+	   "echo got=!x!");
+}
+
+static void
+read_1000_lines_in_cp1252 (void)
+{
+  CHECK (setlocale (LC_ALL, "en_US.CP1252"));
+  read_1000_lines ();
+}
+
+static void *
+write_all_keys (void *keys)
+{
+  write_keys (&terminal, keys);
+  return NULL;
+}
+
+FIX (large_paste, 60, "a pseudo console gets all that is pasted at once")
+{
+  static char keys[60000];
+  for (int i = 0; i < 2; i++)
+    {
+      /* In CP1252, \x80 is the euro sign, which needs 3 bytes in UTF-8. */
+      memset (keys, i == 0 ? 'z' : '\x80', sizeof keys);
+      for (size_t j = 59; j < sizeof keys; j += 60)
+	{
+	  keys[j] = '\r';
+	}
+      strcpy (keys + sizeof keys - 60, "end\r");
+      start_terminal (&terminal,
+		      i == 0 ? read_1000_lines : read_1000_lines_in_cp1252,
+		      true);
+      expect (&terminal, "ready");
+      pthread_t thread = start_thread (write_all_keys, keys);
+      expect (&terminal, "got=end");
+      CHECK (ends (thread, 10000));
+      finish (&terminal);
+    }
 }
 
 /* Check what a Windows program gets that is typed while it starts. */
