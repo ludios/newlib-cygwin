@@ -2652,11 +2652,12 @@ semaphore::semaphore (const char *spath, unsigned long long shash, LUID sluid,
 
 semaphore::~semaphore ()
 {
+  /* First, as another thread could be in terminate() or fork(). */
+  semaphores.remove (this);
+
   if (win32_obj_id)
     CloseHandle (win32_obj_id);
   free (path);
-
-  semaphores.remove (this);
 }
 
 void
