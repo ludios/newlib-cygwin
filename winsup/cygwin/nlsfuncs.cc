@@ -275,8 +275,8 @@ lc_wcstombs (wctomb_p f_wctomb, char *s, const wchar_t *pwcs, size_t n,
   return max;
 }
 
-/* Never returns -1.  Invalid sequences are translated to replacement
-   wide-chars. */
+/* Never returns -1, and doesn't change errno.  Invalid sequences are translated
+   to replacement wide-chars. */
 static size_t
 lc_mbstowcs (mbtowc_p f_mbtowc, wchar_t *pwcs, const char *s, size_t n)
 {
@@ -284,6 +284,7 @@ lc_mbstowcs (mbtowc_p f_mbtowc, wchar_t *pwcs, const char *s, size_t n)
   char *t = (char *) s;
   size_t bytes;
   mbstate_t state;
+  save_errno save;
 
   memset (&state, 0, sizeof state);
   if (!pwcs)

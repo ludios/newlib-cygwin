@@ -3,6 +3,7 @@
    test.h describes how to run them. */
 
 #include "test.h"
+#include <locale.h>
 #include <sys/mman.h>
 #include <wchar.h>
 
@@ -48,6 +49,26 @@ FIX (l64a, 5, "l64a() ends its result with a NUL, also after six characters")
   CHECK (strcmp (l64a (0), "") == 0);
   CHECK (strcmp (l64a (65), "//") == 0);
   CHECK (a64l ("//") == 65);
+}
+
+static void
+use_collation (void)
+{
+  if (!setlocale (LC_ALL, "en_US.UTF-8"))
+    {
+      SKIP ("the locale en_US.UTF-8 doesn't exist");
+    }
+}
+
+/* That's how a program sees that strcoll() has failed. */
+FIX (collate_errno, 5, "strcoll() and strxfrm() don't fail at invalid bytes")
+{
+  char key[100];
+  use_collation ();
+  errno = 0;
+  CHECK (strcoll ("K\xe4se", "Kuchen") < 0 && errno == 0);
+  CHECK (strcoll ("Kuchen", "K\xe4se") > 0 && errno == 0);
+  CHECK (strxfrm (key, "K\xe4se", sizeof key) > 0 && errno == 0);
 }
 
 FIX (errno_unchanged, 10, "functions with a relative path leave errno alone")
