@@ -40,8 +40,8 @@ BUILD = CACHE / "newlib-cygwin-build" / str(HERE).replace("/", "%")
 
 SSH = shlex.split(os.environ.get(
     "TEST_SSH", f"-F {Path.home()}/vm/winvm/ssh_config winvm"))
-WINDOWS_ROOT = os.environ.get("TEST_ROOT", r"C:\Temp\cygwin-test")
-ROOT = "/cygdrive/c" + WINDOWS_ROOT[2:].replace("\\", "/")
+WINDOWS_ROOT = os.environ.get("TEST_ROOT") or r"C:\Temp\cygwin-test"
+ROOT = f"/cygdrive/{WINDOWS_ROOT[0].lower()}" + WINDOWS_ROOT[2:].replace("\\", "/")
 MIRROR = "https://mirrors.kernel.org/sourceware/cygwin/"
 
 # What ./build-dll makes, and where it belongs in a Cygwin

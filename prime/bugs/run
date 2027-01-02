@@ -20,7 +20,7 @@ repository=${bugs%/prime/bugs}
 build=${XDG_CACHE_HOME:-$HOME/.cache}/newlib-cygwin-build/${repository//\//%}
 read -ra ssh <<< "${TEST_SSH:--F $HOME/vm/winvm/ssh_config winvm}"
 windows_root=${TEST_ROOT:-C:\\Temp\\cygwin-test}
-root=/cygdrive/c/$(tr '\\' / <<< "${windows_root:3}")
+root=/cygdrive/${windows_root:0:1}/$(tr '\\' / <<< "${windows_root:3}")
 seconds=${T:-30}
 
 upload () {
