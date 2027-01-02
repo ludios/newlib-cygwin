@@ -300,9 +300,8 @@ static int cygwin_query(res_state statp, const char * DomName, int Class, int Ty
 
   ptr = AnsPtr + HFIXEDSZ; /* Skip header */
 
-  rr = pQueryResultsSet;
   section = 0;
-  while (rr) {
+  for (rr = pQueryResultsSet; rr; rr = rr->pNext) {
     /* Some Windows versions return questions when providing locally generated
        answers, for example for "localhost" or for the computer name. */
     if (((rr->Flags.DW & 0x3) == DnsSectionQuestion) &&
@@ -340,7 +339,6 @@ static int cygwin_query(res_state statp, const char * DomName, int Class, int Ty
 		       &dnptrs[DIM(dnptrs) - 1], debug);
 
     counts[section]++;
-    rr = rr->pNext;
   }
 
   len = ptr - AnsPtr;

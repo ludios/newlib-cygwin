@@ -499,4 +499,20 @@ FIX (small_buffer, 10, "res_query() doesn't write behind a small buffer")
 	}
     }
 }
+
+FIX (wrong_section, 10, "res_query() skips a record in the wrong section")
+{
+  unsigned char answer[512];
+  DNS_RECORDA records[3];
+  for (int i = 0; i < 3; i++)
+    {
+      records[i] = (DNS_RECORDA)
+	{ .pNext = i < 2 ? &records[i + 1] : NULL, .pName = "c.test",
+	  .wType = DNS_TYPE_A, .wDataLength = sizeof (DNS_A_DATA),
+	  .Flags.DW = i == 1 ? DnsSectionAddtional : DnsSectionAnswer };
+    }
+  fake_windows (records);
+  CHECK (res_query ("c.test", ns_c_in, ns_t_a, answer, sizeof answer) > 0);
+  CHECK (answer[7] == 1 && answer[11] == 1);
+}
 #endif
