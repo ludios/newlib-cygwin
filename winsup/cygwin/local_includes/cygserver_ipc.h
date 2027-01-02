@@ -76,7 +76,7 @@ public:
 
 class thread {
 private:
-  /* Implemented in cgyserver/process.cc */
+  /* Implemented in cygserver/bsd_helper.cc */
   void dup_signal_arrived ();
   void close_signal_arrived ();
 public:

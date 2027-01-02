@@ -35,7 +35,6 @@ __FBSDID("$FreeBSD: /repoman/r/ncvs/src/sys/kern/sysv_sem.c,v 1.70 2004/05/30 20
 #include <errno.h>
 #include <time.h>
 #include "cygserver.h"
-#include "process.h"
 #include "cygserver_ipc.h"
 #include <sys/smallprint.h>
 

@@ -194,8 +194,7 @@ client_request::send (transport_layer_base * const conn)
  */
 
 /* static */ void
-client_request::handle_request (transport_layer_base *const conn,
-				process_cache *const cache)
+client_request::handle_request (transport_layer_base *const conn)
 {
   // verbose: debug_printf ("about to read");
 
@@ -249,7 +248,7 @@ client_request::handle_request (transport_layer_base *const conn,
   assert (req);
 
   req->msglen (header.msglen);
-  req->handle (conn, cache);
+  req->handle (conn);
 
   delete req;
 }
@@ -272,8 +271,7 @@ client_request::handle_request (transport_layer_base *const conn,
  */
 
 void
-client_request::handle (transport_layer_base *const conn,
-			process_cache *const cache)
+client_request::handle (transport_layer_base *const conn)
 {
   if (msglen () && !_buf)
     {
@@ -315,7 +313,7 @@ client_request::handle (transport_layer_base *const conn,
    * This is not allowed to fail. We must return ENOSYS at a minimum
    * to the client.
    */
-  serve (conn, cache);
+  serve (conn);
 
   {
     const ssize_t count = conn->write (&_header, sizeof (_header));

@@ -22,7 +22,6 @@ details. */
 #include "ntdll.h"
 
 #include "cygserver.h"
-#include "process.h"
 #include "transport.h"
 
 #include "cygserver_setpwd.h"
@@ -34,8 +33,7 @@ client_request_setpwd::client_request_setpwd ()
 }
 
 void
-client_request_setpwd::serve (transport_layer_base *const conn,
-			      process_cache *const cache)
+client_request_setpwd::serve (transport_layer_base *const conn)
 {
   HANDLE tok;
   PTOKEN_USER user;

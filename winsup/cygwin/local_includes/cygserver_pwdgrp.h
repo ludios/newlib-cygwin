@@ -14,7 +14,6 @@ details. */
 #include "userinfo.h"
 
 class transport_layer_base;
-class process_cache;
 
 class client_request_pwdgrp : public client_request
 {
@@ -43,7 +42,7 @@ private:
 
 #ifndef __INSIDE_CYGWIN__
   client_request_pwdgrp ();
-  virtual void serve (transport_layer_base *, process_cache *);
+  virtual void serve (transport_layer_base *);
   void pwd_serve ();
   void grp_serve ();
 #endif

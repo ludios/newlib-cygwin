@@ -16,7 +16,6 @@ details. */
 #include <sys/cygwin.h>
 
 #include "cygserver.h"
-#include "process.h"
 #include "transport.h"
 
 #include "cygserver_pwdgrp.h"
@@ -144,8 +143,7 @@ client_request_pwdgrp::grp_serve ()
 }
 
 void
-client_request_pwdgrp::serve (transport_layer_base *const conn,
-			      process_cache *const cache)
+client_request_pwdgrp::serve (transport_layer_base *const conn)
 {
   const size_t offset
     = __builtin_offsetof (struct _pwdgrp_param_t::_pwdgrp_in_t, arg);

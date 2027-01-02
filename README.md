@@ -146,6 +146,7 @@ Bug fixes for shared memory, semaphores and message queues of `cygserver` (`shmg
 - They return -1 if something fails. In upstream, `msgrcv()` can return 4294967295, so programs go on with a message that they don't have.
 - `shmat()` works in child processes, and in several threads at once. `semop()` of a child can use SEM_UNDO, too.
 - `cygserver` no longer stops, hangs or uses a whole CPU core if its clients are killed.
+- Any number of processes can use it at once. In upstream, these functions fail with EAGAIN in the 63rd one, and with the option `-p`, in the 311th at the latest.
 
 Other bug fixes:
 

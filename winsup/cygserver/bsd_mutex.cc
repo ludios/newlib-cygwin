@@ -16,7 +16,6 @@ details. */
 #include <sys/msg.h>
 #include <sys/sem.h>
 
-#include "process.h"
 #include "cygserver_ipc.h"
 
 /* A BSD kernel global mutex. */

@@ -65,18 +65,11 @@
   </para>
 </listitem>
 <listitem>
-  <screen>-c, --cleanup-threads &lt;num&gt;</screen>
-  <para>  
-    Number of threads started to perform cleanup tasks.  Default is 2.
-    Configuration file option:  kern.srv.cleanup_threads
-  </para>
-</listitem>
-<listitem>
   <screen>-r, --request-threads &lt;num&gt;</screen>
   <para>  
     Number of threads started to serve application requests.  Default is 10.
-    The -c and -r options can be used to play with Cygserver's performance
-    under heavy load conditions or on slow machines.
+    The -r option can be used to play with Cygserver's performance under
+    heavy load conditions or on slow machines.
     Configuration file option:  kern.srv.request_threads
   </para>
 </listitem>

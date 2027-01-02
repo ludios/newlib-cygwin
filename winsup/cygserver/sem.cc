@@ -17,7 +17,6 @@ details. */
 #include <time.h>
 
 #include "cygserver.h"
-#include "process.h"
 #include "transport.h"
 
 #include "cygserver_ipc.h"
@@ -30,8 +29,7 @@ client_request_sem::client_request_sem ()
 }
 
 void
-client_request_sem::serve (transport_layer_base *const conn,
-                           process_cache *const cache)
+client_request_sem::serve (transport_layer_base *const conn)
 {
   if (msglen () != sizeof (_parameters.in))
     {
@@ -49,31 +47,21 @@ client_request_sem::serve (transport_layer_base *const conn,
       msglen (sizeof (_parameters.out));
       return;
     }
-  const HANDLE hclient = conn->client_process (_parameters.in.ipcblk.winpid);
-  if (!hclient)
+  const HANDLE client = conn->client_process (_parameters.in.ipcblk.winpid);
+  if (!client)
     {
       error_code (EACCES);
       msglen (0);
       return;
     }
-  process *const client = cache->process (_parameters.in.ipcblk.cygpid,
-					  _parameters.in.ipcblk.winpid);
-  if (!client)
-    {
-      error_code (EAGAIN);
-      msglen (0);
-      return;
-    }
   if (!conn->impersonate_client ())
     {
-      client->release ();
       error_code (EACCES);
       msglen (0);
       return;
     }
   if (!adjust_identity_info (&_parameters.in.ipcblk))
     {
-      client->release ();
       conn->revert_to_self ();
       error_code (EACCES);
       msglen (0);
@@ -81,9 +69,7 @@ client_request_sem::serve (transport_layer_base *const conn,
     }
   /* Early revert_to_self since IPC code runs in kernel mode. */
   conn->revert_to_self ();
-  /* sysv_sem.cc takes care of itself. */
-  client->release ();
-  thread td (hclient, &_parameters.in.ipcblk, true);
+  thread td (client, &_parameters.in.ipcblk, true);
   int res;
   switch (_parameters.in.semop)
     {

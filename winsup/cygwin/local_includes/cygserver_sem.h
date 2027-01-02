@@ -21,7 +21,6 @@ details. */
 
 #ifndef __INSIDE_CYGWIN__
 class transport_layer_base;
-class process_cache;
 #endif
 
 class client_request_sem : public client_request
@@ -58,7 +57,7 @@ private:
 
 #ifndef __INSIDE_CYGWIN__
   client_request_sem ();
-  virtual void serve (transport_layer_base *, process_cache *);
+  virtual void serve (transport_layer_base *);
 #endif
 
 public:

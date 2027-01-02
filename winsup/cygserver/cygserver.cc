@@ -26,7 +26,7 @@ details. */
 #include "cygwin_version.h"
 
 #include "cygserver.h"
-#include "process.h"
+#include "threaded_queue.h"
 #include "transport.h"
 
 #include "cygserver_ipc.h"
@@ -75,7 +75,7 @@ out:
 }
 
 void
-client_request_get_version::serve (transport_layer_base *, process_cache *)
+client_request_get_version::serve (transport_layer_base *)
 {
   assert (!error_code ());
 
@@ -93,8 +93,8 @@ client_request_get_version::serve (transport_layer_base *, process_cache *)
 class server_request : public queue_request
 {
 public:
-  server_request (transport_layer_base *const conn, process_cache *const cache)
-    : _conn (conn), _cache (cache)
+  server_request (transport_layer_base *const conn)
+    : _conn (conn)
   {}
 
   virtual ~server_request ()
@@ -104,31 +104,26 @@ public:
 
   virtual void process ()
   {
-    client_request::handle_request (_conn, _cache);
+    client_request::handle_request (_conn);
   }
 
 private:
   transport_layer_base *const _conn;
-  process_cache *const _cache;
 };
 
 class server_submission_loop : public queue_submission_loop
 {
 public:
   server_submission_loop (threaded_queue *const queue,
-			  transport_layer_base *const transport,
-			  process_cache *const cache)
+			  transport_layer_base *const transport)
     : queue_submission_loop (queue, false),
-      _transport (transport),
-      _cache (cache)
+      _transport (transport)
   {
     assert (_transport);
-    assert (_cache);
   }
 
 private:
   transport_layer_base *const _transport;
-  process_cache *const _cache;
 
   virtual void request_loop ();
 };
@@ -187,7 +182,7 @@ server_submission_loop::request_loop ()
 		     GetLastError ());
 	}
       if (conn)
-	_queue->add (new server_request (conn, _cache));
+	_queue->add (new server_request (conn));
     }
 }
 
@@ -197,8 +192,7 @@ client_request_shutdown::client_request_shutdown ()
 }
 
 void
-client_request_shutdown::serve (transport_layer_base *const conn,
-				process_cache *)
+client_request_shutdown::serve (transport_layer_base *const conn)
 {
   assert (!error_code ());
 
@@ -259,8 +253,6 @@ print_usage (const char *const pgm)
 "\n"
 "Performance options:\n"
 "\n"
-"  -c, --cleanup-threads <num>   Number of cleanup threads to use.\n"
-"  -p, --process-cache <num>     Size of process cache.\n"
 "  -r, --request-threads <num>   Number of request threads to use.\n"
 "\n"
 "Logging options:\n"
@@ -334,9 +326,7 @@ main (const int argc, char *argv[])
 
   const char opts[] = "c:deEf:hl:mp:qr:sSVyY";
 
-  int32_t cleanup_threads = 0;
   int32_t request_threads = 0;
-  int32_t process_cache_size = 0;
   bool shutdown = false;
   const char *config_file = DEF_CONFIG_FILE;
   bool force_config_file = false;
@@ -363,10 +353,8 @@ main (const int argc, char *argv[])
     switch (opt)
       {
       case 'c':
-	c = NULL;
-	cleanup_threads = strtol (optarg, &c, 10);
-	if (cleanup_threads <= 0 || cleanup_threads > 32 || (c && *c))
-	  panic ("Number of cleanup threads must be between 1 and 32");
+      case 'p':
+	/* Cygserver had a cache of processes once.  Ignore its options. */
 	break;
 
       case 'd':
@@ -400,13 +388,6 @@ main (const int argc, char *argv[])
       case 'm':
         support_sharedmem = TUN_FALSE;
 	break;
-
-      case 'p':
-	c = NULL;
-	process_cache_size = strtol (optarg, &c, 10);
-	if (process_cache_size <= 0 || process_cache_size > 310 || (c && *c))
-	  panic ("Size of process cache must be between 1 and 310");
-        break;
 
       case 'q':
         support_msgqueues = TUN_FALSE;
@@ -477,20 +458,10 @@ main (const int argc, char *argv[])
 
   log (LOG_INFO, "daemon starting up");
 
-  if (!cleanup_threads)
-    TUNABLE_INT_FETCH ("kern.srv.cleanup_threads", &cleanup_threads);
-  if (!cleanup_threads)
-    cleanup_threads = 2;
-
   if (!request_threads)
     TUNABLE_INT_FETCH ("kern.srv.request_threads", &request_threads);
   if (!request_threads)
     request_threads = 10;
-
-  if (!process_cache_size)
-    TUNABLE_INT_FETCH ("kern.srv.process_cache_size", &process_cache_size);
-  if (!process_cache_size)
-    process_cache_size = 62;
 
   if (support_sharedmem == TUN_UNDEF)
     TUNABLE_BOOL_FETCH ("kern.srv.sharedmem", &support_sharedmem);
@@ -521,31 +492,15 @@ main (const int argc, char *argv[])
   if (transport->listen () == -1)
     return 1;
 
-  process_cache cache (process_cache_size, cleanup_threads);
-
-  server_submission_loop submission_loop (&request_queue, transport, &cache);
+  server_submission_loop submission_loop (&request_queue, transport);
 
   request_queue.add_submission_loop (&submission_loop);
-
-  cache.start ();
 
   request_queue.start ();
 
   log (LOG_NOTICE, "Initialization complete.  Waiting for requests.");
 
-  /* TODO: wait on multiple objects - the thread handle for each
-   * request loop + all the process handles. This should be done by
-   * querying the request_queue and the process cache for all their
-   * handles, and then waiting for (say) 30 seconds.  after that we
-   * recreate the list of handles to wait on, and wait again.  the
-   * point of all this abstraction is that we can trivially server
-   * both sockets and pipes simply by making a new transport, and then
-   * calling request_queue.process_requests (transport2);
-   */
-  /* WaitForMultipleObjects abort && request_queue && process_queue && signal
-     -- if signal event then retrigger it
-  */
-  while (!shutdown_server && request_queue.running () && cache.running ())
+  while (!shutdown_server && request_queue.running ())
     {
       pause ();
       if (ipcunload ())
@@ -561,8 +516,6 @@ main (const int argc, char *argv[])
   log (LOG_INFO, "All pending requests processed");
   delete transport;
   log (LOG_INFO, "No longer accepting requests - cygwin will operate in daemonless mode");
-  cache.stop ();
-  log (LOG_INFO, "All outstanding process-cache activities completed");
   log (LOG_NOTICE, "Shutdown finished.");
 
   return 0;

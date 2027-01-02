@@ -1174,29 +1174,29 @@ FIX (shutdown_request, 20, "only some users can shut cygserver down")
 }
 
 static void
-end_strangely (void *arg UNUSED)
+use_queue_and_wait (void *fd)
 {
-  make_queue (0600);
-  cygwin_internal (CW_EXIT_PROCESS, STILL_ACTIVE, 1);
+  int id = msgget (make_key (), IPC_CREAT | 0600);
+  CHECK (write (*(int *) fd, &id, sizeof id) == sizeof id);
+  pause ();
 }
 
-static void
-make_queue_soon (void *arg UNUSED)
+FIX (many_processes, 60, "any number of processes can use cygserver at once")
 {
-  double end = now () + 5000;
-  while (msgget (IPC_PRIVATE, 0600) == -1)
+  int fds[2], first, id;
+  /* This was the default.  Cygserver ignores it now. */
+  start_server ("-p", "62");
+  CHECK (pipe (fds) == 0);
+  for (int i = 0; i < 100; i++)
     {
-      CHECK (errno == EAGAIN && now () < end);
-      sleep_ms (10);
+      start_child (use_queue_and_wait, &fds[1]);
+      CHECK (read (fds[0], &id, sizeof id) == sizeof id);
+      if (i == 0)
+	{
+	  first = id;
+	}
+      CHECK (id != -1 && id == first);
     }
-}
-
-FIX (exit_status_259, 20, "cygserver notices if a process ends with status 259")
-{
-  /* Serve only one process at a time. */
-  start_server ("-p", "1");
-  waitpid (start_child (end_strangely, NULL), NULL, 0);
-  CHECK (succeeds (start_child (make_queue_soon, NULL)));
 }
 
 static void

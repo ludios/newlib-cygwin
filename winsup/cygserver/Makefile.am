@@ -24,7 +24,6 @@ cygserver_SOURCES = \
 	client.cc \
 	cygserver.cc \
 	msg.cc \
-	process.cc \
 	pwdgrp.cc \
 	sem.cc \
 	setpwd.cc \

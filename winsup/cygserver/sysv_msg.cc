@@ -41,7 +41,6 @@ __FBSDID("$FreeBSD: /usr/local/www/cvsroot/FreeBSD/src/sys/kern/sysv_msg.c,v 1.5
 #include <errno.h>
 #include <time.h>
 #include "cygserver.h"
-#include "process.h"
 #include "cygserver_ipc.h"
 
 #ifdef __CYGWIN__

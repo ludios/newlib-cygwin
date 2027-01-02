@@ -56,7 +56,6 @@ __FBSDID("$FreeBSD: /repoman/r/ncvs/src/sys/kern/sysv_shm.c,v 1.89 2003/11/07 04
 #include <time.h>
 #include <unistd.h>
 #include "cygserver.h"
-#include "process.h"
 #include "cygserver_ipc.h"
 
 #ifdef __CYGWIN__

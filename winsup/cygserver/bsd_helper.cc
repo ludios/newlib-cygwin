@@ -23,11 +23,31 @@ details. */
 #include <ctype.h>
 
 #include "cygserver.h"
-#include "process.h"
 #include "cygserver_ipc.h"
 #include "cygserver_msg.h"
 #include "cygserver_sem.h"
 #include "cygserver_shm.h"
+
+void
+thread::dup_signal_arrived ()
+{
+  if (ipcblk && ipcblk->signal_arrived
+      && !DuplicateHandle (client, ipcblk->signal_arrived,
+			   GetCurrentProcess (), &ipcblk->signal_arrived,
+			   0, FALSE, DUPLICATE_SAME_ACCESS))
+      {
+	system_printf ("error duplicating thread's signal_arrived "
+		       "to server (%u)", GetLastError ());
+	ipcblk->signal_arrived = NULL;
+      }
+}
+
+void
+thread::close_signal_arrived ()
+{
+  if (ipcblk && ipcblk->signal_arrived)
+    CloseHandle (ipcblk->signal_arrived);
+}
 
 /*
  * Copy a piece of memory from the client process into the server process.
@@ -543,7 +563,8 @@ default_tun_check (tun_struct *that, char *value, const char *fname)
 
 static tun_struct tunable_params[] =
 {
-  /* SRV */
+  /* SRV.  Cygserver ignores cleanup_threads and process_cache_size, but old
+     config files can contain them. */
   { "kern.srv.cleanup_threads", TUN_INT, {0}, {1}, {32}, default_tun_check},
   { "kern.srv.request_threads", TUN_INT, {0}, {1}, {310}, default_tun_check},
   { "kern.srv.process_cache_size", TUN_INT, {0}, {1}, {310}, default_tun_check},
