@@ -246,6 +246,14 @@ find_entry (const struct list *list, int type, id_t id)
   return found;
 }
 
+/* The same for a file */
+static int
+entry_of (const char *path, int type, id_t id)
+{
+  struct list list = read_acl (path);
+  return find_entry (&list, type, id);
+}
+
 static void
 check_entries (const char *path, int type, struct permissions p, uid_t user)
 {
@@ -400,5 +408,49 @@ FIX (default_entry_of_creator, 60, "It doesn't restrict files that they create")
       CHECK (DestroyPrivateObjectSecurity (&file));
       CHECK (rmdir ("directory") == 0);
     }
+}
+
+/* ---- ACLs that Windows programs make ---- */
+
+/* Replace the DACL of a file, which can be NULL. */
+static void
+set_dacl (const char *path, ACL *dacl)
+{
+  SECURITY_DESCRIPTOR sd;
+  CHECK (InitializeSecurityDescriptor (&sd, SECURITY_DESCRIPTOR_REVISION));
+  CHECK (SetSecurityDescriptorDacl (&sd, TRUE, dacl, FALSE));
+  CHECK (SetFileSecurityA (path, DACL_SECURITY_INFORMATION
+				 | PROTECTED_DACL_SECURITY_INFORMATION, &sd));
+}
+
+static void
+check_base_entries (const char *path, int expected)
+{
+  CHECK (entry_of (path, USER_OBJ, -1) == expected);
+  CHECK (entry_of (path, GROUP_OBJ, -1) == expected);
+  CHECK (entry_of (path, OTHER_OBJ, -1) == expected);
+}
+
+FIX (empty_dacl, 30, "Nobody may use a file whose DACL is empty")
+{
+  ACL empty;
+  make_file ("file", 0600);
+  CHECK (InitializeAcl (&empty, sizeof empty, ACL_REVISION));
+  set_dacl ("file", &empty);
+  check_base_entries ("file", 0);
+  CHECK (mode_of ("file") == 0);
+  /* It needs the privileges of an administrator to open such a file. */
+  if (chown ("file", -1, USERS) == 0)
+    {
+      CHECK (mode_of ("file") == 0);
+    }
+}
+
+FIX (no_dacl, 30, "Everybody may use a file that has no DACL")
+{
+  make_file ("file", 0600);
+  set_dacl ("file", NULL);
+  check_base_entries ("file", 7);
+  CHECK (mode_of ("file") == 0777);
 }
 #endif

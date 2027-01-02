@@ -801,11 +801,13 @@ get_posix_access (PSECURITY_DESCRIPTOR psd,
   aclsid[1] = group_sid;
   aclsid[2] = well_known_world_sid;
 
-  /* No ACEs?  Everybody has full access. */
-  if (!acl_exists || !acl || acl->AceCount == 0)
+  /* No ACL?  Everybody has full access.  If there is one without ACEs, nobody
+     has any. */
+  if (!acl_exists || !acl)
     {
       for (pos = 0; pos < MIN_ACL_ENTRIES; ++pos)
 	lacl[pos].a_perm = S_IROTH | S_IWOTH | S_IXOTH;
+      attr |= S_IRWXU | S_IRWXG | S_IRWXO;
       goto out;
     }
 
