@@ -364,8 +364,9 @@ static int get_tcp_buf(int fd, unsigned char *buf, int size, int debug)
  *****************************************************************/
 static int get_tcp(struct sockaddr_in *CliAddr,
 		   const unsigned char * MsgPtr, int MsgLength,
-		   unsigned char * AnsPtr, int AnsLength, int debug)
+		   unsigned char * AnsPtr, int AnsLength, int seconds, int debug)
 {
+  const struct timeval timeout = {.tv_sec = seconds};
   int fd, res = -1;
   unsigned short ans_length;
   union {short len; u_int8_t buf[sizeof(short)];} len_buf;
@@ -380,6 +381,9 @@ static int get_tcp(struct sockaddr_in *CliAddr,
     DPRINTF(debug, "socket(TCP): %s\n", strerror(errno));
     return -1;
   }
+
+  /* Don't wait forever for a server that doesn't answer. */
+  cygwin_setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 
   if (cygwin_connect(fd, (struct sockaddr *)  CliAddr, sizeof(* CliAddr)) < 0) {
     DPRINTF(debug, "connect(TCP): %s\n", strerror(errno));
@@ -574,7 +578,7 @@ static int ask_servers(res_state statp, int fd, const unsigned char * MsgPtr,
 	  if ((AnsPtr[2] & TC) && (tcp == 0) && !(statp->options & RES_IGNTC)) {
 	    /* Truncated. Try TCP */
 	    rslt = get_tcp(&statp->nsaddr_list[wServ], MsgPtr, MsgLength,
-			   AnsPtr, AnsLength, statp->options & RES_DEBUG);
+			   AnsPtr, AnsLength, statp->retrans, debug);
 	    continue /* Tcp loop */;
 	  }
 	  else if ((AnsPtr[6] | AnsPtr[7])!= 0)

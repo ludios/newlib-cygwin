@@ -176,6 +176,18 @@ RARE (tcp_closed_at_once, 30, "that doesn't end the program with SIGPIPE")
     }
 }
 
+#ifdef __CYGWIN__
+FIX (tcp_silent, 20, "res_query() doesn't wait forever for the answer by TCP")
+{
+  /* glibc does. */
+  dns.truncated = true;
+  start_dns ();
+  _res.retrans = _res.retry = 1;
+  CHECK (ask () == -1 && h_errno == TRY_AGAIN);
+}
+
+#endif
+
 static uint16_t
 new_id (void)
 {
