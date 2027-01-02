@@ -33,7 +33,8 @@ dll_list dlls;
 
 WCHAR NO_COPY dll_list::nt_max_path_buffer[NT_MAX_PATH];
 
-muto dll_list::protect;
+/* Another thread of the parent may own it during fork(). */
+muto NO_COPY dll_list::protect;
 
 static bool dll_global_dtors_recorded;
 
@@ -301,8 +302,9 @@ dll_list::find_by_forkedntname (PCWCHAR ntname)
 dll *
 dll_list::alloc (HINSTANCE h, per_process *p, dll_type type)
 {
-  /* Called under loader lock conditions so this function can't be called
-     multiple times in parallel.  The static buffer is safe. */
+  /* dlopen() calls this without the loader lock, so the guard is what makes
+     the static buffer safe. */
+  guard (true);
   PWCHAR ntname = nt_max_path_buf ();
   GetModuleFileNameW (h, ntname, NT_MAX_PATH);
   PWCHAR modname = form_ntname (ntname, NT_MAX_PATH, ntname);
@@ -310,7 +312,6 @@ dll_list::alloc (HINSTANCE h, per_process *p, dll_type type)
   while (modname > ntname && *(modname - 1) != L'\\')
     --modname;
 
-  guard (true);
   /* Already loaded?  For linked DLLs, only compare the basenames.  Linked
      DLLs are loaded using just the basename and the default DLL search path.
      The Windows loader picks up the first one it finds.
@@ -450,6 +451,7 @@ dll_list::topsort ()
   if (!end || end == &start)
     return;
 
+  guard (true);
   /* make sure we have all the deps available */
   dll* d = &start;
   dll** dlopen_deps = NULL;
@@ -514,6 +516,7 @@ dll_list::topsort ()
       cfree (d->deps);
       d->deps = NULL;
     }
+  guard (false);
 }
 
 /* A recursive in-place topological sort. The result is ordered so that

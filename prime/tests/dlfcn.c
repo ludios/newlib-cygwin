@@ -59,8 +59,70 @@ FIX (dlsym_default, 10, "RTLD_DEFAULT finds the functions of the C library")
   CHECK (dlsym (RTLD_DEFAULT, "no_such_symbol") == NULL);
 }
 
+/*** Threads ***/
+
+static volatile bool stop;
+
+static void *
+open_and_close (void *unused __attribute__ ((unused)))
+{
+  while (!stop)
+    {
+      void *handle = dlopen (LIBRARY, RTLD_LAZY);
+      CHECK (handle);
+      CHECK (dlclose (handle) == 0);
+    }
+  return NULL;
+}
+
+RARE (open_in_threads, 30, "Threads can open and close the same library")
+{
+  pthread_t threads[8];
+  for (int i = 0; i < 8; i++)
+    {
+      threads[i] = start_thread (open_and_close, NULL);
+    }
+  sleep_ms (5000);
+  stop = true;
+  for (int i = 0; i < 8; i++)
+    {
+      CHECK (ends (threads[i], 10000));
+    }
+  CHECK (dlopen (LIBRARY, RTLD_LAZY | RTLD_NOLOAD) == NULL);
+}
+
+static void *
+look_up (void *unused __attribute__ ((unused)))
+{
+  while (!stop)
+    {
+      CHECK (dlsym (RTLD_DEFAULT, "no_such_symbol") == NULL);
+    }
+  return NULL;
+}
+
+TEST (fork_in_dlsym, 30, "fork() works while another thread uses dlsym()")
+{
+  pthread_t thread = start_thread (look_up, NULL);
+  for (int i = 0; i < 50; i++)
+    {
+      pid_t pid = fork ();
+      CHECK (pid >= 0);
+      if (pid == 0)
+	{
+	  CHECK (dlsym (RTLD_DEFAULT, "fork"));
+	  void *handle = dlopen (LIBRARY, RTLD_LAZY);
+	  CHECK (handle && dlclose (handle) == 0);
+	  _exit (0);
+	}
+      CHECK (succeeds (pid));
+    }
+  stop = true;
+  CHECK (ends (thread, 10000));
+}
+
 #ifdef __CYGWIN__
-/* DLLs that don't use cygwin1.dll */
+/*** DLLs that don't use cygwin1.dll ***/
 
 #define VERSION "/cygdrive/c/Windows/System32/version.dll"
 

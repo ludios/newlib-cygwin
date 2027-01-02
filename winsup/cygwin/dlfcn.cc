@@ -273,16 +273,9 @@ dlopen (const char *name, int flags)
       /* reference counting */
       if (ret)
 	{
+	  dlls.guard (true);
 	  dll *d = dlls.find (ret, true);
-	  if (d)
-	    {
-	      /* count == INT_MIN is used to specify RTLD_NODELETE */
-	      if (d->count == INT_MIN || nodelete)
-		d->count = INT_MIN;
-	      else
-		++d->count;
-	    }
-	  else
+	  if (!d)
 	    {
 	      /* All Cygwin DLLs loaded or linked into this process get a dll
 	         record when they call dll_dllcrt0 on init.  So if we don't
@@ -290,8 +283,11 @@ dlopen (const char *name, int flags)
 		 Simply restore the LoadLibrary count after fork.  Don't care
 		 where they are loaded to, don't try to fix up their data and
 		 bss segments after fork, and don't run dtors. */
-	      dlls.alloc ((HMODULE) ret, user_data, DLL_NATIVE);
+	      d = dlls.alloc ((HMODULE) ret, user_data, DLL_NATIVE);
 	    }
+	  else if (d->count != INT_MIN)
+	    ++d->count;
+	  dlls.guard (false);
 	}
 
       if (ret && nodelete)
@@ -364,24 +360,29 @@ dlclose (void *handle)
     {
       /* Reference counting.
 	 count == INT_MIN is used to specify RTLD_NODELETE */
+      dlls.guard (true);
       dll *d = dlls.find (handle, true);
-      if (!d || (d->count <= 0 && d->count != INT_MIN))
+      bool nodelete = d && d->count == INT_MIN;
+      bool opened = d && d->count > 0;
+      /* Native DLLs don't call cygwin_detach_dll so they have to be
+	 detached explicitely. */
+      if (opened && --d->count == 0 && d->type == DLL_NATIVE)
+	dlls.detach (handle, true);
+      /* FreeLibrary waits for other threads that load a DLL, which may wait
+	 for the guard. */
+      dlls.guard (false);
+      if (opened)
 	{
-	  errno = ENOENT;
-	  ret = -1;
-	}
-      else if (d->count != INT_MIN)
-	{
-	  --d->count;
-	  /* Native DLLs don't call cygwin_detach_dll so they have to be
-	     detached explicitely. */
-	  if (d->type == DLL_NATIVE && d->count <= 0)
-	    dlls.detach (handle, true);
 	  if (!FreeLibrary ((HMODULE) handle))
 	    {
 	      __seterrno ();
 	      ret = -1;
 	    }
+	}
+      else if (!nodelete)
+	{
+	  errno = ENOENT;
+	  ret = -1;
 	}
     }
   if (ret)
