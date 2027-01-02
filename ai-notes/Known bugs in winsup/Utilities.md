@@ -4,7 +4,7 @@
 
 ## winsup/utils/mingw/cygcheck.cc
 
-Programs: `work/utils-cygcheck/`
+[Programs and details](../../prime/bugs/utils-cygcheck/bugs.md)
 
 - 2744 (high): cygcheck -i --inst prints the newest available version instead of the installed one. Fix: Pass &inst_pi.curr to package_info_print() in that branch. [inst-old.sh]
 - 2640 (high): cygcheck -i leaves out many installed packages if any package name has capital letters. Fix: Use strcasecmp() in pkg_comp(). With that change, cygcheck printed all 130. [inst-case.sh]
@@ -34,7 +34,7 @@ Programs: `work/utils-cygcheck/`
 
 ## winsup/utils/mingw/strace.cc
 
-Programs: `work/utils-strace/`
+[Programs and details](../../prime/bugs/utils-strace/bugs.md)
 
 - 243 (high): strace removes all double quotes from the arguments of the program it starts. Fix: In winsup/cygwin/dcrt0.cc, let the !winshell branch of quoted() keep one quote when the closing quote is followed by another one, and go on looking for the closing quote. Tried with a changed DLL: all the tested arguments then arrived unchanged. [quotes.sh]
 - 311 (high): strace -p can't be interrupted with Ctrl+C, and killing it kills the traced process. Fix: In attach_process(), after DebugActiveProcess() has succeeded (before it, the call has no effect), call DebugSetProcessKillOnExit (FALSE) and SetConsoleCtrlHandler (NULL, FALSE). Tried with a changed strace.exe (strace-fix.cc): Ctrl+C then ends strace, and the process survives. Also in utils/profiler.cc. [detach.sh]
@@ -61,7 +61,7 @@ Programs: `work/utils-strace/`
 
 ## winsup/utils/ssp.c
 
-Programs: `work/utils-ssp/`
+[Programs and details](../../prime/bugs/utils-ssp/bugs.md)
 
 - 643 (high): ssp ends every Cygwin program while it starts, and any program at its first exception. Fix: Do on x86_64 what the code for AArch64 already does: set running = 0 only if event.u.Exception.dwFirstChance is 0. With that change, a Cygwin program with a thread, a signal and a fork() ran to its end under ssp. [exception.sh]
 - 534 (high): ssp -s makes each new thread start one byte too late, which crashes the program. Fix: Test if (rv) instead of if (!rv) before SetThreadContext(); with that, the thread returned 5. Read the return address into a variable of its own. The block "if (!rv)" after the inner switch has the same wrong test and never runs. [thread.sh]
@@ -80,7 +80,7 @@ Programs: `work/utils-ssp/`
 
 ## winsup/utils/path.cc
 
-Programs: `work/utils-path/`
+[Programs and details](../../prime/bugs/utils-path/bugs.md)
 
 - 439 (medium): cygcheck and strace resolve relative paths wrongly below a mount like "F:/ /f". Fix: In from_fstab_line(), remove a slash at the end of native_path and of posix_path (unless it is "/"), as mount_info::add_item() does. [driveroot.sh]
 - 410 (medium): cygcheck and strace look in a directory "none" for usertemp mounts; mount -a fails. Fix: If fs_type is "usertemp", use the result of GetTempPathW() as the native path and add MOUNT_USER_TEMP and MOUNT_IMMUTABLE to the flags, as mount_info::from_fstab_line() in the DLL does. Also reported for utils/mount.cc:179. [usertemp.sh]
@@ -100,7 +100,7 @@ Programs: `work/utils-path/`
 
 ## winsup/utils/mount.cc
 
-Programs: `work/utils-mount/`
+[Programs and details](../../prime/bugs/utils-mount/bugs.md)
 
 - 485 (medium): mount without -f replaces an existing user mount instead of failing with EBUSY. Fix: Return 1 for any entry with the same path that isn't a cygdrive automount (",noumount"), and drop the checks of mnt_type and MOUNT_SYSTEM, as mount(2) only makes user mounts. Ignore a trailing slash of posix_path in the comparison, because mount /x/ replaces /x, too. [replace.sh]
 - 421 (medium): mount -m output, used as /etc/fstab, loses usertemp, a changed root and posix=1. Fix: In mount_entries(), print "none DIR usertemp OPTIONS" without ",usertemp" for such entries. Add ",override" for "/", and ",posix=1" to the cygdrive line if posix=0 is missing. [restore.sh]
@@ -115,14 +115,14 @@ Programs: `work/utils-mount/`
 
 ## winsup/utils/umount.cc
 
-Programs: `work/utils-umount/`
+[Programs and details](../../prime/bugs/utils-umount/bugs.md)
 
 - 130 (high): umount -U removes no user mounts at all, but exits with status 0. Fix: Look for the whole option "user" in p->mnt_opts instead of p->mnt_type. A plain strstr() for ",user" is wrong: it also matches ",usertemp" of a system mount from /etc/fstab, where cygwin_umount() fails with EPERM and ends the loop. A copy with this fix (umountfix.cc in the same directory) removed all user mounts, also with such a usertemp line. Also in utils/mount.cc. [removeuser.sh]
 - 113 (medium): umount fails with "Invalid argument" for path spellings that mount accepts, e.g. /q//n. Fix: In mount_info::del_item() (winsup/cygwin/mount.cc), call normalize_posix_path() instead of slashify() for POSIX paths, as add_item() does, and return its error. With a DLL changed like that, all four forms work, and a path of 1,000,000 bytes fails with ENAMETOOLONG instead of overflowing the buffer. [normpath.sh]
 
 ## winsup/utils/regtool.cc
 
-Programs: `work/utils-regtool/`
+[Programs and details](../../prime/bugs/utils-regtool/bugs.md)
 
 - 520 (high): regtool -v list crashes on values whose type is above REG_QWORD. Fix: Print the number of the type, e.g. "0x200000", if t is not below the number of entries in types[]. [list-type.c]
 - 355 (high): regtool with /proc/registry32/... silently uses the 64-bit view. Fix: Set wow64 = KEY_WOW64_32KEY or KEY_WOW64_64KEY when the prefix ends in 32 or 64. [registry32.sh]
@@ -144,7 +144,7 @@ Programs: `work/utils-regtool/`
 
 ## winsup/utils/setfacl.c
 
-Programs: `work/utils-setfacl/`
+[Programs and details](../../prime/bugs/utils-setfacl/bugs.md)
 
 - 347 (high): setfacl recomputes the access mask when only default entries change, and vice versa. Fix: Let check_got_mask() also note whether the input has access entries and default entries. Recompute each mask only if the input has an entry of its kind. [other-mask.sh]
 - 516 (high): setfacl -m with a directory's first default entry sets a too small default mask. Fix: Call addmissing() before recompute_mask(), in the default case and in the Set case. [default-mask.sh]
@@ -160,7 +160,7 @@ Programs: `work/utils-setfacl/`
 
 ## winsup/utils/getconf.c
 
-Programs: `work/utils-getconf/`
+[Programs and details](../../prime/bugs/utils-getconf/bugs.md)
 
 - 174 (medium): getconf ULONG_MAX and getconf ULLONG_MAX print -1. Fix: Add a type for unsigned constants to conf_variable, use it for ULONG_MAX and ULLONG_MAX, and print such values with %llu. [unsigned_max.sh]
 - 492 (medium): getconf hides pathconf() errors: a missing file gives "undefined" and status 0. Fix: In the PATHCONF case, call error (EXIT_FAILURE, errno, "%s", pathname) if errno is neither 0 nor EINVAL. Keep "undefined" for EINVAL, because Cygwin's pathconf() sets it if a variable doesn't apply to an existing file, such as PIPE_BUF for a regular file. NetBSD's current getconf reports these errors, too. [pathconf_error.sh]
@@ -171,7 +171,7 @@ Programs: `work/utils-getconf/`
 
 ## winsup/utils/gencat.c
 
-Programs: `work/utils-gencat/`
+[Programs and details](../../prime/bugs/utils-gencat/bugs.md)
 
 - 305 (high): gencat silently loses the first 1024 bytes of lines that are longer than 1023 bytes. Fix: Save the offset cptr - curline before xrealloc(), and set cptr to curline plus that offset afterwards. [longline.sh]
 - 541 (high): gencat rejects every message file without $set, because NL_SETD is 0. Fix: Define NL_SETD as 1 in winsup/cygwin/include/nl_types.h, as NetBSD and glibc do. Changing only gencat.c isn't enough, because programs pass NL_SETD to catgets(). [noset.sh]
@@ -186,7 +186,7 @@ Programs: `work/utils-gencat/`
 
 ## winsup/utils/newgrp.c
 
-Programs: `work/utils-newgrp/`
+[Programs and details](../../prime/bugs/utils-newgrp/bugs.md)
 
 - 216 (medium): newgrp without a group crashes if the user's passwd group has no group entry. Fix: After getgrgid (gid) at line 166, if gr is NULL, print that group `<gid>` does not exist and return 2. [nogroup.sh]
 - 203 (medium): newgrp refuses the user's own primary group (SYSTEM, AzureAD users). Fix: Skip the check of the group list if gid == getgid () or gid == pw->pw_gid. [primary.c]
@@ -199,7 +199,7 @@ Programs: `work/utils-newgrp/`
 
 ## winsup/utils/chattr.c
 
-Programs: `work/utils-chattr/`
+[Programs and details](../../prime/bugs/utils-chattr/bugs.md)
 
 - 211 (medium): chattr -R leaks a descriptor per directory, so it fails after about 3195 directories. Fix: Call closedir (dir) before free (subpath) at the end of chattr_dir(). Also reported for utils/lsattr.c:164. [leak.sh]
 - 149 (medium): chattr can't change any attribute of offline files, such as online-only OneDrive files. Fix: In fhandler_disk_file::ioctl() in disk_file.cc, refuse only flags outside FS_FL_USER_VISIBLE, and then mask with FS_FL_USER_MODIFIABLE, as ext4 does for the same reason; fs_ioc_setflags() already keeps the other attributes. Or mask newflags with FS_FL_USER_MODIFIABLE in chattr(). [offline.sh]
@@ -210,7 +210,7 @@ Programs: `work/utils-chattr/`
 
 ## winsup/utils/lsattr.c
 
-Programs: `work/utils-lsattr/`
+[Programs and details](../../prime/bugs/utils-lsattr/bugs.md)
 
 - 157 (medium): lsattr -R prints the name of the parent directory as the header of each subdirectory. Fix: Print subpath instead of path in the printf() of the header. [header.sh]
 - 266 (low): lsattr without arguments exits with 0 and prints nothing if the directory is unreadable. Fix: Write ret = lsattr_dir (".") in main(). It would also help to print strerror (errno) in lsattr_dir() if opendir() fails. [unreadable.sh]
@@ -220,7 +220,7 @@ Programs: `work/utils-lsattr/`
 
 ## winsup/utils/mingw/bloda.cc
 
-Programs: `work/utils-bloda/`
+[Programs and details](../../prime/bugs/utils-bloda/bugs.md)
 
 - 142 (low): cygcheck -s never ends with low integrity: get_module_list() loops as long as EnumDeviceDrivers() fails. Fix: Remove get_module_list() and find_module_in_list(), and check HOOKDLLNAME with GetModuleHandleA (det->param) != NULL, which also fixes the next bug. If the list stays, leave the loop when EnumDeviceDrivers() returns FALSE. [lowil.sh]
 - 142 (low): cygcheck -s never detects the hook DLL wxvault.dll (Embassy Trust Suite), even if it is loaded. Fix: Replace the driver list by GetModuleHandleA (det->param) != NULL: cygcheck uses user32.dll, so Windows loads the DLLs of AppInit_DLLs into it, too. Don't only repair the loop: line 152 allocates name[0] instead of name[i], so GetDeviceDriverBaseNameA() would then get a NULL buffer, which crashed in a test, and without elevation Windows 11 gave address 0 and the name ntoskrnl.exe for all 171 drivers. [hookdll.sh]

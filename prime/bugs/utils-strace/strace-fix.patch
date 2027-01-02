@@ -1,0 +1,18 @@
+--- a/winsup/utils/mingw/strace.cc
++++ b/winsup/utils/mingw/strace.cc
+@@ -308,6 +308,7 @@
+   if (!child_pid)
+     child_pid = pid;
+ 
++  DebugSetProcessKillOnExit (FALSE);
+   if (!DebugActiveProcess (child_pid))
+     error (0, "couldn't attach to pid %d for debugging", child_pid);
+ 
+@@ -692,6 +693,7 @@
+   time_t cur_time, last_time;
+ 
+   SetThreadPriority (GetCurrentThread (), THREAD_PRIORITY_HIGHEST);
++  if (getenv ("KOE")) printf ("koe %d err %lu\n", DebugSetProcessKillOnExit (FALSE), GetLastError ()), fflush (stdout); if (pid) SetConsoleCtrlHandler (NULL, FALSE);
+   last_time = time (NULL);
+   while (1)
+     {

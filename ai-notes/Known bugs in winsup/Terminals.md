@@ -4,7 +4,7 @@
 
 ## winsup/cygwin/fhandler/console.cc
 
-Programs: `work/fhandler-console/`
+[Programs and details](../../prime/bugs/fhandler-console/bugs.md)
 
 - 163 (high): write() of an escape sequence with a NUL byte to a console ends the process. Fix: In `send()`, treat a return value of 0 as 1 byte, or don't put NUL bytes into `wpbuf`. [escnul.c]
 - 1971 (high): First key after resizing the window is often swallowed by read() in a console. Fix: Discard the processed records before `input_mutex` is released for the signal, and set `discard_len` to 0 then. [keylost.c]
@@ -34,7 +34,7 @@ Programs: `work/fhandler-console/`
 
 ## winsup/cygwin/fhandler/pty.cc
 
-Programs: `work/fhandler-pty/`
+[Programs and details](../../prime/bugs/fhandler-pty/bugs.md)
 
 - 2911 (high): write() of more than 32 KB to a master overflows a buffer and crashes the terminal. Fix: Take at most NT_MAX_PATH bytes per write() in this branch (less for other code pages, because UTF-8 is longer) and return that number, or loop over such pieces. [overflow.c]
 - 4920 (high): Terminal hangs forever in write() of a key when a Windows program ends. Fix: Don't let the thread that forwards output also handle the input: apply line_edit() in a thread of its own or in the next master::write()/read(). At least, limit the wait in transfer_input(). [deadlock.c]

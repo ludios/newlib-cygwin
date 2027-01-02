@@ -4,7 +4,7 @@
 
 ## winsup/cygwin/syscalls.cc
 
-Programs: `work/syscalls/`
+[Programs and details](../../prime/bugs/syscalls/bugs.md)
 
 - 4646 (medium): openat(), fstatat() and the other `*at()` functions overflow a buffer with very long absolute paths. Fix: In the branch for absolute paths, fail with ENAMETOOLONG if strlen (pathname) >= NT_MAX_PATH, before copying. [atlong.c]
 - 2331 (medium): rename() overflows a buffer with a very long path that ends in a slash. Fix: Fail with ENAMETOOLONG if olen or nlen is >= NT_MAX_PATH before copying, and do the same in mkdir() and rmdir(). Also in dir.cc. [renlong.c]
@@ -39,7 +39,7 @@ Programs: `work/syscalls/`
 
 ## winsup/cygwin/path.cc
 
-Programs: `work/path/`
+[Programs and details](../../prime/bugs/path/bugs.md)
 
 - 4295 (medium): cygwin_conv_path_list (CCP_POSIX_TO_WIN_W) ignores the buffer size and overflows the buffer. Fix: Keep the caller's size in a variable of its own, compare it with the length of the result, and return ENOSPC if it is too small. For size 0, convert the list and return the real length instead of an estimate. [conv_list_overflow.c]
 - 3360 (medium): stat() reports an inaccessible file as a directory, with uninitialized times and sizes. Fix: Swap the two branches of "if (basename.Length)", as the comment above it says: set the error if there is a basename, and FILE_ATTRIBUTE_DIRECTORY otherwise. [inaccessible.c]
@@ -73,7 +73,7 @@ Programs: `work/path/`
 
 ## winsup/cygwin/mount.cc
 
-Programs: `work/mount/`
+[Programs and details](../../prime/bugs/mount/bugs.md)
 
 - 1785 (high): mount() copies paths of 260 bytes or more into arrays of 260 bytes. Fix: In add_item(), normalize the POSIX path into a tmp_pathbuf buffer, too, and return ENAMETOOLONG if one of the two results doesn't fit into CYG_MAX_PATH. Check the length of the cygdrive prefix in write_cygdrive_info() and from_fstab_line(), too. [mountlong.c]
 - 1024 (high): conv_to_posix_path() turns the Windows path of the root directory plus backslash into "//". Fix: Only append the slash if the mount point isn't the root: if (addslash || (!nextchar && append_slash && mi.posix_pathlen > 1)). (Tried.) [rootslash.c]
@@ -97,7 +97,7 @@ Programs: `work/mount/`
 
 ## winsup/cygwin/fhandler/base.cc
 
-Programs: `work/fhandler-base/`
+[Programs and details](../../prime/bugs/fhandler-base/bugs.md)
 
 - 200 (high): read() and write() of 4 GB or more: only the low 32 bits of the length count. Fix: Limit len to 0x7ffff000, as Linux does, at the beginning of raw_read() and raw_write(), and in pread() and pwrite() of disk_file.cc. Tried for read() with a changed DLL: it works. Also in fhandler/disk_file.cc, fhandler/pipe.cc. [read_4g.c]
 - 1120 (medium): writev() of 2 to 4 GB writes behind its buffer and fails with EFAULT. Fix: Make nbytes in writev() and frag in readv() and writev() ssize_t. (Tried.) [writev_2g.c]
@@ -121,7 +121,7 @@ Programs: `work/fhandler-base/`
 
 ## winsup/cygwin/fhandler/disk_file.cc
 
-Programs: `work/fhandler-disk_file/`
+[Programs and details](../../prime/bugs/fhandler-disk_file/bugs.md)
 
 - 1707 (high): After exec(), pread(), pwrite() and close() of an inherited descriptor use a wrong handle. Fix: Add fhandler_disk_file::fixup_after_exec(), which sets prw_handle to NULL and calls fhandler_base::fixup_after_exec(). Tried with a changed DLL: it works. (exec_close.c shows the wrong close(), but not in every run.) [exec_pread.c]
 - 1786 (high): pread() returns garbage on a stdin that a Windows program redirected from a file. Fix: In prw_open(), set FILE_SYNCHRONOUS_IO_NONALERT (and SYNCHRONIZE in the access mask) whenever aio is NULL, instead of relying on get_options(). The NtOpenFile() in falloc_zero_range() needs the same. Tried for pread() with a changed DLL: it works. [stdin_pread.c]
@@ -153,7 +153,7 @@ Programs: `work/fhandler-disk_file/`
 
 ## winsup/cygwin/fhandler/pipe.cc
 
-Programs: `work/fhandler-pipe/`
+[Programs and details](../../prime/bugs/fhandler-pipe/bugs.md)
 
 - 634 (high): write() interrupted by a signal reports fewer bytes than the reader received. Fix: In blocking mode, too, never start a write that may have to be cancelled: write only what fits (pipe_data_available(PDA_WRITE)), and wait for space with cygwait(select_sem, 1) in a loop, as raw_read() does. Tried with a changed DLL: it also cures write_longjmp, write_eintr and native_kill below, and 300 MB through a pipe took about as long as before, with a Cygwin and with a Windows reader. [write_count.c]
 - 318 (high): read()/write() on a pipe fail with EACCES, then others hang, after a user of it died. Fix: Handle WAIT_ABANDONED_0 like WAIT_OBJECT_0 in both switch statements (tried with a changed DLL: cures all cases), and release pipe_mtx before static_cancel_self() in line 362. [abandoned.c]
@@ -173,7 +173,7 @@ Programs: `work/fhandler-pipe/`
 
 ## winsup/cygwin/dtable.cc
 
-Programs: `work/dtable/`
+[Programs and details](../../prime/bugs/dtable/bugs.md)
 
 - 460 (high): Writing to stdout fails with EBADF if a Windows program opened it for appending. Fix: If the handle isn't a pipe and has FILE_APPEND_DATA but not FILE_WRITE_DATA, treat it as writable (GENERIC_WRITE, O_WRONLY), and set O_APPEND after init(). (Tried.) [append.c]
 - 178 (medium): close (0) also closes stdout if a Windows program passed one handle for both. Fix: In stdio_init(), also duplicate the handles of stdout and stderr if they equal that of stdin, as the code already does for stdout == stderr. (Tried.) [samehandle.c]
@@ -191,7 +191,7 @@ Programs: `work/dtable/`
 
 ## winsup/cygwin/flock.cc
 
-Programs: `work/flock/`
+[Programs and details](../../prime/bugs/flock/bugs.md)
 
 - 1356 (high): Two or more processes waiting for an abandoned flock() or fcntl() lock hang forever. Fix: Don't let waiters keep the lock's own event open: let them wait for a separate event per file that each unlock signals, still with the timeout of 100 ms. Then a lock's event disappears with its last owner. [nativelock.sh]
 - 377 (high): system(), popen() and spawnv() release the caller's fcntl() lock if its descriptor has O_CLOEXEC. Fix: In del_my_locks(), if it is called after_exec in a process that was spawned (`_CH_SPAWN`, not `_CH_EXEC)`, only close the handles of POSIX locks with close_lock_obj(), as after fork(). [spawned.c]
@@ -212,7 +212,7 @@ Programs: `work/flock/`
 
 ## winsup/cygwin/ntea.cc
 
-Programs: `work/ntea/`
+[Programs and details](../../prime/bugs/ntea/bugs.md)
 
 - 117 (high): On Samba shares, getxattr() returns the first attribute's value for every name. Fix: Walk the returned chain with the unused macro NEXT_FEA: for a name, look for the entry with that name; for a list, ask for all entries at once (ReturnSingleEntry FALSE) and walk them. If a name was given, turn STATUS_NO_EAS_ON_FILE into ENOATTR. A changed DLL that does this gave the right results on Samba 4.25 and on NTFS. [samba.sh]
 - 307 (high): setxattr() with more than 65535 bytes deletes or truncates the attribute and reports success. Fix: At the start of write_ea(), fail with E2BIG if size > XATTR_SIZE_MAX, and with ENOSPC if it is exactly 65536, because EaValueLength can't hold that. [bigvalue.c]
@@ -226,7 +226,7 @@ Programs: `work/ntea/`
 
 ## winsup/cygwin/quotactl.cc
 
-Programs: `work/quotactl/`
+[Programs and details](../../prime/bugs/quotactl/bugs.md)
 
 - 241 (high): quotactl(Q_GETQUOTA) returns dqb_curspace in units of 1024 bytes, not in bytes as on Linux. Fix: Delete lines 240 and 241, so that dqb_curspace is QuotaUsed in bytes. [curspace.c]
 - 308 (medium): quotactl(Q_SETQUOTA) with limits of 0 blocks all writes, instead of removing the limits. Fix: Convert in both directions, for users (lines 233-238, 308-313) and for the default limits (lines 192-198, 271-276): 0 from the program becomes -1 for Windows, and -1 from Windows becomes 0. Go on accepting UINT64_MAX as "no limit", because existing Cygwin programs may use it. [zero.c]

@@ -4,7 +4,7 @@
 
 ## winsup/cygwin/libc/bsdlib.cc
 
-Programs: `work/libc-bsdlib/`
+[Programs and details](../../prime/bugs/libc-bsdlib/bugs.md)
 
 - 314 (medium): login() and logout() overwrite the utmp record of another session. Fix: In pututline() in syscalls.cc, don't use getutid() for the types INIT_PROCESS to DEAD_PROCESS. Look for the record with the same ut_line, and compare ut_id only if one of them has no ut_line and both have a ut_id. [login-id.c]
 - 87 (medium): login_tty() fails with EPERM if the terminal already is the session's controlling one. Fix: In fhandler_termios::ioctl() in fhandler/termios.cc, return 0 for TIOCSCTTY if the process is a session leader, myself->ctty is this terminal, and the terminal's session is myself->sid. Do that before the check that returns EPERM. [own-tty.c]
@@ -21,7 +21,7 @@ Programs: `work/libc-bsdlib/`
 
 ## winsup/cygwin/assert.cc
 
-Programs: `work/assert/`
+[Programs and details](../../prime/bugs/assert/bugs.md)
 
 - 36 (medium): `__assert_func()` overflows its stack buffer when it opens a message box. Fix: Add strlen (file) and strlen (func), if func isn't NULL, to the size of the buffer. To be safe with very long C++ names, limit the strings (%.Ns) and use a buffer of fixed size. [overflow.cc]
 - 34 (medium): Without a console, a failed assert() hangs in a message box instead of writing to stderr. Fix: Write the message to descriptor 2 whenever that is open, and only open the message box if there is neither a console nor an open descriptor 2, as in a GUI program started from Explorer. [daemon.c]
@@ -30,7 +30,7 @@ Programs: `work/assert/`
 
 ## winsup/cygwin/sysconf.cc
 
-Programs: `work/sysconf/`
+[Programs and details](../../prime/bugs/sysconf/bugs.md)
 
 - 948 (medium): sysinfo() returns a random freeswap if Windows has no page file. Fix: After a successful query, treat a returned length (sizeof_spi) of 0 as no page file, and leave totalswap and freeswap at 0. Also reported for fhandler/proc.cc:2286. [nopagefile.c]
 - 65 (medium): sysconf (`_SC_NPROCESSORS_ONLN`) is wrong if the processor groups differ in size. Fix: Loop over ActiveGroupCount and add up GroupInfo[i]. In miscfuncs.cc, `__get_cpus_per_group()` also takes the size of group 0 for all groups, which sched.cc relies on; it should use the largest group. Also in miscfuncs.cc. [nproc_groups.c]

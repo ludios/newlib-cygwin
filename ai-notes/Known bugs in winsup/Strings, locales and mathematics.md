@@ -4,7 +4,7 @@
 
 ## winsup/cygwin/strfuncs.cc
 
-Programs: `work/strfuncs/`
+[Programs and details](../../prime/bugs/strfuncs/bugs.md)
 
 - 1197 (high): `_sys_mbstowcs()` loops forever or returns garbage after an incomplete 4-byte UTF-8 sequence. Fix: Set got_high_surrogate = NULL before the `continue` at the end of that branch. A DLL with this change passes the program. [mbstowcsloop.c]
 - 460 (high): mbsnrtowci() mishandles invalid bytes, so fnmatch() fails for names that aren't valid UTF-8. Fix: Check for (size_t) -1 and (size_t) -2 before `bytes > 0`, so that the existing code for broken input is used. A DLL with this change passes fnmatch.c and grepinc.sh. Also reported for libc/fnmatch.c:98. [fnmatch.c]
@@ -24,7 +24,7 @@ Programs: `work/strfuncs/`
 
 ## winsup/cygwin/nlsfuncs.cc
 
-Programs: `work/nlsfuncs/`
+[Programs and details](../../prime/bugs/nlsfuncs/bugs.md)
 
 - 293 (high): strcoll() and strxfrm() set errno to EILSEQ for invalid bytes, so sort gives up. Fix: Save and restore errno in lc_mbstowcs(), e.g. with save_errno. strcoll_l() and strxfrm_l() then only set it if the Windows function fails. [errno.c]
 - 1666 (medium): All output of Windows programs in a pty is lost with LANG=cy_GB, ka_GE, kk_KZ or CP1125. Fix: Return CP_UTF8 at the end of `__eval_codepage_from_internal_charset()` if IsValidCodePage() refuses the code page, so that at least ASCII gets through. [winout.sh]
@@ -47,7 +47,7 @@ Programs: `work/nlsfuncs/`
 
 ## winsup/cygwin/regex/regcomp.c
 
-Programs: `work/regex-regcomp/`
+[Programs and details](../../prime/bugs/regex-regcomp/bugs.md)
 
 - 1611 (high): regcomp(): brackets such as [éa], [а-я ] and [^é] lose characters or their ^. Fix: Let singleton() return OUT if the set is inverted, or has ranges, classes, icase or more than one wide character. Return the ASCII character only if nwides is 0, and the wide one only if there is no ASCII character. FreeBSD's main has such a version. [singleton.c]
 - 1060 (high): regcomp() with REG_ICASE frees memory twice for letters like the Turkish ı. Fix: Call freeset(p, cs) before ordinary(p, ch), since ch is already a copy. If singleton() returns OUT for sets with icase, as in FreeBSD's main, this can't happen either. [icase.c]
@@ -63,7 +63,7 @@ Programs: `work/regex-regcomp/`
 
 ## winsup/cygwin/regex/engine.c
 
-Programs: `work/regex-engine/`
+[Programs and details](../../prime/bugs/regex-engine/bugs.md)
 
 - 879 (high): regexec() crashes, hangs or matches behind the string with `\>`, \b or \B after é. Fix: If MB_CUR_MAX > 1, go back one character with stepback() and decode it with XMBRTOWC() to get c, instead of reading `*(start` - 1). In a Linux build of this code, that gave the right results. [prevchar.c]
 - 793 (high): Alternatives, ? and {m,n} don't work in a regex with a back reference. Fix: Pass stopst instead of esub in that call, and skip O_CH in the first switch of backref(), as O_QUEST is. With this, random tests in a Linux build showed no more wrong matches. Also in newlib/libc/posix/engine.c. [altback.c]
@@ -80,7 +80,7 @@ Programs: `work/regex-engine/`
 
 ## winsup/cygwin/glob.cc
 
-Programs: `work/glob/`
+[Programs and details](../../prime/bugs/glob/bugs.md)
 
 - 503 (high): glob() crashes if a pattern contains "[]" or "[!]" without another "]". Fix: In the condition of the search loop, don't stop at a "]" in the first place: (`*qpatrbsrch` != RBRACKET || qpatrbsrch == qpatnext) && `*qpatrbsrch` != EOS. With this, a Linux build with ASan and UBSan had no error and gave glibc's results for 800,000 random patterns of brackets. [bracket.c]
 - 257 (high): glob() cuts off patterns after 8186 characters, and so long arguments from Windows programs. Fix: Allocate the pattern buffers in glob(), globexp2() and glob0() by the length of the pattern, and treat a path that is too long as no match. FreeBSD returns the original pattern instead, but then globify() in dcrt0.cc would have to remove the backslashes itself. Also reported for dcrt0.cc:267. [longarg.c]
@@ -101,14 +101,14 @@ Programs: `work/glob/`
 
 ## winsup/cygwin/glob_pattern_p.cc
 
-Programs: `work/glob_pattern_p/`
+[Programs and details](../../prime/bugs/glob_pattern_p/bugs.md)
 
 - 22 (medium): glob_pattern_p() ignores backslash quoting, so its second argument has no effect. Fix: After a backslash, also skip the character behind it, unless that is the terminating NUL: `if (*++pattern) pattern++;`. [quoted.c]
 - 17 (low): glob_pattern_p() treats a single unmatched '[' or ']' as a pattern. Fix: At an unquoted `[`, only set a flag and go on with the next character; at a `]`, return 1 only if the flag is set. Together with the fix for quoting, this gave the same results as glibc for all strings of up to 7 characters from `a\?*[]`. [bracket.c]
 
 ## winsup/cygwin/libc/fnmatch.c
 
-Programs: `work/libc-fnmatch/`
+[Programs and details](../../prime/bugs/libc-fnmatch/bugs.md)
 
 - 82 (medium): fnmatch() overflows the stack with long strings, so dash crashes in case. Fix: Use alloca() only for small sizes, e.g. up to 64 KB, and otherwise malloc() the buffer and free it before returning. (Tried.) [longstring.c]
 - 263 (medium): fnmatch(): [c], [a-z] and [[:alpha:]] take "ch" as one character in Czech, Hungarian etc. Fix: Start with a tlen of 1 instead of next_unicode_char(), compare the clen characters of each list element with the string, and set tlen to clen only if a longer [. .] element matches. The FNM_CASEFOLD loops must then fold clen and c2len characters, not tlen. (Tried.) Also reported for nlsfuncs.cc:1405. Also in glob.cc. [czech.c]
@@ -121,7 +121,7 @@ Programs: `work/libc-fnmatch/`
 
 ## winsup/cygwin/libc/strptime.cc
 
-Programs: `work/libc-strptime/`
+[Programs and details](../../prime/bugs/libc-strptime/bugs.md)
 
 - 787 (high): strptime() crashes on input that doesn't match %F, %D, %x or %c. Fix: Add `if (!bp) return NULL;` right after the while loop. A DLL with this change passed the program. [crash.c]
 - 299 (high): strptime() sets a wrong tm_wday for dates before 1970. Fix: Compute the weekday without a loop, as NetBSD does now: with y = year + 399, return (1 + 5 * (y % 4) + 4 * (y % 100) + 6 * (y % 400)) % 7. Also in newlib/libc/time/strptime.c. [wday.c]
@@ -135,7 +135,7 @@ Programs: `work/libc-strptime/`
 
 ## winsup/cygwin/libc/strfmon.c
 
-Programs: `work/libc-strfmon/`
+[Programs and details](../../prime/bugs/libc-strfmon/bugs.md)
 
 - 144 (high): strfmon() adds stray blanks to conversions that follow one with a field width. Fix: Set pad_size = 0 next to width = -1 at the start of each conversion, as FreeBSD does now. (Tried.) [width.c]
 - 332 (high): strfmon("%!n") loses the minus sign in locales such as nl_NL, de_CH and hi_IN. Fix: In both blocks, also write signstr if SUPRESS_CURR_SYMBOL is set and sign_posn is 4. `__calc_left_pad()` should then ignore the symbol and its blank if "!" is given, or "%!#5n" doesn't align in hi_IN. FreeBSD still has this bug. [minus.c]
@@ -150,7 +150,7 @@ Programs: `work/libc-strfmon/`
 
 ## winsup/cygwin/math/powl.c
 
-Programs: `work/math-powl/`
+[Programs and details](../../prime/bugs/math-powl/bugs.md)
 
 - 46 (high): powl() and all other long double arithmetic has only double precision in pthreads. Fix: Call fesetenv (FE_DFL_ENV) in pthread_wrapper() in winsup/cygwin/create_posix_thread.cc, before `_my_tls.init_thread()`. Tried. Better, let it set the environment of the thread that called pthread_create(), as on Linux. [thread.c]
 - 46 (medium): powl() with a fractional exponent is off by up to about 13000 ulp. Fix: In pow.def.h, calculate log2(x) as a sum of a high and a low part with a table, multiply both by y, and give exp2 the integer and the fraction separately, as glibc's sysdeps/x86_64/fpu/e_powl.S does. newlib/libm/ld80/e_powl.c isn't a good replacement: it keeps intermediate results in static variables, so it isn't safe with threads. [fraction.c]
@@ -160,7 +160,7 @@ Programs: `work/math-powl/`
 
 ## winsup/cygwin/math/expm1l.c
 
-Programs: `work/math-expm1l/`
+[Programs and details](../../prime/bugs/math-expm1l/bugs.md)
 
 - 46 (high): expm1l() returns x / ln(2) instead of e^x - 1 if 0 < |x| < ln(2). Fix: In winsup/cygwin/math/expm1.def.h line 68, write `__x86_64__` instead of `_x86_64__`. With a DLL changed like that, 20000 random arguments differed from glibc by at most 3 units in the last place. Commit a1f347c0d5b8 (April 2026, for aarch64) added the faulty #if. [small.c]
 - 46 (low): expm1l() doesn't raise FE_OVERFLOW when it overflows, and once not even ERANGE. Fix: In exp.def.h, compare with `x >= __FLT_MAXLOG`, and raise the flag by multiplying a volatile huge number with itself, as the fork already does in tgammal.c and nextafterl.c. Also in math/coshl.c, math/exp.def.h, math/sinhl.c. [overflow.c]
@@ -168,7 +168,7 @@ Programs: `work/math-expm1l/`
 
 ## winsup/cygwin/math/acoshl.c
 
-Programs: `work/math-acoshl/`
+[Programs and details](../../prime/bugs/math-acoshl/bugs.md)
 
 - 46 (medium): acoshl(INFINITY) returns NaN and sets errno to EDOM instead of returning infinity. Fix: In the FP_INFINITE branch of acosh.def.h, return x and don't set errno. mingw-w64, where the file is from, now returns INFINITY there, too. [infinity.c]
 - 46 (medium): acoshl(x) for x just above 1 has only 10 to 15 correct digits. Fix: Use t = x - 1 and return `__fast_log1pl` (t + `__fast_sqrtl` (t * (t + 2))), as FreeBSD does below 2. In a Linux copy of the code with 20000 random numbers per power of two, this was within 3 units of glibc's result for x - 1 from 2^-63 to 2^32. [near1.c]

@@ -1,0 +1,29 @@
+diff --git a/winsup/cygwin/fhandler/dev_disk.cc b/winsup/cygwin/fhandler/dev_disk.cc
+index 29af9de95..475703970 100644
+--- a/winsup/cygwin/fhandler/dev_disk.cc
++++ b/winsup/cygwin/fhandler/dev_disk.cc
+@@ -332,6 +332,24 @@ partition_to_label_or_uuid(bool uuid, const UNICODE_STRING *drive_uname,
+ 		     ffvi->VolumeSerialNumber & 0xffff);
+   else
+     {
++      /* TEST: take the labels from DD_LABELS, e.g. "0.1=DATA;1.1=DATA 2". */
++      const char *dd = getenv ("DD_LABELS");
++      if (dd)
++	{
++	  char key[32];
++	  __small_sprintf (key, "%u.%u=", (unsigned) wcstoul (drive_uname->Buffer + 8, nullptr, 10), part_num);
++	  const char *q = strstr (dd, key);
++	  if (!q)
++	    return false;
++	  q += strlen (key);
++	  int n = 0;
++	  while (q[n] && q[n] != ';')
++	    {
++	      ffvi->VolumeLabel[n] = (unsigned char) q[n];
++	      n++;
++	    }
++	  ffvi->VolumeLabelLength = n * sizeof (WCHAR);
++	}
+       /* Label is not null terminated. */
+       ffvi->VolumeLabel[ffvi->VolumeLabelLength / sizeof(WCHAR)] = L'\0';
+       int len = sanitize_label_string (ffvi->VolumeLabel);

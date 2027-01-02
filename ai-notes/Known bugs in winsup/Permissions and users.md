@@ -4,7 +4,7 @@
 
 ## winsup/cygwin/sec/acl.cc
 
-Programs: `work/sec-acl/`
+[Programs and details](../../prime/bugs/sec-acl/bugs.md)
 
 - 1134 (high): acl(GETACL) returns invalid ACLs without a mask after Windows programs added entries. Fix: Remember for the access and the default entries whether the NULL SID ACE had CYG_ACE_MASK_VALID. Collect class_perm and def_class_perm and make the CLASS_OBJ entries if it had not, instead of if !new_style. (Tried.) Also reported for sec/posixacl.cc:598. [nomask.c]
 - 1240 (high): acl(GETACLCNT) returns a wrong count, and acl_extended_file() says 0 for extended ACLs. Fix: Move the searchace() that sets pos to the number of used entries out of the "if (aclbufp)" block. Also reported for fhandler/disk_file.cc:1060, sec/posixacl.cc:1048. [aclcount.c]
@@ -23,7 +23,7 @@ Programs: `work/sec-acl/`
 
 ## winsup/cygwin/sec/posixacl.cc
 
-Programs: `work/sec-posixacl/`
+[Programs and details](../../prime/bugs/sec-posixacl/bugs.md)
 
 - 189 (high): acl_delete_entry() doesn't count deleted entries, so most later calls give wrong results. Fix: Add ++acl_p->deleted in acl_delete_entry(). acl_equiv_mode() also has to skip deleted entries instead of testing acl->count != 3. [delentry.c]
 - 598 (medium): acl_get_fd() returns the ACL of another file if the permissions can't be read. Fix: Make cnt, cnt_from_file and access_cnt int in fhandler_disk_file::acl_get() and acl_set(). [getfail.c]
@@ -42,7 +42,7 @@ Programs: `work/sec-posixacl/`
 
 ## winsup/cygwin/sec/base.cc
 
-Programs: `work/sec-base/`
+[Programs and details](../../prime/bugs/sec-base/bugs.md)
 
 - 487 (high): New files in Windows-made directories get mode 0604 instead of 0644 (set_created_file_access). Fix: In get_posix_access() in sec/acl.cc, move the "if (just_created)" block to right after the loops that merge permissions, before the CLASS_OBJ entry is made. With a changed DLL, this gave 0644 and 0755. [umaskmask.c]
 - 649 (medium): rm on a terminal can't remove a running program, because access(W_OK) fails with EBUSY. Fix: Return 0 if the status is STATUS_SHARING_VIOLATION, because NTFS checks the permissions first. With a changed DLL, this worked, and a running program with mode 0555 still gave EACCES. [busyexe.c]
@@ -54,7 +54,7 @@ Programs: `work/sec-base/`
 
 ## winsup/cygwin/uinfo.cc
 
-Programs: `work/uinfo/`
+[Programs and details](../../prime/bugs/uinfo/bugs.md)
 
 - 332 (high): cuserid() writes names of more than 8 bytes beyond a buffer of L_cuserid bytes. Fix: Copy with strlcpy (src, login, L_cuserid), and store an empty string if getlogin() returns NULL. [cuserid.c]
 - 578 (medium): A process dies with a fatal error after looking up about 11560 users or 14028 groups. Fix: Let the Cygwin heap allocate larger blocks (NBUCKETS and bucket_val in mm/cygheap.cc), or empty this cache instead of aborting when crealloc() fails. [bigcache.c]

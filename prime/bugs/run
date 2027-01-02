@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Usage: [T=SECONDS] [CC_ARGS="..."] [ADMIN=1] ./run DIRECTORY/PROGRAM.c [ARGUMENT]...
+#        [T=SECONDS] [ADMIN=1] ./run DIRECTORY/SCRIPT.sh
+#        [T=SECONDS] [ADMIN=1] ./run -c 'SCRIPT'
+#        ./run -p FILE...
+#
+# Runs a program that shows a bug, or a bash script, on Windows, for at most T
+# seconds (default: 30). Then it ends everything that they have left behind.
+# CC_ARGS are more arguments for gcc, e.g. -lntdll. With ADMIN=1, the program
+# runs elevated, if Windows doesn't ask for that. -p only copies files there.
+#
+# It uses the Cygwin of ./test-dll, and the DLL that ./test-dll has put there
+# last. TEST_SSH and TEST_ROOT choose another one, as they do for ./test-dll.
+# The programs are compiled with the headers and the library of ./build-dll, so
+# run both of these first, e.g.: ./build-dll && ./test-dll libc
+
+set -euo pipefail
+bugs=$(dirname "$(readlink -f "$0")")
+repository=${bugs%/prime/bugs}
+build=${XDG_CACHE_HOME:-$HOME/.cache}/newlib-cygwin-build/${repository//\//%}
+read -ra ssh <<< "${TEST_SSH:--F $HOME/vm/winvm/ssh_config winvm}"
+windows_root=${TEST_ROOT:-C:\\Temp\\cygwin-test}
+root=/cygdrive/c/$(tr '\\' / <<< "${windows_root:3}")
+seconds=${T:-30}
+
+upload () {
+	local name=${1##*/}
+	ssh "${ssh[@]}" "mkdir -p $root/test && cd $root/test && rm -f '$name' && cat > '$name' && chmod +x '$name'" < "$1"
+}
+
+# Run the script from stdin. cmd.exe starts bash, because two programs with
+# different DLLs don't work together as parent and child.
+run_script () {
+	local id=script$$ bash="$windows_root\\bin\\bash.exe" run status=0
+	{ echo 'export PATH=/usr/local/bin:/bin:/usr/sbin:/sbin TMPDIR=/tmp TEMP=/tmp TMP=/tmp; cd /test'
+	  [[ -z ${ADMIN:-} ]] || echo "exec > /tmp/$id.out 2>&1"
+	  cat; } | ssh "${ssh[@]}" "cat > $root/tmp/$id"
+	if [[ -n ${ADMIN:-} ]]; then
+		run="powershell -NoProfile -Command \"(Start-Process -PassThru -WindowStyle Hidden -Verb RunAs '$bash' /tmp/$id).WaitForExit($seconds * 1000)\" > /dev/null"
+	else
+		run="timeout -k 1 $seconds cmd.exe /c '$bash /tmp/$id'"
+	fi
+	# ssh also waits for the processes that are left, because they have its output.
+	ssh -n "${ssh[@]}" "$run < /dev/null; status=\$?
+		powershell -NoProfile -Command 'Get-Process | Where-Object Path -Like \"$windows_root\\*\" | Stop-Process -Force'
+		cat $root/tmp/$id.out 2>/dev/null; rm -f $root/tmp/$id*; exit \$status" || status=$?
+	echo "exit status: $status"
+	return $status
+}
+
+if [[ $1 == -p ]]; then
+	shift
+	for file; do upload "$file"; done
+elif [[ $1 == -c ]]; then
+	run_script <<< "$2"
+elif [[ $1 == *.sh ]]; then
+	# The Python programs are for the scripts.
+	for file in "$(dirname "$1")"/*.py; do [[ ! -e $file ]] || upload "$file"; done
+	run_script < "$1"
+else
+	source=$(readlink -f "$1"); shift
+	name=$(basename "${source%.*}")
+	command=(x86_64-pc-cygwin-gcc -std=gnu17)
+	[[ $source == *.c ]] || command=(x86_64-pc-cygwin-g++ -std=gnu++17)
+	command+=(-w -g -O1 -D_GNU_SOURCE -fno-builtin
+		-isystem /src/winsup/cygwin/include
+		-isystem /build/x86_64-pc-cygwin/newlib/targ-include
+		-isystem /src/newlib/libc/include
+		-L/build/x86_64-pc-cygwin/winsup/cygwin)
+	library=
+	if [[ $source == */*ltp-*/* ]]; then
+		# These are about the tests in winsup/testsuite, which need its library.
+		libltp=/src/winsup/testsuite/libltp
+		command+=(-I$libltp/include -I$libltp/../winsup.api/ltp)
+		library="(cd /tmp && ${command[*]} -c $libltp/lib/*.c && x86_64-pc-cygwin-ar rcs ltp.a *.o) &&"
+		CC_ARGS="/tmp/ltp.a ${CC_ARGS:-}"
+	fi
+	command+=(-I/src/prime/tests)
+	mkdir -p "$build/bugs"
+	output=$build/bugs/$name.exe
+	docker run --rm -v "$repository:/src" -v "$build:/build" -v "$(dirname "$source"):/program" -w /program \
+		newlib-cygwin-build sh -c "$library ${command[*]} $name.${source##*.} ${CC_ARGS:-} -o /build/bugs/$name.exe"
+	upload "$output"
+	printf -v command '%q ' "./$name" "$@"
+	run_script <<< "$command"
+fi

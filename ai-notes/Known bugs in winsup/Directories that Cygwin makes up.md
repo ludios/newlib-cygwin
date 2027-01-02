@@ -4,7 +4,7 @@
 
 ## winsup/cygwin/fhandler/virtual.cc
 
-Programs: `work/fhandler-virtual/`
+[Programs and details](../../prime/bugs/fhandler-virtual/bugs.md)
 
 - 135 (medium): lseek() on /proc files accepts negative offsets; read() then returns memory before the buffer. Fix: Compute the new offset in a local variable; if it is negative, fail with EINVAL and leave position alone. Also in fhandler/mqueue.cc. [seekneg.c]
 - 130 (medium): lseek() on a directory of /proc fails without errno, and crashes for `/proc/registry/HKEY_*`. Fix: Only call fill_filebuf() if !pc.isdir () (not diropen, which fhandler_procsys::open() doesn't set). With that in a changed DLL, all these cases worked. Also reported for fhandler/process.cc:361, fhandler/dev_disk.cc:911. [seekdir_fd.c]
@@ -23,7 +23,7 @@ Programs: `work/fhandler-virtual/`
 
 ## winsup/cygwin/fhandler/proc.cc
 
-Programs: `work/fhandler-proc/`
+[Programs and details](../../prime/bugs/fhandler-proc/bugs.md)
 
 - 902 (high): /proc/cpuinfo overflows a 32 KB buffer with many CPUs; the process dies soon after. Fix: Use a malloc'ed buffer that grows before each CPU if fewer than about 4 KB are left, as the `__aarch64__` branch of the same function does (its margin of 1024 bytes would be too small here). [manycpus.c]
 - 922 (medium): Reading /proc/cpuinfo removes the process's CPU affinity. Fix: Ask GetProcessAffinityMask() first, and only move the thread to CPUs in that mask. For the others, stay on the current CPU, print no error, and don't restore an orig_group_affinity that was never set. [affinity.c]
@@ -41,7 +41,7 @@ Programs: `work/fhandler-proc/`
 
 ## winsup/cygwin/fhandler/process.cc
 
-Programs: `work/fhandler-process/`
+[Programs and details](../../prime/bugs/fhandler-process/bugs.md)
 
 - 417 (high): stat ("/proc/PID/fd/N/x") frees a buffer twice if N isn't a directory. Fix: Set destbuf = NULL after the cfree() in the ENOTDIR case, and for safety also after the one at line 388. With that, the program works. [fd_trailing.c]
 - 648 (medium): Reading /proc/PID/maps hangs, unkillably, while a debugger has stopped PID. Fix: In the constructor of heap_info, return early if the target is being debugged (NtQueryInformationProcess() with ProcessDebugPort). Only the "[win heap N]" labels are then missing. [maps_debugged.sh]
@@ -60,7 +60,7 @@ Programs: `work/fhandler-process/`
 
 ## winsup/cygwin/fhandler/procsys.cc
 
-Programs: `work/fhandler-procsys/`
+[Programs and details](../../prime/bugs/fhandler-procsys/bugs.md)
 
 - 199 (medium): Below /proc/sys, symlinks on a real disk, and everything behind them, look like character devices. Fix: In exists(), also return virt_fsfile for STATUS_IO_REPARSE_TAG_NOT_HANDLED, STATUS_BAD_NETWORK_PATH and STATUS_BAD_NETWORK_NAME, so that path_conv looks at the file as usual. With a DLL changed like this, all cases worked. [reparse.c]
 - 109 (medium): stat() on a named pipe below /proc/sys connects to the pipe's server and takes its instance. Fix: Before NtOpenFile(), recognize paths below \Device\NamedPipe\ and look up the name there with NtQueryDirectoryFile() (the directory can be listed) instead of opening the pipe. Return virt_pipe if it is found. [pipe_stat.c]
@@ -80,7 +80,7 @@ Programs: `work/fhandler-procsys/`
 
 ## winsup/cygwin/fhandler/registry.cc
 
-Programs: `work/fhandler-registry/`
+[Programs and details](../../prime/bugs/fhandler-registry/bugs.md)
 
 - 29 (high): readdir() leaves out registry values 2048 to 4095 of a key. Fix: Make `__d_position` a plain counter, and keep the number of subkeys (or the value index and the flag) in the object behind `__d_internal`, next to the hash table. telldir() then returns the whole position. [manyvalues.c]
 - 819 (medium): After fork(), a descriptor of HKEY_CURRENT_USER has a foreign handle in the child; close() closes other files. Fix: In the branch for root keys, call set_close_on_exec (!!(flags & O_CLOEXEC)) after set_handle() if the handle is a real one, as the branch for other keys does. [forkroot.c]
@@ -103,7 +103,7 @@ Programs: `work/fhandler-registry/`
 
 ## winsup/cygwin/fhandler/dev.cc
 
-Programs: `work/fhandler-dev/`
+[Programs and details](../../prime/bugs/fhandler-dev/bugs.md)
 
 - 271 (medium): rewinddir(), seekdir() and lseek() on /dev lose all disks (sda, sda1 ...). Fix: Set drive = part = 0 in rewinddir(), and in opendir() next to the assignment of devidx at its end, instead of only in the branch for a missing /dev. (Tried.) [rewinddir.c]
 - 229 (medium): readdir() on /dev writes 29 or more wchar_t into a buffer of 17. Fix: Declare it as WCHAR buf[sizeof (`L"\\Device\\Harddisk127\\Partition63"`) / sizeof (WCHAR)]. The similar buffer of char in device::parse() in devices.in has 33 bytes and needs at most 32, so it is just large enough. [overflow.sh]
@@ -115,7 +115,7 @@ Programs: `work/fhandler-dev/`
 
 ## winsup/cygwin/fhandler/dev_disk.cc
 
-Programs: `work/fhandler-dev_disk/`
+[Programs and details](../../prime/bugs/fhandler-dev_disk/bugs.md)
 
 - 293 (high): /dev/disk/by-uuid: query fails on a busy NTFS volume, then Windows writes to dead stack memory. Fix: Open the volume with READ_CONTROL | SYNCHRONIZE and FILE_SYNCHRONOUS_IO_NONALERT. With that, 0 of 11760 listings were wrong. Also in fhandler/disk_file.cc. [uuid.c]
 - 500 (medium): Each lookup or opendir() below `/dev/disk/by-*` leaks a handle per additional disk. Fix: Close devhdl (and set it to nullptr) in the inner loop, before NtOpenFile() for the next disk. With that, the program reports no leaked handles. [handleleak.c]
@@ -129,7 +129,7 @@ Programs: `work/fhandler-dev_disk/`
 
 ## winsup/cygwin/fhandler/netdrive.cc
 
-Programs: `work/fhandler-netdrive/`
+[Programs and details](../../prime/bugs/fhandler-netdrive/bugs.md)
 
 - 628 (high): A failed opendir() of a netdrive directory leaves an open descriptor whose fhandler is freed. Fix: Collect the entries into a dir_cache first, and call fhandler_virtual::opendir() only if that worked. Or, on failure with fd < 0, close the fhandler and release `dir->__d_fd` from the table; in both cases, delete the dir_cache. [leak.c]
 - 627 (medium): opendir("//") crashes if the descriptor table is full or the path is too long. Fix: Return NULL if fhandler_virtual::opendir() returned NULL, before setting `dir->__handle`. [emfile.c]

@@ -4,7 +4,7 @@
 
 ## winsup/cygwin/mm/mmap.cc
 
-Programs: `work/mm-mmap/`
+[Programs and details](../../prime/bugs/mm-mmap/bugs.md)
 
 - 482 (high): mmap() and calloc() return memory with old data; new shared memory may still belong to a child. Fix: For private anonymous mappings, decommit the pages in unmap_pages() and commit them again in map_pages() (with MAP_FIXED, decommit first), and decommit them in the child in fixup_mmaps_after_fork(), too; never reuse pages of shared mappings. Tried in a changed DLL and it works; it also frees the memory, which now stays committed until the whole mapping is gone. [recycle.c]
 - 789 (high): Access to MAP_NORESERVE memory hangs instead of raising SIGSEGV, and mprotect(PROT_READ) is not enforced. Fix: Return MMAP_NONE if the page isn't set in page_map, if the mapping is PROT_NONE, or if the page is already committed and its protection forbids the access; and reuse pages of a MAP_NORESERVE mapping only if the protection is the same. Tried in a changed DLL: all four cases are right then. [noreserveprot.c]
@@ -32,7 +32,7 @@ Programs: `work/mm-mmap/`
 
 ## winsup/cygwin/dll_init.cc
 
-Programs: `work/dll_init/`
+[Programs and details](../../prime/bugs/dll_init/bugs.md)
 
 - 863 (high): fork() loads LD_PRELOAD into the child as a linked DLL; nested forks then fail. Fix: Remove the call of ld_preload() from frok::child() in fork.cc: load_after_fork() already reloads whatever was really preloaded. The program prints ok with a DLL changed this way. [preload.c]
 - 313 (high): fork() while another thread is in dlopen() or dlclose() fails or hangs. Fix: In dofork() (fork.cc), hold dlls.guard() in the parent from before topsort() until grouped.parent() has returned; make dll_list::protect NO_COPY; and in alloc() take the guard before filling the buffer. With these changes, 0 of 9000 fork()s failed or hung. [race.c]
@@ -49,7 +49,7 @@ Programs: `work/dll_init/`
 
 ## winsup/cygwin/dlfcn.cc
 
-Programs: `work/dlfcn/`
+[Programs and details](../../prime/bugs/dlfcn/bugs.md)
 
 - 331 (high): dlsym(RTLD_DEFAULT) returns functions of ntdll.dll and KERNELBASE.dll instead of those of cygwin1.dll. Fix: Go through the modules twice: first only those that dlls.find (module, true) knows (the program, cygwin1.dll and other Cygwin DLLs), then all of them. (Tried.) [default_ntdll.c]
 - 296 (high): dlopen() of a second Windows DLL with the same file name kills the process. Fix: In dll_list::alloc() in dll_init.cc, look up DLL_NATIVE by its handle (find (h, true)) instead of find_by_modname(). (Tried.) Also reported for dll_init.cc:321. [same_name.c]

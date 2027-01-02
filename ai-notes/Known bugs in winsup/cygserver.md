@@ -4,13 +4,13 @@
 
 ## winsup/cygserver/process.cc
 
-Programs: `work/cygserver-process/`
+[Programs and details](../../prime/bugs/cygserver-process/bugs.md)
 
 - 325 (medium): With more than 62 processes, cygserver doesn't notice that most of them have ended. Fix: Declare an array pcache_wait_t p[5] before the loop, next to main_wait_array, and give each thread the address of its own element. [cache.c]
 
 ## winsup/cygserver/sysv_msg.cc
 
-Programs: `work/cygserver-sysv_msg/`
+[Programs and details](../../prime/bugs/cygserver-sysv_msg/bugs.md)
 
 - 1195 (high): msgrcv() returns 4294967295 instead of -1 for every error, and doesn't set errno. Fix: In the constructor of class thread in cygserver_ipc.h, assign a 64-bit value: td_retval[0] = td_retval[1] = (ssize_t) (`_init_m1` ? -1 : 0). [rcverr.c]
 - 1021 (high): msgrcv() with a negative type returns the oldest matching message, not the lowest type. Fix: If msgtyp < 0, first go through the whole queue for the lowest type that is at most |msgtyp| (taking LONG_MAX for LONG_MIN), then remove the first message of exactly that type. [negtype.c]
@@ -26,7 +26,7 @@ Programs: `work/cygserver-sysv_msg/`
 
 ## winsup/cygserver/sysv_sem.cc
 
-Programs: `work/cygserver-sysv_sem/`
+[Programs and details](../../prime/bugs/cygserver-sysv_sem/bugs.md)
 
 - 1193 (high): SEM_UNDO is ignored if the process itself never called semget(), e.g. in a fork() child. Fix: Call ipcexit_creat_hookthread (td) in semop(), too, if do_undos is set, before the undo entries are added. Keep two threads of one process from creating two hook threads at once (semget() holds Giant for that). [undo.c]
 - 1286 (medium): exec() after semop() with SEM_UNDO gives the semaphore back while the program still runs. Fix: When a Windows process ends, check whether its Cygwin PID lives on with another Windows PID. If so, set un_proc to the new one and watch that process (ipcexit_hookthread() in bsd_helper.cc) instead of applying the undo. [exec.c]
@@ -37,7 +37,7 @@ Programs: `work/cygserver-sysv_sem/`
 
 ## winsup/cygwin/shm.cc
 
-Programs: `work/shm/`
+[Programs and details](../../prime/bugs/shm/bugs.md)
 
 - 225 (medium): shmat() ignores the address that it is given. Fix: Use attach_va as the base address if it isn't NULL, and only call mmap_alloc.alloc() otherwise. If the mapping fails at the given address, return EINVAL. [shmaddr.c]
 - 225 (medium): shmat() fails with EINVAL if several threads call it at the same time. Fix: Hold the lock of the lists (SLIST_LOCK) around mmap_alloc.alloc() and NtMapViewOfSection(), and try again with a new address after STATUS_CONFLICTING_ADDRESSES, because mmap() in another thread can take the address, too. [threads.c]

@@ -4,7 +4,7 @@
 
 ## winsup/cygwin/fhandler/dsp.cc
 
-Programs: `work/fhandler-dsp/`
+[Programs and details](../../prime/bugs/fhandler-dsp/bugs.md)
 
 - 668 (high): write() on /dev/dsp plays AFMT_S8, AFMT_S16_BE and `AFMT_U16_*` without converting the samples. Fix: In `_write()`, if parsewav() didn't find a WAV header, call `audio_out_->setconvert` (`audioformat_`), or pass `audioformat_` to parsewav() as the default. [outformat.c]
 - 680 (high): WAV data with an unknown size, e.g. from ffmpeg through a pipe, is played as noise. Fix: Don't use the RIFF size at all: the end of the buffer already limits the loop over the chunks. [wavsize.c]
@@ -27,7 +27,7 @@ Programs: `work/fhandler-dsp/`
 
 ## winsup/cygwin/fhandler/mixer.cc
 
-Programs: `work/fhandler-mixer/`
+[Programs and details](../../prime/bugs/fhandler-mixer/bugs.md)
 
 - 136 (medium): Repeated volume ioctls on /dev/mixer sometimes crash the program inside waveOutGetDevCaps(). Fix: Call CoIncrementMTAUsage() (combase.dll) once per process, also in a forked child, before the first of these calls. Or ask for the device's capabilities only once per process instead of in every ioctl, which I have not tested. [fade.c]
 - 37 (medium): open("/dev/mixer") succeeds on a machine without a sound device. Fix: Initialize ret with 0 instead of -1, as fhandler_dev_dsp::open() does. With that, the program prints ok. [nodevice.c]
@@ -38,7 +38,7 @@ Programs: `work/fhandler-mixer/`
 
 ## winsup/cygwin/fhandler/serial.cc
 
-Programs: `work/fhandler-serial/`
+[Programs and details](../../prime/bugs/fhandler-serial/bugs.md)
 
 - 101 (high): Leaving read() or write() with siglongjmp() lets Windows overwrite the program's stack later. Fix: Wait with cw_cancel | cw_sig_eintr, cancel the I/O and wait for GetOverlappedResult(), and only then call `_my_tls.call_signal_handler()`. Tried in a changed DLL, and it works for both functions. [longjmp.c]
 - 147 (high): read() doesn't return when a signal arrives, or returns 0 and loses input. Fix: After a signal, treat ERROR_OPERATION_ABORTED as 0 bytes, and return tot or EINTR; after another abort, read again. To lose no data, always set port timeouts that end ReadFile() at the first byte (MAXDWORD, MAXDWORD, MAXDWORD - 1), and do VTIME with the timeout of cygwait(). (Tried.) [eintr.c]

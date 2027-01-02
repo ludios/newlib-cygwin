@@ -4,7 +4,7 @@
 
 ## winsup/cygwin/exceptions.cc
 
-Programs: `work/exceptions/`
+[Programs and details](../../prime/bugs/exceptions/bugs.md)
 
 - 1038 (high): A process that computes dies with STATUS_SINGLE_STEP when a signal arrives. Fix: Take upstream's commits 8572af96b79c, 10abd229e341, 6820ea1032db and 1c1a31a470b0 (permanent vectored handlers that finish the delivery in the thread itself), and 1dfe9f03d4b5, which the first one needs. (Fixed upstream.) [step_fault.c]
 - 663 (high): SIGSEGV handler isn't called for faults in Cygwin functions, their callbacks and signal handlers. Fix: In scripts/gendef, give `_sigbe` and sigdelayed a .seh_handler that names exception::handle, with @except. Tried in a changed DLL: all cases of the program were ok. [handler_missed.c]
@@ -38,7 +38,7 @@ Programs: `work/exceptions/`
 
 ## winsup/cygwin/signal.cc
 
-Programs: `work/signal/`
+[Programs and details](../../prime/bugs/signal/bugs.md)
 
 - 712 (high): sigwait() in the main thread hangs on any other signal; not even SIGKILL ends the process. Fix: Call `_my_tls.call_signal_handler` () in the loop of sigwait() before waiting again. Tried with a changed DLL: signals, handlers and SIGTSTP/SIGCONT then work (sigwait_stop.c, sigwait_eintr.c). [sigwait_term.c]
 - 631 (high): sigwait(), sigwaitinfo() and sigtimedwait() swallow SIGKILL and SIGSTOP if the set contains them. Fix: Compare the signal with a local copy of the set from which SIGKILL and SIGSTOP have been removed. The fix of the sigwait() loop is needed, too, or the process hangs instead. [sigwait_kill.c]
@@ -69,7 +69,7 @@ Programs: `work/signal/`
 
 ## winsup/cygwin/sigproc.cc
 
-Programs: `work/sigproc/`
+[Programs and details](../../prime/bugs/sigproc/bugs.md)
 
 - 1648 (high): A blocked pending signal with an SA_SIGINFO handler holds back all later signals. Fix: Don't break out of the loop. Go on with the queue, and only skip later packets with the same signal number (and the same target thread) as one that couldn't be delivered. [blockedfirst.c]
 - 308 (high): waitpid() misses a signal that arrives just before it waits; even SIGKILL fails then. Fix: In PROC_WAIT, set clearing = `!!_my_tls.current_sig` instead of false, after linking the waiter and under the lock. Tried: 3 runs of 20 s were ok, and also the run with the Sleep(). [waitrace.c]
@@ -95,7 +95,7 @@ Programs: `work/sigproc/`
 
 ## winsup/cygwin/pinfo.cc
 
-Programs: `work/pinfo/`
+[Programs and details](../../prime/bugs/pinfo/bugs.md)
 
 - 1286 (high): SIGCHLD handlers get a wrong si_status: the raw wait status, or 0 for stopped children. Fix: Set si_status to WEXITSTATUS (vchild->exitcode) if WIFEXITED, else to WTERMSIG (vchild->exitcode), and to buf (the signal) when the child stops. (Tried.) [sistatus.c]
 - 585 (medium): open() of a terminal by a process that isn't a session leader sets its session to 0. Fix: Add "&& (sid == pid || tc.getsid ())" to the condition in line 536, so that only a session leader can take a terminal that has no session. (Tried.) [sidzero.c]
@@ -111,7 +111,7 @@ Programs: `work/pinfo/`
 
 ## winsup/cygwin/spawn.cc
 
-Programs: `work/spawn/`
+[Programs and details](../../prime/bugs/spawn/bugs.md)
 
 - 549 (high): Starting processes in two threads at once mixes up the pipes that waitpid() relies on. Fix: Hold one lock in worker() from before set() until after postfork(), or until CreateProcess() for an exec. A DLL with such a lock passed race.c three times and 60 rounds of execlost.c. fork() should take the same lock. [race.c]
 - 341 (medium): exec() overflows a cygheap block if another thread starts a child; the new program crashes. Fix: In child_info_spawn::record_children() (sigproc.cc), which runs with the lock held, enlarge moreinfo with crealloc_abort() to the current number of children before filling it. A DLL with this change had no crash in 75 rounds. [execcrash.c]
@@ -135,7 +135,7 @@ Programs: `work/spawn/`
 
 ## winsup/cygwin/dcrt0.cc
 
-Programs: `work/dcrt0/`
+[Programs and details](../../prime/bugs/dcrt0/bugs.md)
 
 - 223 (high): globify() overflows a stack buffer for an unquoted DOS path with a wildcard. Fix: Make room for the doubled backslashes, e.g. always allocate (dos_spec + 2) * strlen (word) + 1 bytes, or set n also if dos_spec is set. [dospath.c]
 - 319 (high): build_argv() doesn't understand `\"` outside of quotes, so arguments from Windows programs get mangled. Fix: Let build_argv() and quoted() treat a backslash before a double quote as Windows' own parser does, also outside of quotes and if winshell is false, and let globify() turn it into a plain quote. Only space and tab should separate arguments outside of @files. [quotes.c]
@@ -156,7 +156,7 @@ Programs: `work/dcrt0/`
 
 ## winsup/cygwin/posix_timer.cc
 
-Programs: `work/posix_timer/`
+[Programs and details](../../prime/bugs/posix_timer/bugs.md)
 
 - 171 (high): Interval timer silently stops forever once one of its queued signals is discarded. Fix: In sigproc.cc, call disarm_overrun_event() of the timer whenever pending_signals::add() or pending_signals::clear() discards a packet with SI_TIMER. Together with sending the signal outside of srwlock (see the deadlock below), this made all three programs print ok with a changed DLL. Also reported for signal.cc:460. [twotimers.c]
 - 544 (high): Signal still pending after timer_delete() makes the DLL use the freed timer. Fix: Keep a list of the living timers under a global lock, and let the three callers of disarm_overrun_event() look up si_tid in it first, holding the lock during the call. Or remove the timer's packets from the signal queue and from each thread's infodata in timer_delete(). Also reported for signal.cc:640. [deletepending.c]
@@ -176,7 +176,7 @@ Programs: `work/posix_timer/`
 
 ## winsup/cygwin/sched.cc
 
-Programs: `work/sched/`
+[Programs and details](../../prime/bugs/sched/bugs.md)
 
 - 466 (medium): With more than 64 CPUs, all affinity functions mix up the CPUs of different processor groups. Fix: Use NBBY * sizeof (`__cpu_mask`) for wordsize in getgroup() and setgroup(). After that, `__sched_getaffinity_sys()` also needs the real number of CPUs of each group (GetActiveProcessorCount), as its fullmask claims 128 CPUs for groups of 64 + 32. [groups.c]
 - 684 (medium): sched_setaffinity() always fails on Windows 11 with more than one processor group. Fix: If there are several groups, also call SetProcessAffinityMask() if the wanted group is the primary group of the process. For another group, call SetThreadGroupAffinity() for each thread, and only fail if Windows refuses. [setgroups.c]

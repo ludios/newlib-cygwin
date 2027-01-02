@@ -25,7 +25,7 @@ The number after a file is that of its bugs. If a bug was found in several files
 
 An entry looks like `- LINE (severity): what goes wrong. Fix: an idea. [PROGRAM]`. The fixes that somebody tried in a changed DLL say so, e.g. with "(Tried.)". The others are only ideas. Each agent chose the severities for its own file, so they aren't comparable between files.
 
-63 more bugs might let somebody attack others: another user, a server or client on the network, or a DNS server. They are in `ai-notes/Security bugs in winsup.md`, only on the machine where the agents ran, because this repository is public and nobody has told Cygwin yet.
+63 more bugs might let somebody attack others: another user, a server or client on the network, or a DNS server. [Security bugs in winsup](Security%20bugs%20in%20winsup.md) lists them. Upstream has them, too, and hasn't been told, because Cygwin has no address for such reports.
 
 ## How sure this is
 
@@ -37,9 +37,7 @@ An entry looks like `- LINE (severity): what goes wrong. Fix: an idea. [PROGRAM]
 
 ## The programs and the details
 
-`~/.cache/winsup-bugs` on xclank isn't in the repository. `all-bugs.md` has the cause, an example, the command and its output for each bug, and what the agents checked and found to be right. To find a bug there, search for the name of its program. `BRIEF.md` explains the tools: `./xrun signal work/signal/PROGRAM.c` compiles a program and runs it on Windows in about 4 s, `xdll` tries out a changed DLL, and `rerun.py` runs all programs again in 7 minutes.
-
-These need the VM `winvm-bugs` (`~/vm/winvm-bugs/code/w start`) and the Docker container `winsup-bugs` (`docker start winsup-bugs`), both on aclank.
+They are in [prime/bugs](../prime/bugs/README.md), in a directory for each source file. `bugs.md` there has the cause, an example, the command and its output for each bug, and what the agents checked and found to be right. `./run signal/PROGRAM.c` runs a program on Windows.
 
 ## Worth fixing first
 
@@ -103,4 +101,4 @@ In `main` at c49a076dbcae:
 - mm/cygheap.cc:116: blocks of up to 32 bytes have bucket number 0, which looks like a null `ptr`, so they aren't freed after `exec()`. Only read.
 - mm/heap.cc:138: if the heap has grown beyond its first 512 MB, a forked child reserves more than `max` says, so its next `sbrk()` beyond `max` fails. `malloc()` then uses `mmap()`. Only read.
 - net.cc:225: `find_winsock_errno()` lacks a `return` before `geterrno_from_win_error()`. No call was found that shows it.
-- After Windows has ended a program with 0xC0000409, bash sees the exit status 0 (`work/fhandler-mixer/ff.c`). Nobody has looked for the cause.
+- After Windows has ended a program with 0xC0000409, bash sees the exit status 0 (`prime/bugs/fhandler-mixer/ff.c`). Nobody has looked for the cause.

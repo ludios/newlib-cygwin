@@ -1,0 +1,9 @@
+375a376,378
+>   /* pretend that Windows chose the NFS provider */
+>   if (ndi->provider == 0 && !wcscasecmp (srv_name, L"\\\\localhost"))
+>     net_type = WNNC_NET_MS_NFS;
+517,518c520
+<       && WNetGetProviderNameW (WNNC_NET_MS_NFS, provider, (size = 256, &size))
+< 	 == NO_ERROR)
+---
+>       )	/* pretend that the NFS client is installed */

@@ -4,7 +4,7 @@
 
 ## winsup/cygwin/thread.cc
 
-Programs: `work/thread/`
+[Programs and details](../../prime/bugs/thread/bugs.md)
 
 - 1848 (high): pthread_mutex_timedlock() timing out during an unlock lets two threads own the mutex. Fix: After a timeout, give up only with a compare-and-exchange from n to n - 1 while lock_counter > 1. If it is 1, the owner has already unlocked the mutex for this thread, so wait for the event and take the mutex. (Tried in a changed DLL: no failure in 1258 rounds.) Also reported for libc/mtx.c:87. [timedlock.c]
 - 2444 (high): Two threads' first use of a PTHREAD_RWLOCK_INITIALIZER lock creates two locks. Fix: When called for a static initializer, check is_initializer (rwlock) again after taking rwlock_initialization_lock, and do nothing if it isn't one anymore. (Tried in a changed DLL: 0 of 5000.) [rwinit.c]
@@ -46,7 +46,7 @@ Programs: `work/thread/`
 
 ## winsup/cygwin/libc/mtx.c
 
-Programs: `work/libc-mtx/`
+[Programs and details](../../prime/bugs/libc-mtx/bugs.md)
 
 - 65 (medium): mtx_init() leaks its mutex attribute object, 32 bytes per call. Fix: Call pthread_mutexattr_destroy(&attr) after pthread_mutex_init(), also if settype or init failed. FreeBSD's current lib/libstdthreads/mtx.c does exactly this. [attrleak.c]
 - 43 (low): mtx_destroy() of a mutex that is still locked silently leaks it and its handle. Fix: Maybe none, as C doesn't allow it. Don't unlock the mutex if pthread_mutex_destroy() returns EBUSY, because another thread may own it. [destroylocked.c]
@@ -54,7 +54,7 @@ Programs: `work/libc-mtx/`
 
 ## winsup/cygwin/posix_ipc.cc
 
-Programs: `work/posix_ipc/`
+[Programs and details](../../prime/bugs/posix_ipc/bugs.md)
 
 - 506 (high): exit() and sem_close() overwrite 24 bytes of an unrelated file after sem_open()'s descriptor is reused. Fix: Don't keep the file in the program's descriptor table: keep a private handle in the semaphore object. At least remember st_dev and st_ino, and in `_sem_close()` don't lock, write or close the descriptor if fstat() shows a different file. [fdreuse.c]
 - 502 (high): sem_post() gets lost if several processes close a named semaphore at the same time. Fix: In `_sem_close()`, get only the descriptor first, take the lock, and then read the value with getinternal(). With a DLL changed like that, the program printed 0 lost of 2000 in three runs. [lostpost.c]
@@ -68,7 +68,7 @@ Programs: `work/posix_ipc/`
 
 ## winsup/cygwin/fhandler/mqueue.cc
 
-Programs: `work/fhandler-mqueue/`
+[Programs and details](../../prime/bugs/fhandler-mqueue/bugs.md)
 
 - 857 (high): mq_send() signals the mq_notify() owner before the message is queued, which can deadlock the queue. Fix: When inserting into an empty queue, only copy mqh_event and mqh_pid and clear mqh_pid. Call sigqueue() after the message is in the list and the mutex is released. [selfsend.c]
 - 971 (high): After mq_receive() times out or is interrupted once, mq_notify() never notifies again. Fix: Change mqh_nwait with InterlockedIncrement() and InterlockedDecrement(), and also decrement it when cond_timedwait() fails (the mutex isn't held then) and before the thread is cancelled. [nwait.c]
@@ -92,7 +92,7 @@ Programs: `work/fhandler-mqueue/`
 
 ## winsup/cygwin/aio.cc
 
-Programs: `work/aio/`
+[Programs and details](../../prime/bugs/aio/bugs.md)
 
 - 453 (high): Queued AIOs are finished twice: double notifications, results reported before the data is there. Fix: Keep the return value of asyncread()/asyncwrite() in a local variable in aioworker(), and if it isn't -1, just continue: aiowaiter() finishes every AIO that was started. With this change in the DLL, twice.c, stale.c and lost.c printed ok. [twice.c]
 - 781 (high): aio_suspend() and lio_listio(LIO_WAIT) don't wait for the AIOs. Fix: Drop the aio_liocb condition, and wait for an event or condition variable that is signalled whenever an AIO is finished or cancelled, interruptible by signals, instead of sigtimedwait(). lio_listio() must then also handle the return value -1, which it would use as an index (996). [suspend.c]

@@ -4,7 +4,7 @@
 
 ## winsup/cygwin/fhandler/socket_inet.cc
 
-Programs: `work/fhandler-socket_inet/`
+[Programs and details](../../prime/bugs/fhandler-socket_inet/bugs.md)
 
 - 1190 (high): poll() reports new connections as readable forever if another thread or process polls the listening socket. Fix: Set the events of the new socket to FD_WRITE alone, instead of wsock_events->events | FD_WRITE. Tried with a changed DLL: 0 of 800. Also reported for fhandler/socket_local.cc:1170. [acceptev.c]
 - 1630 (medium): recvmsg() loops forever or returns a too large msg_controllen if the control buffer is too small. Fix: Limit msg_controllen to the size that the program passed, and shorten cmsg_len of the last message if it goes beyond that. The limit alone ended the hang with a changed DLL. [cmsgloop.c]
@@ -40,7 +40,7 @@ Programs: `work/fhandler-socket_inet/`
 
 ## winsup/cygwin/fhandler/socket_local.cc
 
-Programs: `work/fhandler-socket_local/`
+[Programs and details](../../prime/bugs/fhandler-socket_local/bugs.md)
 
 - 725 (high): close() with unread data destroys the answer that the peer hasn't read yet. Fix: In close() of a connected stream socket, if NtQueryObject() says that this is the last handle (HandleCount 1), call shutdown (SD_SEND), and read and discard what has already arrived, without waiting for more, before closing. (Tried with a changed DLL: 50 of 50 answers arrived.) [answer.c]
 - 1453 (high): Datagrams get lost without an error if the receiver is slower than the sender. Fix: Setting SO_RCVBUF to some MB in socket() and socketpair() makes it much rarer: with 8 MB, all 2000 arrived. Making it impossible needs something other than UDP. [datagrams.c]
@@ -61,7 +61,7 @@ Programs: `work/fhandler-socket_local/`
 
 ## winsup/cygwin/net.cc
 
-Programs: `work/net/`
+[Programs and details](../../prime/bugs/net/bugs.md)
 
 - 3186 (medium): getnameinfo() ignores the length of the service buffer and writes beyond it. Fix: Define cygwin_getnameinfo() with "socklen_t hostlen" and "socklen_t servlen", as `<netdb.h>` declares it. [gni.c]
 - 2632 (medium): inet_pton() accepts invalid IPv6 and IPv4 addresses, and turns some into wrong ones. Fix: Add the checks of current BIND or glibc: return 0 if tp == endp when colonp is set, if the string ends after a single ':', if a group has more than 4 digits, and if an IPv4 part continues after a leading 0. [pton.c]
@@ -83,7 +83,7 @@ Programs: `work/net/`
 
 ## winsup/cygwin/netdb.cc
 
-Programs: `work/netdb/`
+[Programs and details](../../prime/bugs/netdb/bugs.md)
 
 - 233 (medium): setservent(0) after setservent(1) closes the stream, but getservent() and endservent() go on using it. Fix: In both functions, always assign: svc_file = stay_open ? open_services_file () : NULL; and the same for proto_file. [setservent0.c]
 - 281 (medium): endservent() and setservent() clear the entry that getservent() has returned. Fix: Remove the calls of free_servent() and free_protoent() from the set...ent() and end...ent() functions. getservent() and getprotoent() already free the old entry before they read the next one. [afterend.c]
@@ -92,7 +92,7 @@ Programs: `work/netdb/`
 
 ## winsup/cygwin/libc/minires.c
 
-Programs: `work/libc-minires/`
+[Programs and details](../../prime/bugs/libc-minires/bugs.md)
 
 - 270 (high): res_query() in several threads fails, and can replace the program's stdin with a socket. Fix: Give each thread its own state: let `__res_state()` return a struct in the thread's local storage (`_my_tls.locals`), and use it in the functions without "n", too. Static initialization of sockfd to -1 would also protect stdin. [threads.c]
 - 473 (medium): res_query() keeps its socket open and later uses or closes a stranger's descriptor. Fix: Call res_nclose(statp) at the end of res_nsend(), on every way out, and keep errno. Then the check of the pid isn't needed anymore. [keptsocket.c]
@@ -111,7 +111,7 @@ Programs: `work/libc-minires/`
 
 ## winsup/cygwin/libc/minires-os-if.c
 
-Programs: `work/libc-minires-os-if/`
+[Programs and details](../../prime/bugs/libc-minires-os-if/bugs.md)
 
 - 266 (medium): res_query() writes up to 12 bytes behind a small answer buffer. Fix: Pass AnsLength - HFIXEDSZ - QFIXEDSZ instead of AnsLength - 4 to dn_comp(). Verified with a changed DLL. [overflow.c]
 - 170 (medium): res_query() returns Windows structures instead of record data for TLSA, NAPTR, DS, DNSKEY. Fix: Add cases to write_record() for the types that have a structure in windns.h (at least NAPTR, DNAME, DS, RRSIG, NSEC, DNSKEY, DHCID, NSEC3, NSEC3PARAM, TLSA), which write their fields in network byte order and their names with PUTDOMAIN without compression. Keep the default case for the rest. [rdata.c]
@@ -126,7 +126,7 @@ Programs: `work/libc-minires-os-if/`
 
 ## winsup/cygwin/libc/inet_network.c
 
-Programs: `work/libc-inet_network/`
+[Programs and details](../../prime/bugs/libc-inet_network/bugs.md)
 
 - 93 (medium): inet_network() accepts a last part above 255, and stores a fifth part behind its array. Fix: Move `if (pp >= parts + 4 || val > 0xffU) return (INADDR_NONE);` from inside `if (*cp == '.')` to just before it, as FreeBSD did. Also return INADDR_NONE at the top of the digit loop if val > 0xffU, as glibc does, so that val can't wrap around. [range.c]
 - 98 (low): inet_network() ignores any text after the first white space. Fix: Replace the check with `while (isspace(*cp&0xff)) cp++; if (*cp) return (INADDR_NONE);`, as glibc does. [trailing.c]
@@ -134,7 +134,7 @@ Programs: `work/libc-inet_network/`
 
 ## winsup/cygwin/libc/rexec.cc
 
-Programs: `work/libc-rexec/`
+[Programs and details](../../prime/bugs/libc-rexec/bugs.md)
 
 - 139 (medium): rexec() overflows a static buffer if ~/.netrc contains a word of more than 103 characters. Fix: In both loops of token(), only store a character while cp < tokval + sizeof tokval - 1. A cut password must not be sent silently, so either make the buffer much larger and give up on longer words with a message, or let it grow. [longtoken.c]
 - 353 (medium): rexec() leaks the socket's descriptor if it can't connect. Fix: Call close (s) between the perror (hp->h_name) and the return (-1), and keep errno. [fdleak.c]
@@ -144,7 +144,7 @@ Programs: `work/libc-rexec/`
 
 ## winsup/cygwin/syslog.cc
 
-Programs: `work/syslog/`
+[Programs and details](../../prime/bugs/syslog/bugs.md)
 
 - 279 (high): syslog() kills the program with SIGPIPE after a restart of a syslogd that uses a stream socket. Fix: Send with cygwin_sendmsg (syslogd_sock, &msg, MSG_NOSIGNAL) instead of writev(), in both places. A trial DLL with that passed the test; the first message after the restart still gets lost, because TCP accepts it. [sigpipe.c]
 - 283 (high): After a restart of a syslogd with a datagram socket, running programs lose all messages silently. Fix: Look at /dev/log again for each message unless the connection is a stream: change `if (syslogd_inited == not_inited)` in try_connect_syslogd() to `if (syslogd_inited != inited_stream)`. A trial DLL with that passed the test. [dgram-restart.c]
