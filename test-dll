@@ -199,6 +199,7 @@ def run_winsup(*names: str) -> bool:
     done = run_in_test_cygwin(f"""
         export TMPDIR=/tmp
         # msgtest, semtest and shmtest need it.
+        rm -f /tmp/cygserver.log
         cygserver -e -Y 2> /tmp/cygserver.log &
         until grep -q "Initialization complete" /tmp/cygserver.log || ! kill -0 $!; do
             sleep 0.1
@@ -224,6 +225,8 @@ def run_winsup(*names: str) -> bool:
         if status == "0":
             if name in WINSUP_FAILURES:
                 print(f"ok       winsup {name} (unexpected)")
+        elif status == "77":
+            print(f"skipped  winsup {name}: {log}")
         elif status == "none" or name not in WINSUP_FAILURES:
             print(f"FAILED   winsup {name}: exit status {status}: {log}")
             bad += 1
