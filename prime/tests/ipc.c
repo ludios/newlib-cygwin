@@ -69,3 +69,26 @@ FIX (symlinks, 10, "shm_open() and sem_open() don't follow symlinks")
       CHECK (new == SEM_FAILED && error == ELOOP);
     }
 }
+
+/* Return the permissions of a file, and delete it. */
+static int
+take_permissions (const char *path)
+{
+  struct stat s;
+  CHECK (stat (path, &s) == 0 && unlink (path) == 0);
+  return s.st_mode & 07777;
+}
+
+FIX (semaphore_umask, 20, "sem_open() and shm_open() apply the umask")
+{
+  sem_unlink (NAME);
+  shm_unlink (NAME);
+  umask (027);
+  CHECK (sem_open (NAME, O_CREAT | O_EXCL, 0666, 1) != SEM_FAILED);
+  CHECK (take_permissions (SEM_FILE) == 0640);
+  CHECK (shm_open (NAME, O_CREAT | O_EXCL | O_RDWR, 0666) >= 0);
+  CHECK (take_permissions (SHM_FILE) == 0640);
+  umask (0);
+  CHECK (sem_open (NAME, O_CREAT | O_EXCL, 0666, 1) != SEM_FAILED);
+  CHECK (take_permissions (SEM_FILE) == 0666);
+}

@@ -421,8 +421,10 @@ sem_open (const char *name, int oflag, ...)
 				 wasopen);
 	  if (sem == SEM_FAILED)
 	    __leave;
-	  /* Initialization complete, turn off user-execute bit */
-	  if (fchmod (fd, mode) == -1)
+	  /* Initialization complete, turn off user-execute bit.  Keep the
+	     other bits as open has set them, according to the umask. */
+	  if (fstat (fd, &statbuff) == -1
+	      || fchmod (fd, statbuff.st_mode & 0777 & ~S_IXUSR) == -1)
 	    __leave;
 	  /* Don't close (fd); */
 	  return sem;
