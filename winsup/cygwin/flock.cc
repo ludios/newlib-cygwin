@@ -102,6 +102,7 @@
 #include "cygheap.h"
 #include "pinfo.h"
 #include "sigproc.h"
+#include "child_info.h"
 #include "cygtls.h"
 #include "tls_pbuf.h"
 #include "miscfuncs.h"
@@ -337,7 +338,10 @@ class inode_t
     uint32_t get_lock_count () /* needs get_all_locks_list() */
     { return i_lock_cnt; }
 
-    bool del_my_locks (long long id, HANDLE fhdl, fhandler_base *closing);
+    /* What del_my_locks does with POSIX locks */
+    enum posix_locks { release, forget, keep };
+    bool del_my_locks (long long id, HANDLE fhdl, fhandler_base *closing,
+		       posix_locks posix);
 };
 
 inode_t::~inode_t ()
@@ -364,21 +368,22 @@ inode_t::unlock_and_remove_if_unused ()
 }
 
 bool
-inode_t::del_my_locks (long long id, HANDLE fhdl, fhandler_base *closing)
+inode_t::del_my_locks (long long id, HANDLE fhdl, fhandler_base *closing,
+		       posix_locks posix)
 {
   lockf_t *lock, *n_lock;
   lockf_t **prev = &i_lockf;
   for (lock = *prev; lock && (n_lock = lock->lf_next, 1); lock = n_lock)
     {
-      if (lock->lf_flags & F_POSIX)
+      if ((lock->lf_flags & F_POSIX) && posix == keep)
+	prev = &lock->lf_next;
+      else if (lock->lf_flags & F_POSIX)
 	{
 	  /* Delete all POSIX locks. */
 	  *prev = n_lock;
-	  /* When called during fork, the POSIX lock must get deleted but
-	     *not* signalled.  The lock is still active and locked in the
-	     parent.  So in case of fork, we call close_lock_obj explicitely,
-	     since del_lock_obj is called from the destructor. */
-	  if (!id)
+	  /* To forget a lock without signalling it, we call close_lock_obj
+	     explicitely, since del_lock_obj is called from the destructor. */
+	  if (posix == forget)
 	    lock->close_lock_obj ();
 	  delete lock;
 	}
@@ -426,8 +431,21 @@ fhandler_base::del_my_locks (del_lock_called_from from)
 	 entry and there are no threads which require signalling, or we have
 	 a parent process still accessing the file object and signalling the
 	 lock event would be premature. */
+      inode_t::posix_locks posix = inode_t::release;
+      /* After fork and spawn, the POSIX locks are still active and locked in
+	 the parent. */
+      if (from == after_fork
+	  || (from == after_exec && child_proc_info->type == _CH_SPAWN))
+	posix = inode_t::forget;
+      /* After exec, they belong to the new program.  If it's a Cygwin one,
+	 fixup_lockf_after_exec creates them anew.  Otherwise they last as long
+	 as somebody has the event objects open, which a Windows program has
+	 inherited. */
+      else if (have_execed && (have_execed_cygwin || !close_on_exec ()))
+	posix = inode_t::keep;
       node->del_my_locks (from == after_fork ? 0 : get_unique_id (),
-			  from == after_exec ? NULL : get_handle (), this);
+			  from == after_exec ? NULL : get_handle (), this,
+			  posix);
       node->unlock_and_remove_if_unused ();
     }
 }

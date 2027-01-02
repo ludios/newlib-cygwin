@@ -64,7 +64,8 @@ lock (int fd, int kind, int strength)
 
 /*** Processes that do what a test tells them ***/
 
-enum action { OPEN, LOCK, WAIT_FOR_LOCK, FIND_LOCK, DROP, RUN_SHELL, EXIT };
+enum action { OPEN, LOCK, WAIT_FOR_LOCK, FIND_LOCK, DROP, RUN_SHELL, RUN_WINDOWS,
+	      EXIT };
 
 struct request
 {
@@ -101,9 +102,17 @@ serve (int requests, int results)
   struct request r;
   while (read (requests, &r, sizeof r) == sizeof r && r.action != EXIT)
     {
-      if (r.action == RUN_SHELL)
+      if (r.action == RUN_SHELL || r.action == RUN_WINDOWS)
 	{
 	  CHECK (dup2 (requests, 0) == 0 && dup2 (results, 1) == 1);
+#ifdef __CYGWIN__
+	  /* This one ends when it gets a line. */
+	  if (r.action == RUN_WINDOWS)
+	    {
+	      execl ("/cygdrive/c/windows/system32/cmd.exe", "cmd", "/c",
+		     "echo abc& set /p x=", NULL);
+	    }
+#endif
 	  execl ("/bin/sh", "sh", "-c", shell_program, NULL);
 	  _exit (127);
 	}
@@ -457,6 +466,89 @@ TEST (kept_by_exec, 60, "exec() keeps locks, unless FD_CLOEXEC is set")
       send_line (p);
       CHECK (succeeds (p.pid));
     }
+}
+
+#ifdef __CYGWIN__
+FIX (kept_by_windows_program, 60, "exec() of a Windows program keeps locks")
+{
+  start_observer ();
+  for (int i = 0; i < 2 * KINDS; i++)
+    {
+      int kind = i / 2;
+      bool close_on_exec = i % 2;
+      open_as_9 ();
+      CHECK (fcntl (9, F_SETFD, close_on_exec ? FD_CLOEXEC : 0) == 0);
+      struct process p = start_process ();
+      CHECK (close (9) == 0);
+      CHECK (tell (p, LOCK, 9, kind, EXCLUSIVE));
+      CHECK (tell (p, RUN_WINDOWS, 0, 0, 0));
+      if (close_on_exec)
+	{
+	  CHECK_CASE (kinds[kind], ends_soon (kind));
+	}
+      else
+	{
+	  sleep_ms (100);
+	  CHECK_CASE (kinds[kind], held (kind) == EXCLUSIVE);
+	}
+      send_line (p);
+      waitpid (p.pid, NULL, 0);
+      CHECK_CASE (kinds[kind], ends_soon (kind));
+    }
+}
+#endif
+
+static void
+wait_for_lock_and_tell (void *fd)
+{
+  CHECK (lock_range (open_file (), POSIX, EXCLUSIVE, true, 0, LOCKED));
+  CHECK (write (*(int *) fd, "waiter\n", 7) == 7);
+}
+
+/* The new program makes its own lock while the old one still ends. */
+RARE (exec_many_times, 60, "nobody gets an fcntl() lock during exec()")
+{
+  /* This is a program that starts itself $1 times, and then ends. */
+  static const char script[] = "if [ $1 = 0 ]; then echo owner; "
+			       "else exec sh -c \"$0\" \"$0\" $(($1 - 1)); fi";
+  int fds[2];
+  char first;
+  CHECK (pipe (fds) == 0);
+  pid_t pid = fork ();
+  CHECK (pid >= 0);
+  if (pid == 0)
+    {
+      CHECK (lock (open_file (), POSIX, EXCLUSIVE));
+      CHECK (write (fds[1], "l", 1) == 1);
+      sleep_ms (100);
+      CHECK (dup2 (fds[1], 1) == 1);
+      execl ("/bin/sh", "sh", "-c", script, script, "100", NULL);
+      _exit (127);
+    }
+  CHECK (read (fds[0], &first, 1) == 1);
+  pid_t waiter = start_child (wait_for_lock_and_tell, &fds[1]);
+  CHECK (read (fds[0], &first, 1) == 1);
+  CHECK (first == 'o');
+  CHECK (succeeds (pid) && succeeds (waiter));
+}
+
+FIX (kept_by_starting, 60, "starting programs keeps the lock of fcntl()")
+{
+  start_observer ();
+  int fd = open_file ();
+  CHECK (fcntl (fd, F_SETFD, FD_CLOEXEC) == 0);
+  CHECK (lock (fd, POSIX, EXCLUSIVE));
+  CHECK (system ("true") == 0);
+  CHECK_CASE ("system()", held (POSIX) == EXCLUSIVE);
+  CHECK (pclose (popen ("true", "r")) == 0);
+  CHECK_CASE ("popen()", held (POSIX) == EXCLUSIVE);
+#ifdef __CYGWIN__
+  static const char *const argv[] = { "true", NULL };
+  CHECK (spawnv (_P_WAIT, "/bin/true", argv) == 0);
+  CHECK_CASE ("spawnv()", held (POSIX) == EXCLUSIVE);
+#endif
+  CHECK (close (fd) == 0);
+  CHECK (held (POSIX) == NONE);
 }
 
 /* Start the shell_program without fork(). */
