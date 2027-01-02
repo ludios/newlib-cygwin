@@ -29,6 +29,7 @@ details. */
    - USER_OBJ deny.  If the user has less permissions than the sum of CLASS_OBJ
      (or GROUP_OBJ if CLASS_OBJ doesn't exist) and OTHER_OBJ, deny the excess
      permissions so that group and other perms don't spill into the owner perms.
+     The same for what an additional USER entry of the owner allows.
 
        USER_OBJ deny ACE   == ~USER_OBJ & (CLASS_OBJ | OTHER_OBJ)
      or
@@ -142,7 +143,7 @@ set_posix_access (mode_t attr, uid_t uid, gid_t gid,
   cygpsid *aclsid;
   PACL acl;
   size_t acl_len = sizeof (ACL);
-  mode_t user_obj, group_obj, other_obj, deny;
+  mode_t user_obj, group_obj, other_obj, owner_too, deny;
   mode_t class_obj = 0;
   DWORD access;
   int idx, start_idx, tmp_idx;
@@ -397,6 +398,14 @@ set_posix_access (mode_t attr, uid_t uid, gid_t gid,
       if (!def && owner_eq_group)
 	  aclbufp[0].a_perm |= group_obj & class_obj;
 
+      /* Collect what the owner can get from an additional USER entry. */
+      owner_too = 0;
+      for (tmp_idx = idx;
+	   tmp_idx < nentries && (aclbufp[tmp_idx].a_type & ACL_DEFAULT) == def;
+	   ++tmp_idx)
+	if (aclbufp[tmp_idx].a_type & USER && aclsid[tmp_idx] == owner)
+	  owner_too = aclbufp[tmp_idx].a_perm;
+
       /* This loop has two runs, the first w/ check_types == (USER_OBJ | USER),
 	 the second w/ check_types == (GROUP_OBJ | GROUP).  Each run creates
 	 first the deny, then the allow ACEs for the current types. */
@@ -411,16 +420,15 @@ set_posix_access (mode_t attr, uid_t uid, gid_t gid,
 	       idx < nentries && aclbufp[idx].a_type & check_types;
 	       ++idx)
 	    {
-	      /* Avoid creating DENY ACEs for the second occurrence of
-		 accounts which show up twice, as USER_OBJ and USER, or
-		 GROUP_OBJ and GROUP. */
-	      if ((aclbufp[idx].a_type & USER && aclsid[idx] == owner)
-		  || (aclbufp[idx].a_type & GROUP && aclsid[idx] == group))
+	      /* Avoid creating DENY ACEs for the second occurrence of the
+		 owner, as USER_OBJ and USER.  They would restrict what
+		 USER_OBJ allows. */
+	      if (aclbufp[idx].a_type & USER && aclsid[idx] == owner)
 		continue;
 	      /* For the rules how to construct the deny access mask, see the
 		 comment right at the start of this file. */
 	      if (aclbufp[idx].a_type & USER_OBJ)
-		deny = ~aclbufp[idx].a_perm & (class_obj | other_obj);
+		deny = ~aclbufp[idx].a_perm & (class_obj | other_obj | owner_too);
 	      else if (aclbufp[idx].a_type & USER)
 		deny = (aclbufp[idx].a_perm & ~class_obj)
 		       | (~aclbufp[idx].a_perm & other_obj);

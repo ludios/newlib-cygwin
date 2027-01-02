@@ -1,0 +1,368 @@
+/* acl.c: Do permissions and ACLs mean the same to Windows as to POSIX?
+
+   Cygwin stores them as an ACL of Windows, whose entries can also deny
+   something.  Windows looks at them one by one until it knows enough, and it
+   knows all groups of a user, while in POSIX only one entry counts, if there
+   is one for this user. */
+
+#include "test.h"
+
+#ifdef __CYGWIN__
+#include <grp.h>
+#include <pwd.h>
+#include <sddl.h>
+#include <acl/libacl.h>
+#include <cygwin/acl.h>
+#include <sys/acl.h>
+
+enum { GUEST = 0x30000 + 501, ADMINISTRATORS = 544, USERS = 545, GUESTS = 546 };
+
+static void
+make_file (const char *path, mode_t mode)
+{
+  aclent_t entries[] = { { USER_OBJ, -1, mode >> 6 },
+			 { GROUP_OBJ, -1, mode >> 3 & 7 },
+			 { OTHER_OBJ, -1, mode & 7 } };
+  CHECK (close (open (path, O_CREAT | O_EXCL | O_RDWR, mode)) == 0);
+  /* Remove what it has inherited, if this directory has a default ACL. */
+  CHECK (acl (path, SETACL, 3, entries) == 0);
+}
+
+static mode_t
+mode_of (const char *path)
+{
+  struct stat s;
+  CHECK (stat (path, &s) == 0);
+  return s.st_mode & 07777;
+}
+
+/* ---- What Windows thinks ---- */
+
+static PSID
+find_sid (const char *text)
+{
+  PSID sid;
+  CHECK (text && (text = strstr (text, "S-1-")));
+  CHECK (ConvertStringSidToSidA (text, &sid));
+  return sid;
+}
+
+static PSID
+user_sid (uid_t uid)
+{
+  struct passwd *user = getpwuid (uid);
+  return find_sid (user ? user->pw_gecos : NULL);
+}
+
+static PSID
+group_sid (gid_t gid)
+{
+  struct group *group = getgrgid (gid);
+  return find_sid (group ? group->gr_passwd : NULL);
+}
+
+/* Return the DACL of a file, until the next call. */
+static PSECURITY_DESCRIPTOR
+read_dacl (const char *path)
+{
+  static DWORD buffer[65536 / sizeof (DWORD)];
+  DWORD size;
+  CHECK (GetFileSecurityA (path, DACL_SECURITY_INFORMATION, buffer,
+			   sizeof buffer, &size));
+  return buffer;
+}
+
+/* Return what a DACL allows somebody who has these SIDs: a sum of 4 (read),
+   2 (write) and 1 (execute), as in a mode. */
+static int
+allowed (PSECURITY_DESCRIPTOR sd, PSID sids[], int count)
+{
+  DWORD allowed = 0, denied = 0;
+  BOOL exists, unused;
+  ACL *dacl;
+  CHECK (GetSecurityDescriptorDacl (sd, &exists, &dacl, &unused));
+  CHECK (exists && dacl);
+  for (int i = 0; i < dacl->AceCount; i++)
+    {
+      ACCESS_ALLOWED_ACE *ace;
+      bool found = false;
+      CHECK (GetAce (dacl, i, (void **) &ace));
+      for (int j = 0; j < count; j++)
+	{
+	  found = found || EqualSid (&ace->SidStart, sids[j]);
+	}
+      if (!found || ace->Header.AceFlags & INHERIT_ONLY_ACE)
+	{
+	  continue;
+	}
+      if (ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE)
+	{
+	  allowed |= ace->Mask & ~denied;
+	}
+      else
+	{
+	  CHECK (ace->Header.AceType == ACCESS_DENIED_ACE_TYPE);
+	  denied |= ace->Mask & ~allowed;
+	}
+    }
+  return (allowed & FILE_READ_DATA ? 4 : 0)
+	 | (allowed & FILE_WRITE_DATA ? 2 : 0)
+	 | (allowed & FILE_EXECUTE ? 1 : 0);
+}
+
+/* The SIDs of everybody who is in an ACL here */
+static PSID self, guest, owning_group, guests, everyone;
+
+static void
+find_sids (void)
+{
+  if (!getpwuid (GUEST))
+    {
+      SKIP ("There is no user Guest");
+    }
+  self = user_sid (getuid ());
+  guest = user_sid (GUEST);
+  owning_group = group_sid (getgid ());
+  guests = group_sid (GUESTS);
+  everyone = find_sid ("S-1-1-0");
+}
+
+/* An ACL with one more user and one more group */
+struct permissions
+{
+  int owner, user, owning_group, group, mask, other;
+};
+
+static int
+random_permissions (void)
+{
+  return rand () >> 8 & 7;
+}
+
+static struct permissions
+random_acl (void)
+{
+  return (struct permissions) { random_permissions (), random_permissions (),
+				random_permissions (), random_permissions (),
+				random_permissions (), random_permissions () };
+}
+
+static void
+fail (const struct permissions *p, const char *who, int actual, int expected)
+{
+  fprintf (stderr, "        u::%d,u:user:%d,g::%d,g:group:%d,m::%d,o::%d: "
+	   "Windows lets %s do %d instead of %d\n", p->owner, p->user,
+	   p->owning_group, p->group, p->mask, p->other, who, actual, expected);
+  _exit (FAILED);
+}
+
+/* Check whether everybody may do with a file what such an ACL says.
+   sd: has the DACL of the file
+   owner, user: who the owner and the additional user are */
+static void
+check_allowed (PSECURITY_DESCRIPTOR sd, struct permissions p, PSID owner,
+	       PSID user)
+{
+  const struct
+  {
+    const char *name;
+    PSID sids[4];
+    int count, expected;
+  } whos[] = {
+    { "the owner", { owner, everyone }, 2, p.owner },
+    { "the owner", { owner, everyone, owning_group }, 3, p.owner },
+    { "the owner", { owner, everyone, owning_group, guests }, 4, p.owner },
+    { "the user", { user, everyone }, 2, p.user & p.mask },
+    { "the user", { user, everyone, owning_group }, 3, p.user & p.mask },
+    { "the user", { user, everyone, guests }, 3, p.user & p.mask },
+    { "the user", { user, everyone, owning_group, guests }, 4,
+      p.user & p.mask },
+    { "the owning group", { owning_group, everyone }, 2,
+      p.owning_group & p.mask },
+    { "the group", { guests, everyone }, 2, p.group & p.mask },
+    { "others", { everyone }, 1, p.other },
+  };
+  for (size_t i = 0; i < sizeof whos / sizeof *whos; i++)
+    {
+      if (user == owner && strcmp (whos[i].name, "the user") == 0)
+	{
+	  continue;
+	}
+      int actual = allowed (sd, (PSID *) whos[i].sids, whos[i].count);
+      if (actual != whos[i].expected)
+	{
+	  fail (&p, whos[i].name, actual, whos[i].expected);
+	}
+    }
+}
+
+/* Write the entries of such an ACL.
+   type: 0 or ACL_DEFAULT */
+static void
+fill_entries (aclent_t entries[6], int type, struct permissions p, uid_t user)
+{
+  const aclent_t new[] = {
+    { type | USER_OBJ, -1, p.owner },
+    { type | USER, user, p.user },
+    { type | GROUP_OBJ, -1, p.owning_group },
+    { type | GROUP, GUESTS, p.group },
+    { type | CLASS_OBJ, -1, p.mask },
+    { type | OTHER_OBJ, -1, p.other },
+  };
+  memcpy (entries, new, sizeof new);
+}
+
+/* The ACL of a file */
+struct list
+{
+  aclent_t entries[100];
+  int count;
+};
+
+static struct list
+read_acl (const char *path)
+{
+  struct list list;
+  list.count = acl (path, GETACL, 100, list.entries);
+  CHECK (list.count >= 3);
+  return list;
+}
+
+/* Return the permissions of an entry, or -1 if there is none.
+   id: -1 if it doesn't matter */
+static int
+find_entry (const struct list *list, int type, id_t id)
+{
+  int found = -1;
+  for (int i = 0; i < list->count; i++)
+    {
+      const aclent_t *e = &list->entries[i];
+      if (e->a_type == type && (id == (id_t) -1 || e->a_id == id))
+	{
+	  CHECK (found == -1);
+	  found = e->a_perm;
+	}
+    }
+  return found;
+}
+
+static void
+check_entries (const char *path, int type, struct permissions p, uid_t user)
+{
+  struct list list = read_acl (path);
+  CHECK (find_entry (&list, type | USER_OBJ, -1) == p.owner);
+  CHECK (find_entry (&list, type | USER, user) == p.user);
+  CHECK (find_entry (&list, type | GROUP_OBJ, -1) == p.owning_group);
+  CHECK (find_entry (&list, type | GROUP, GUESTS) == p.group);
+  CHECK (find_entry (&list, type | CLASS_OBJ, -1) == p.mask);
+  CHECK (find_entry (&list, type | OTHER_OBJ, -1) == p.other);
+}
+
+/* ---- Permissions ---- */
+
+TEST (modes, 30, "Each mode means the same to Windows")
+{
+  find_sids ();
+  make_file ("file", 0600);
+  for (int mode = 0; mode <= 0777; mode++)
+    {
+      PSID sids[] = { self, everyone, owning_group };
+      CHECK (chmod ("file", mode) == 0);
+      CHECK (mode_of ("file") == (mode_t) mode);
+      PSECURITY_DESCRIPTOR sd = read_dacl ("file");
+      CHECK (allowed (sd, sids, 3) == mode >> 6);
+      CHECK (allowed (sd, sids + 1, 2) == (mode >> 3 & 7));
+      CHECK (allowed (sd, sids + 1, 1) == (mode & 7));
+    }
+}
+
+/* Change the ACL of a file in which this user has an entry, too. */
+static void
+change_acl (uid_t uid)
+{
+  find_sids ();
+  PSID user = uid == GUEST ? guest : self;
+  make_file ("file", 0600);
+  for (int i = 0; i < 200; i++)
+    {
+      aclent_t entries[6];
+      struct permissions p = random_acl ();
+      fill_entries (entries, 0, p, uid);
+      CHECK (acl ("file", SETACL, 6, entries) == 0);
+      check_entries ("file", 0, p, uid);
+      check_allowed (read_dacl ("file"), p, self, user);
+
+      CHECK (mode_of ("file") == (mode_t) (p.owner << 6 | p.mask << 3
+					   | p.other));
+      p.owner = random_permissions ();
+      p.mask = random_permissions ();
+      p.other = random_permissions ();
+      CHECK (chmod ("file", p.owner << 6 | p.mask << 3 | p.other) == 0);
+      check_entries ("file", 0, p, uid);
+      check_allowed (read_dacl ("file"), p, self, user);
+    }
+}
+
+FIX (entry_of_owner, 60, "Another entry for the owner doesn't matter")
+{
+  change_acl (getuid ());
+}
+
+FIX (entry_of_owning_group, 30, "The mask also limits one for the owning group")
+{
+  aclent_t entries[] = {
+    { USER_OBJ, -1, 7 }, { GROUP_OBJ, -1, 4 }, { GROUP, getgid (), 7 },
+    { CLASS_OBJ, -1, 5 }, { OTHER_OBJ, -1, 0 },
+  };
+  find_sids ();
+  PSID sids[] = { owning_group, everyone };
+  make_file ("file", 0600);
+  CHECK (acl ("file", SETACL, 5, entries) == 0);
+  CHECK (allowed (read_dacl ("file"), sids, 2) == 5);
+}
+
+/* Make a directory with a default ACL, in which this user has an entry, too. */
+static struct permissions
+make_directory (uid_t user)
+{
+  aclent_t entries[9] = { { USER_OBJ, -1, 7 }, { GROUP_OBJ, -1, 0 },
+			  { OTHER_OBJ, -1, 0 } };
+  struct permissions p = random_acl ();
+  fill_entries (entries + 3, ACL_DEFAULT, p, user);
+  CHECK (mkdir ("directory", 0700) == 0);
+  CHECK (acl ("directory", SETACL, 9, entries) == 0);
+  check_entries ("directory", ACL_DEFAULT, p, user);
+  return p;
+}
+
+static void
+create_files (uid_t user)
+{
+  find_sids ();
+  umask (0);
+  for (int i = 0; i < 200; i++)
+    {
+      struct permissions p = make_directory (user);
+      /* Windows programs just let it inherit the entries. */
+      HANDLE file = CreateFileA ("directory\\windows", GENERIC_WRITE, 0, NULL,
+				 CREATE_NEW, 0, NULL);
+      CHECK (file != INVALID_HANDLE_VALUE && CloseHandle (file));
+      CHECK (close (creat ("directory/cygwin", 0777)) == 0);
+      CHECK (chdir ("directory") == 0);
+      for (int j = 0; j < 2; j++)
+	{
+	  const char *path = j ? "windows" : "cygwin";
+	  check_entries (path, 0, p, user);
+	  check_allowed (read_dacl (path), p, self,
+			 user == GUEST ? guest : self);
+	  CHECK (unlink (path) == 0);
+	}
+      CHECK (chdir ("..") == 0 && rmdir ("directory") == 0);
+    }
+}
+
+FIX (default_entry_of_owner, 60, "So does one for the owner of the directory")
+{
+  create_files (getuid ());
+}
+#endif
