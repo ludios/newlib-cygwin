@@ -82,6 +82,9 @@ _cygtls::fixup_after_fork ()
       pop ();
       current_sig = 0;
     }
+  /* If a signal arrived during fork, this is the mask for its handler, which
+     only runs in the parent. */
+  deltamask = 0;
   stacklock = 0;
   signal_arrived = NULL;
   /* Copied with the parent's stack, but sigdelegate_pending is NO_COPY. */
