@@ -8,6 +8,7 @@
 #include <dirent.h>
 #ifdef __CYGWIN__
 #include <io.h>
+#include <mntent.h>
 #include <wchar.h>
 #endif
 
@@ -585,4 +586,48 @@ FIX (bad_path_in_path, 20, "Windows programs still get all of a bad PATH")
 		"C:\\Windows;;" BAD_PATH ";C:\\b\r");
 }
 
+/* Instead of GetVolumePathNamesForVolumeNameW(): say that each volume is mounted
+   in a folder with a long name, too. */
+static BOOL WINAPI
+get_long_folder (LPCWSTR volume UNUSED, LPWCH paths, DWORD size UNUSED,
+		 PDWORD length)
+{
+  DWORD end = swprintf (paths, 1000, L"C:\\%0200d\\", 0);
+  for (DWORD i = 3; i < end - 1; i++)
+    {
+      paths[i] = 0x4e2d;
+    }
+  paths[end + 1] = 0;
+  *length = end + 2;
+  return TRUE;
+}
+
+FIX (volume_in_folder, 20, "getmntent() copes with a volume in a long folder")
+{
+  /* mov rax, get_long_folder; jmp rax */
+  unsigned char code[12] = { 0x48, 0xb8, [10] = 0xff, 0xe0 };
+  void *target = get_long_folder;
+  void *function = GetProcAddress (GetModuleHandleA ("kernel32"),
+				   "GetVolumePathNamesForVolumeNameW");
+  struct mntent *entry;
+  int found = 0;
+  DWORD old;
+  memcpy (code + 2, &target, sizeof target);
+  CHECK (VirtualProtect (function, sizeof code, PAGE_EXECUTE_READWRITE, &old));
+  memcpy (function, code, sizeof code);
+
+  FILE *mounts = setmntent (MOUNTED, "r");
+  while ((entry = getmntent (mounts)))
+    {
+      /* Each of the 200 characters needs 3 bytes. */
+      if (strlen (entry->mnt_fsname) == 603)
+	{
+	  CHECK (strncmp (entry->mnt_fsname, "C:/\u4e2d", 6) == 0);
+	  CHECK (strncmp (entry->mnt_dir, "/cygdrive/c/\u4e2d", 15) == 0);
+	  CHECK (strlen (entry->mnt_dir) == 612);
+	  found++;
+	}
+    }
+  CHECK (found > 0);
+}
 #endif

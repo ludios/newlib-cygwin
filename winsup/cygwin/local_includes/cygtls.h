@@ -101,8 +101,8 @@ struct _local_storage
   class dos_drive_mappings *drivemappings;
   char mnt_type[80];
   char mnt_opts[80];
-  char mnt_fsname[CYG_MAX_PATH];
-  char mnt_dir[CYG_MAX_PATH];
+  char *mnt_fsname;			// note: malloced
+  char *mnt_dir;			// note: malloced
 
   /* select.cc */
   struct {

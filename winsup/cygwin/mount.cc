@@ -1653,8 +1653,13 @@ fillout_mntent (const char *native_path, const char *posix_path, unsigned flags)
      table because the mount table might change, causing weird effects
      from the getmntent user's point of view. */
 
+  free (_my_tls.locals.mnt_fsname);
+  free (_my_tls.locals.mnt_dir);
+  _my_tls.locals.mnt_fsname = strdup (native_path);
+  _my_tls.locals.mnt_dir = strdup (posix_path);
+  if (!_my_tls.locals.mnt_fsname || !_my_tls.locals.mnt_dir)
+    return NULL;
   ret.mnt_fsname = _my_tls.locals.mnt_fsname;
-  strcpy (_my_tls.locals.mnt_dir, posix_path);
   ret.mnt_dir = _my_tls.locals.mnt_dir;
 
   /* Try to give a filesystem type that matches what a Linux application might

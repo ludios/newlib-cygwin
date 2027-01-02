@@ -140,6 +140,9 @@ _cygtls::remove (DWORD wait)
       free_local (select.ser_num);
       free_local (select.w4);
     }
+  /* Free memory used by getmntent(). */
+  free_local (mnt_fsname);
+  free_local (mnt_dir);
   /* Free memory used by network functions. */
   free_local (ntoa_buf);
   free_local (protoent_buf);
