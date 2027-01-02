@@ -1934,10 +1934,10 @@ non_atomic:
 	}
 
       /* If this was a disallowed async request, simulate its conclusion */
-      if (aio)
+      if (aio && res != -1)
 	{
-	  aiocb->aio_rbytes = res;
-	  aiocb->aio_errno = res == -1 ? get_errno () : 0;
+	  aiocb->aio_wincb.status = STATUS_SUCCESS;
+	  aiocb->aio_wincb.info = res;
 	  SetEvent ((HANDLE) aiocb->aio_wincb.event);
 	}
     }
@@ -2019,10 +2019,10 @@ non_atomic:
 	}
 
       /* If this was a disallowed async request, simulate its conclusion */
-      if (aio)
+      if (aio && res != -1)
 	{
-	  aiocb->aio_rbytes = res;
-	  aiocb->aio_errno = res == -1 ? get_errno () : 0;
+	  aiocb->aio_wincb.status = STATUS_SUCCESS;
+	  aiocb->aio_wincb.info = res;
 	  SetEvent ((HANDLE) aiocb->aio_wincb.event);
 	}
     }

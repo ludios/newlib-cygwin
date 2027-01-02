@@ -246,6 +246,234 @@ FIX (aio_list, 20, "lio_listio() notifies when all of the list is done")
   CHECK (aio_error (&read_later) == 0 && aio_return (&read_later) == 3);
 }
 
+static void
+wait_for (const struct aiocb *aio)
+{
+  while (aio_error (aio) == EINPROGRESS)
+    {
+      sleep_ms (1);
+    }
+}
+
+FIX (aio_length, 20, "aio_read() doesn't change aio_nbytes")
+{
+  char buffer[10];
+  int fds[2];
+  CHECK (pipe (fds) == 0);
+  struct aiocb aio = { .aio_fildes = fds[0], .aio_buf = buffer,
+		       .aio_nbytes = sizeof buffer };
+  aio.aio_sigevent.sigev_notify = SIGEV_NONE;
+  for (int length = 2; length <= 8; length += 2)
+    {
+      CHECK (write (fds[1], "abcdefgh", length) == length);
+      CHECK (aio_read (&aio) == 0);
+      wait_for (&aio);
+      CHECK (aio_error (&aio) == 0 && aio_return (&aio) == length);
+      CHECK (aio.aio_nbytes == sizeof buffer);
+    }
+}
+
+static struct aiocb *finished;
+
+/* Use the memory of the struct aiocb for something else. */
+static void
+reuse (int signal UNUSED)
+{
+  while (aio_error (finished) == EINPROGRESS)
+    {
+    }
+  CHECK (aio_return (finished) == 1);
+  memset (finished, 0x55, sizeof *finished);
+  signals++;
+}
+
+FIX (aio_reused, 20, "a struct aiocb isn't used after the end of aio_read()")
+{
+  char c;
+  int fd = create ("file");
+  CHECK (write (fd, "x", 1) == 1);
+  handle_signal (SIGUSR1, reuse, SA_RESTART);
+  for (int i = 0; i < 300; i++)
+    {
+      struct aiocb aio = { .aio_fildes = fd, .aio_buf = &c, .aio_nbytes = 1 };
+      aio.aio_sigevent.sigev_notify = SIGEV_SIGNAL;
+      aio.aio_sigevent.sigev_signo = SIGUSR1;
+      finished = &aio;
+      CHECK (aio_read (&aio) == 0);
+      while (signals <= i)
+	{
+	  sched_yield ();
+	}
+    }
+}
+
+FIX (aio_bad_list, 20, "lio_listio() notifies, also if a part of it fails")
+{
+  char c;
+  int fd = create ("file");
+  CHECK (write (fd, "x", 1) == 1);
+  struct aiocb
+    good = { .aio_fildes = fd, .aio_buf = &c, .aio_nbytes = 1,
+	     .aio_lio_opcode = LIO_READ },
+    bad = { .aio_fildes = 1000, .aio_buf = &c, .aio_nbytes = 1,
+	    .aio_lio_opcode = LIO_READ },
+    nothing = { .aio_lio_opcode = LIO_NOP };
+  good.aio_sigevent.sigev_notify = SIGEV_NONE;
+  bad.aio_sigevent.sigev_notify = SIGEV_NONE;
+  struct sigevent event = { .sigev_notify = SIGEV_SIGNAL,
+			    .sigev_signo = SIGUSR1 };
+  struct aiocb *list[] = { &bad, &good, &nothing };
+  handle_signal (SIGUSR1, count_signal, SA_RESTART);
+  for (int first = 0; first < 3; first += 2)
+    {
+      /* It may fail if it knows already that a part of it does. */
+      signals = 0;
+      lio_listio (LIO_NOWAIT, list + first, 3 - first, &event);
+      while (signals == 0)
+	{
+	  sleep_ms (1);
+	}
+      sleep_ms (50);
+      CHECK (signals == 1);
+    }
+  CHECK (aio_error (&bad) == EBADF);
+  CHECK (aio_error (&good) == 0 && aio_return (&good) == 1);
+}
+
+/* On Cygwin, each struct aiocb pointed to memory of its last list, which was
+   free after that, and aio_read() changed a counter in it. */
+FIX (aio_after_list, 20, "aio_read() can use what was in a list before")
+{
+  enum { BLOCKS = 100 };
+  char c[2];
+  int fd = create ("file"), *blocks[BLOCKS];
+  CHECK (write (fd, "x", 1) == 1);
+  struct aiocb aios[2];
+  for (int i = 0; i < 2; i++)
+    {
+      aios[i] = (struct aiocb) { .aio_fildes = fd, .aio_buf = &c[i],
+				 .aio_nbytes = 1, .aio_lio_opcode = LIO_READ };
+      aios[i].aio_sigevent.sigev_notify = SIGEV_NONE;
+    }
+  struct sigevent event = { .sigev_notify = SIGEV_SIGNAL,
+			    .sigev_signo = SIGUSR1 };
+  struct aiocb *list[] = { &aios[0], &aios[1] };
+  handle_signal (SIGUSR1, count_signal, SA_RESTART);
+  CHECK (lio_listio (LIO_NOWAIT, list, 2, &event) == 0);
+  while (signals == 0)
+    {
+      sleep_ms (1);
+    }
+  sleep_ms (50);
+  for (int i = 0; i < BLOCKS; i++)
+    {
+      CHECK (blocks[i] = calloc (4, sizeof **blocks));
+      blocks[i][0] = 1000;
+    }
+  for (int i = 0; i < 2; i++)
+    {
+      CHECK (aio_return (&aios[i]) == 1 && aio_read (&aios[i]) == 0);
+      wait_for (&aios[i]);
+    }
+  sleep_ms (50);
+  for (int i = 0; i < BLOCKS; i++)
+    {
+      CHECK (blocks[i][0] == 1000);
+    }
+}
+
+/* Cygwin takes no longer list. */
+enum { READS = 32, BLOCK = 4096 };
+
+static struct aiocb reads[READS];
+static char blocks[READS][BLOCK];
+static int finished_reads;
+
+static void
+finish_read (union sigval number)
+{
+  int i = number.sival_int;
+  CHECK (aio_error (&reads[i]) == 0 && aio_return (&reads[i]) == BLOCK);
+  CHECK (blocks[i][0] == i + 1 && blocks[i][BLOCK - 1] == i + 1);
+  blocks[i][0] = blocks[i][BLOCK - 1] = 0;
+  __atomic_add_fetch (&finished_reads, 1, __ATOMIC_RELEASE);
+}
+
+FIX (aio_many, 30, "each of many reads at once notifies once, with its data")
+{
+  struct aiocb *list[READS];
+  int fd = create ("file");
+  for (int i = 0; i < READS; i++)
+    {
+      memset (blocks[i], i + 1, BLOCK);
+    }
+  CHECK (write (fd, blocks, sizeof blocks) == sizeof blocks);
+  memset (blocks, 0, sizeof blocks);
+  for (int round = 1; round <= 20; round++)
+    {
+      for (int i = 0; i < READS; i++)
+	{
+	  list[i] = &reads[i];
+	  reads[i] = (struct aiocb) { .aio_fildes = fd, .aio_buf = blocks[i],
+				      .aio_nbytes = BLOCK,
+				      .aio_offset = i * BLOCK,
+				      .aio_lio_opcode = LIO_READ };
+	  reads[i].aio_sigevent.sigev_notify = SIGEV_THREAD;
+	  /* Otherwise, Cygwin doesn't notify. */
+	  reads[i].aio_sigevent.sigev_signo = SIGUSR1;
+	  reads[i].aio_sigevent.sigev_notify_function = finish_read;
+	  reads[i].aio_sigevent.sigev_value.sival_int = i;
+	}
+      CHECK (lio_listio (LIO_NOWAIT, list, READS, NULL) == 0);
+      while (__atomic_load_n (&finished_reads, __ATOMIC_ACQUIRE)
+	     < round * READS)
+	{
+	  sleep_ms (1);
+	}
+    }
+  sleep_ms (200);
+  CHECK (finished_reads == 20 * READS);
+}
+
+FIX (aio_waits, 20, "aio_read() is in progress until the pipe has data")
+{
+  char buffer[10] = "";
+  int fds[2];
+  CHECK (pipe (fds) == 0);
+  struct aiocb aio = { .aio_fildes = fds[0], .aio_buf = buffer,
+		       .aio_nbytes = sizeof buffer };
+  aio.aio_sigevent.sigev_notify = SIGEV_NONE;
+  CHECK (aio_read (&aio) == 0);
+  sleep_ms (200);
+  CHECK (aio_error (&aio) == EINPROGRESS);
+  CHECK (write (fds[1], "abc", 3) == 3);
+  wait_for (&aio);
+  CHECK (aio_error (&aio) == 0 && aio_return (&aio) == 3);
+  CHECK (strcmp (buffer, "abc") == 0);
+}
+
+FIX (aio_failures, 20, "reads that fail don't keep others from working")
+{
+  char c = 0;
+  int fd = create ("file"), only_writes = open ("file", O_WRONLY);
+  CHECK (write (fd, "x", 1) == 1);
+  for (int i = 0; i < 20; i++)
+    {
+      struct aiocb bad = { .aio_fildes = only_writes, .aio_buf = &c,
+			   .aio_nbytes = 1 };
+      bad.aio_sigevent.sigev_notify = SIGEV_NONE;
+      /* Cygwin notices it here already, but Linux doesn't. */
+      aio_read (&bad);
+      wait_for (&bad);
+      CHECK (aio_error (&bad) == EBADF && aio_return (&bad) == -1);
+    }
+  struct aiocb good = { .aio_fildes = fd, .aio_buf = &c, .aio_nbytes = 1 };
+  good.aio_sigevent.sigev_notify = SIGEV_NONE;
+  CHECK (aio_read (&good) == 0);
+  wait_for (&good);
+  CHECK (aio_error (&good) == 0 && aio_return (&good) == 1 && c == 'x');
+}
+
 /*** Lengths of 4 GB and more ***/
 
 /* Return the address of that much memory.  It's the same 16 MB again and again,

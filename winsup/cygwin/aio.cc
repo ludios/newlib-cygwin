@@ -58,24 +58,6 @@ static NO_COPY CRITICAL_SECTION  workcrit;        /* lock for AIO work queue */
 TAILQ_HEAD(queue, aiocb) worklist = TAILQ_HEAD_INITIALIZER(worklist);
 
 static int
-aiochkslot (struct aiocb *aio)
-{
-  EnterCriticalSection (&slotcrit);
-
-  /* Sanity check.. make sure this AIO is not already busy */
-  for (int slot = 0; slot < AIO_MAX; ++slot)
-    if (evt_aiocbs[slot] == aio)
-      {
-        debug_printf ("aio %p is already busy in slot %d", aio, slot);
-        LeaveCriticalSection (&slotcrit);
-        return slot;
-      }
-
-  LeaveCriticalSection (&slotcrit);
-  return -1;
-}
-
-static int
 aiogetslot (struct aiocb *aio)
 {
   EnterCriticalSection (&slotcrit);
@@ -95,22 +77,16 @@ aiogetslot (struct aiocb *aio)
   return -1;
 }
 
-static int
-aiorelslot (struct aiocb *aio)
+static void
+aiorelslot (int slot)
 {
   EnterCriticalSection (&slotcrit);
-
-  /* Find slot associated with this inline AIO and free it */
-  for (int slot = 0; slot < AIO_MAX; ++slot)
-    if (evt_aiocbs[slot] == aio)
-      {
-        evt_aiocbs[slot] = NULL;
-        LeaveCriticalSection (&slotcrit);
-        return slot;
-      }
-
+  evt_aiocbs[slot] = NULL;
   LeaveCriticalSection (&slotcrit);
-  return -1;
+  debug_printf ("slot %d released", slot);
+
+  /* Notify workers that a slot has opened up */
+  sem_post (&worksem);
 }
 
 static void
@@ -185,12 +161,17 @@ lionotify (struct __liocb *lio)
 }
 
 static void
-aionotify (struct aiocb *aio)
-{
+aiofinish (struct aiocb *aio, ssize_t res, int err)
+{ /* Store the result of an AIO, and notify the app */
+  struct sigevent event = aio->aio_sigevent;
   struct __liocb *lio = aio->aio_liocb;
 
-  /* If signal notification wanted, send AIO-complete signal */
-  aiosendevent (&aio->aio_sigevent);
+  debug_printf ("completed aio %p", aio);
+  aio->aio_rbytes = res;
+  /* From here on, the app may use the memory of *aio for something else */
+  __atomic_store_n (&aio->aio_errno, err, __ATOMIC_RELEASE);
+
+  aiosendevent (&event);
   lionotify (lio);
 }
 
@@ -220,40 +201,14 @@ aiowaiter (void *unused)
             aio = evt_aiocbs[slot];
             debug_printf ("WFMO returns %d, aio %p", res, aio);
 
-            if (aio->aio_errno == EBUSY)
-              {
-                /* Capture Windows status and convert to Cygwin status */
-                NTSTATUS status = (NTSTATUS) aio->aio_wincb.status;
-                if (NT_SUCCESS (status))
-                  {
-                    aio->aio_rbytes = (ssize_t) aio->aio_wincb.info;
-                    aio->aio_errno = 0;
-                  }
-                else
-                  {
-                    aio->aio_rbytes = -1;
-                    aio->aio_errno = geterrno_from_nt_status (status);
-                  }
-              }
+            /* Capture Windows status and convert to Cygwin status */
+            NTSTATUS status = (NTSTATUS) aio->aio_wincb.status;
+            ssize_t nbytes = (ssize_t) aio->aio_wincb.info;
+            aiorelslot (slot);
+            if (NT_SUCCESS (status))
+              aiofinish (aio, nbytes, 0);
             else
-              {
-                /* Async operation was simulated; AIO status already updated */
-              }
-
-            /* Send completion signal if user requested it */
-            aionotify (aio);
-
-            /* Free up the slot used for this inline AIO.  We do this
-             * manually rather than calling aiorelslot() because we
-             * already have the slot number handy.
-             */
-            EnterCriticalSection (&slotcrit);
-            evt_aiocbs[slot] = NULL;
-            LeaveCriticalSection (&slotcrit);
-            debug_printf ("retired aio %p; slot %d released", aio, slot);
-
-            /* Notify workers that a slot has opened up */
-            sem_post (&worksem);
+              aiofinish (aio, -1, geterrno_from_nt_status (status));
         }
     }
 }
@@ -273,12 +228,14 @@ asyncread (struct aiocb *aio)
       if (slot >= 0)
         {
           EnterCriticalSection (&evt_locks[slot]);
-          aio->aio_errno = EBUSY; /* Mark AIO as physically underway now */
+          aio->aio_wincb.info = 0; /* returned if the operation is pending */
           aio->aio_wincb.event = (void *) evt_handles[slot];
           res = cfd->pread ((void *) aio->aio_buf,
                             MIN (aio->aio_nbytes, MAX_RW_COUNT),
                             aio->aio_offset, (void *) aio);
           LeaveCriticalSection (&evt_locks[slot]);
+          if (res == -1)
+            aiorelslot (slot);
         }
       else
         {
@@ -305,12 +262,14 @@ asyncwrite (struct aiocb *aio)
       if (slot >= 0)
         {
           EnterCriticalSection (&evt_locks[slot]);
-          aio->aio_errno = EBUSY; /* Mark AIO as physically underway now */
+          aio->aio_wincb.info = 0; /* returned if the operation is pending */
           aio->aio_wincb.event = (void *) evt_handles[slot];
           res = cfd->pwrite ((void *) aio->aio_buf,
                              MIN (aio->aio_nbytes, MAX_RW_COUNT),
                              aio->aio_offset, (void *) aio);
           LeaveCriticalSection (&evt_locks[slot]);
+          if (res == -1)
+            aiorelslot (slot);
         }
       else
         {
@@ -337,10 +296,9 @@ append (struct aiocb *aio)
    * order would be random.  As Windows only ever extends files synchronously,
    * there is nothing to gain from them, so finish this AIO right away.
    */
-  aio->aio_rbytes = write (aio->aio_fildes, (void *) aio->aio_buf,
-                           aio->aio_nbytes);
-  aio->aio_errno = aio->aio_rbytes == -1 ? get_errno () : 0;
-  aionotify (aio);
+  ssize_t res = write (aio->aio_fildes, (void *) aio->aio_buf,
+                       aio->aio_nbytes);
+  aiofinish (aio, res, res == -1 ? get_errno () : 0);
   return true;
 }
 
@@ -418,6 +376,37 @@ aioqueue (struct aiocb *aio)
   return 0;
 }
 
+static ssize_t
+syncrw (struct aiocb *aio)
+{ /* Do the requested AIO operation manually, synchronously */
+  size_t nbytes = MIN (aio->aio_nbytes, MAX_RW_COUNT);
+  ssize_t res;
+
+  cygheap_fdget cfd (aio->aio_fildes);
+  if (cfd < 0)
+    return -1; /* errno has been set to EBADF */
+
+  /* If we can get current file position, seek to aio_offset */
+  off_t curpos = cfd->lseek (0, SEEK_CUR);
+  if (curpos >= 0)
+    cfd->lseek (aio->aio_offset, SEEK_SET);
+
+  if (aio->aio_lio_opcode == LIO_READ)
+    {
+      /* 2nd argument to cfd->read() is passed by reference... */
+      cfd->read ((void *) aio->aio_buf, nbytes);
+      /* ...so on return it contains the number of bytes read */
+      res = nbytes;
+    }
+  else
+    res = cfd->write ((void *) aio->aio_buf, nbytes);
+
+  /* If we had seeked successfully, restore original file position */
+  if (curpos >= 0 && cfd->lseek (curpos, SEEK_SET) < 0)
+    res = -1;
+  return res;
+}
+
 static DWORD __attribute__ ((noreturn))
 aioworker (void *unused)
 { /* Multiple instances; called on own cygthreads; runs 'til program exits */
@@ -447,40 +436,16 @@ look4work:
         continue;
 
       debug_printf ("starting aio %p", aio);
-      switch (aio->aio_lio_opcode)
-        {
-          case LIO_NOP:
-            aio->aio_rbytes = 0;
-            break;
+      ssize_t res = aio->aio_lio_opcode == LIO_READ ? asyncread (aio)
+                                                    : asyncwrite (aio);
 
-          case LIO_READ:
-            aio->aio_rbytes = asyncread (aio);
-            break;
-
-          case LIO_WRITE:
-            aio->aio_rbytes = asyncwrite (aio);
-            break;
-
-          default:
-            errno = EINVAL;
-            aio->aio_rbytes = -1;
-            break;
-        }
-
-      /* If operation still underway, let aiowaiter hear about its finish */
-      if (aio->aio_rbytes == 0 && aio->aio_nbytes != 0) // not racy
+      /* If operation underway, aiowaiter finishes it.  Maybe it already did */
+      if (res != -1)
         continue;
 
-      /* If operation errored, save error number, else clear it */
-      if (aio->aio_rbytes == -1)
-        aio->aio_errno = get_errno ();
-      else
-        aio->aio_errno = 0;
-
       /* If a slot for this queued async AIO was available, but we lost out */
-      if (aio->aio_errno == ENOBUFS)
+      if (get_errno () == ENOBUFS)
         {
-          aio->aio_errno = EINPROGRESS;
           aioqueue (aio); /* Re-queue the AIO */
 
           /* Another option would be to fail the AIO with error EAGAIN, but
@@ -494,72 +459,10 @@ look4work:
         }
 
       /* If seeks aren't permitted on given fd, or pread|pwrite not legal */
-      if (aio->aio_errno == ESPIPE)
-        {
-          ssize_t res = 0;
-          off_t curpos;
-          size_t nbytes = MIN (aio->aio_nbytes, MAX_RW_COUNT);
+      if (get_errno () == ESPIPE)
+        res = syncrw (aio);
 
-          cygheap_fdget cfd (aio->aio_fildes);
-          if (cfd < 0)
-            {
-              res = -1;
-              goto done; /* errno has been set to EBADF */
-            }
-
-          /* If we can get current file position, seek to aio_offset */
-          curpos = cfd->lseek (0, SEEK_CUR);
-          if (curpos < 0 || cfd->lseek (aio->aio_offset, SEEK_SET) < 0)
-            {
-              /* Can't seek */
-              res = curpos;
-              set_errno (0); /* Get rid of ESPIPE we've incurred */
-              aio->aio_errno = 0; /* Here too */
-            }
-
-          /* Do the requested AIO operation manually, synchronously */
-          switch (aio->aio_lio_opcode)
-            {
-              case LIO_READ:
-                /* 2nd argument to cfd->read() is passed by reference... */
-                cfd->read ((void *) aio->aio_buf, nbytes);
-                /* ...so on return it contains the number of bytes read */
-                res = nbytes;
-                break;
-
-              case LIO_WRITE:
-                res = cfd->write ((void *) aio->aio_buf, nbytes);
-                break;
-            }
-
-          /* If we had seeked successfully, restore original file position */
-          if (curpos >= 0)
-            if (cfd->lseek (curpos, SEEK_SET) < 0)
-              res = -1;
-
-done:
-          /* Update AIO to reflect final result */
-          aio->aio_rbytes = res;
-          aio->aio_errno = res == -1 ? get_errno () : 0;
-
-          /* Make like the requested async operation completed normally */
-          for (int i = 0; i < AIO_MAX; i++)
-            if (evt_aiocbs[i] == aio)
-              {
-                SetEvent (evt_handles[i]);
-                goto truly_done;
-              }
-
-          /* Free up the slot we ended up not using */
-          int slot = aiorelslot (aio);
-          debug_printf ("slot %d released", slot);
-        }
-
-      /* Send completion signal if user requested it */
-      aionotify (aio);
-
-truly_done:
-      debug_printf ("completed aio %p", aio);
+      aiofinish (aio, res, res == -1 ? get_errno () : 0);
       goto look4work;
     }
 }
@@ -581,11 +484,7 @@ restart:
           TAILQ_REMOVE(&worklist, ptr, aio_chain);
           LeaveCriticalSection (&workcrit);
 
-          ptr->aio_errno = ECANCELED;
-          ptr->aio_rbytes = -1;
-
-          /* If signal notification wanted, send AIO-canceled signal */
-          aionotify (ptr);
+          aiofinish (ptr, -1, ECANCELED);
 
           ++aiocount;
           goto restart;
@@ -606,26 +505,13 @@ restart:
 int
 aio_error (const struct aiocb *aio)
 {
-  int res;
-
   if (!aio)
     {
       set_errno (EINVAL);
       return -1;
     }
 
-  switch (aio->aio_errno)
-    {
-      case EBUSY:   /* This state for internal use only; not visible to app */
-      case ENOBUFS: /* This state for internal use only; not visible to app */
-        res = EINPROGRESS;
-        break;
-
-      default:
-        res = aio->aio_errno;
-    }
-
-  return res;
+  return aio->aio_errno;
 }
 
 int
@@ -674,7 +560,7 @@ lio_read (struct aiocb *aio, struct __liocb *lio)
     }
   if (aioinitialized >= 0)
     aioinit ();
-  if (aio->aio_errno == EINPROGRESS || -1 != aiochkslot (aio))
+  if (aio->aio_errno == EINPROGRESS)
     {
       set_errno (EAGAIN);
       return -1;
@@ -695,27 +581,14 @@ lio_read (struct aiocb *aio, struct __liocb *lio)
 
   /* If async read couldn't be launched, queue the AIO for a worker thread */
   if (res == -1)
-    switch (get_errno ()) {
-    case ESPIPE:
-      {
-        int slot = aiorelslot (aio);
-        if (slot >= 0)
-          debug_printf ("slot %d released", slot);
-      }
-      fallthrough;
-
-    case ENOBUFS:
-      aio->aio_errno = EINPROGRESS;
-      aio->aio_rbytes = -1;
-
-      res = aioqueue (aio);
-      break;
-
-    default:
-      ; /* I think this is not possible */
+    {
+      if (get_errno () == ESPIPE || get_errno () == ENOBUFS)
+        return aioqueue (aio);
+      aio->aio_errno = get_errno ();
+      return -1;
     }
 
-  return res < 0 ? (int) res : 0; /* return 0 on success */
+  return 0;
 }
 
 int
@@ -735,9 +608,7 @@ aio_return (struct aiocb *aio)
 
   switch (aio->aio_errno)
     {
-      case EBUSY:       /* AIO is currently underway (internal state) */
-      case ENOBUFS:     /* AIO is currently underway (internal state) */
-      case EINPROGRESS: /* AIO has been queued successfully */
+      case EINPROGRESS: /* AIO is queued or underway */
         set_errno (EINPROGRESS);
         return -1;
 
@@ -790,9 +661,7 @@ retry:
   for (int i = 0; i < nent; ++i)
     if (aiolist[i] && aiolist[i]->aio_liocb)
       {
-        if (aiolist[i]->aio_errno == EINPROGRESS ||
-            aiolist[i]->aio_errno == ENOBUFS ||
-            aiolist[i]->aio_errno == EBUSY)
+        if (aiolist[i]->aio_errno == EINPROGRESS)
           {
             ++aiocount;
             if (aiolist[i]->aio_sigevent.sigev_notify == SIGEV_SIGNAL ||
@@ -871,7 +740,7 @@ lio_write (struct aiocb *aio, struct __liocb *lio)
     }
   if (aioinitialized >= 0)
     aioinit ();
-  if (aio->aio_errno == EINPROGRESS || -1 != aiochkslot (aio))
+  if (aio->aio_errno == EINPROGRESS)
     {
       set_errno (EAGAIN);
       return -1;
@@ -895,27 +764,14 @@ lio_write (struct aiocb *aio, struct __liocb *lio)
 
   /* If async write couldn't be launched, queue the AIO for a worker thread */
   if (res == -1)
-    switch (get_errno ()) {
-    case ESPIPE:
-      {
-        int slot = aiorelslot (aio);
-        if (slot >= 0)
-          debug_printf ("slot %d released", slot);
-      }
-      fallthrough;
-
-    case ENOBUFS:
-      aio->aio_errno = EINPROGRESS;
-      aio->aio_rbytes = -1;
-
-      res = aioqueue (aio);
-      break;
-
-    default:
-      ; /* I think this is not possible */
+    {
+      if (get_errno () == ESPIPE || get_errno () == ENOBUFS)
+        return aioqueue (aio);
+      aio->aio_errno = get_errno ();
+      return -1;
     }
 
-  return res < 0 ? (int) res : 0; /* return 0 on success */
+  return 0;
 }
 
 int
