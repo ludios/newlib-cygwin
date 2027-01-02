@@ -398,19 +398,18 @@ adjust_identity_info (struct proc *p)
   PTOKEN_GROUPS gsids;
   if (!(gsids = (PTOKEN_GROUPS)get_token_info (tok, TokenGroups)))
     goto faulty;
+  p->gidcnt = 0;
   if (gsids->GroupCount)
-    {
-      p->gidlist = (gid_t *) calloc (gsids->GroupCount, sizeof (gid_t));
-      if (p->gidlist)
-        p->gidcnt = gsids->GroupCount;
-    }
+    p->gidlist = (gid_t *) calloc (gsids->GroupCount, sizeof (gid_t));
   for (DWORD i = 0; i < gsids->GroupCount; ++i)
     {
+      /* A group that isn't enabled can only deny access. */
+      if (!(gsids->Groups[i].Attributes & SE_GROUP_ENABLED))
+	continue;
       if (p->gidlist)
-	p->gidlist[i] = cygwin_internal (CW_GET_GID_FROM_SID,
-					 gsids->Groups[i].Sid);
-      if (EqualSid (gsids->Groups[i].Sid, admininstrator_group_sid)
-      	  && (gsids->Groups[i].Attributes & SE_GROUP_ENABLED))
+	p->gidlist[p->gidcnt++] = cygwin_internal (CW_GET_GID_FROM_SID,
+						   gsids->Groups[i].Sid);
+      if (EqualSid (gsids->Groups[i].Sid, admininstrator_group_sid))
 	p->is_admin = true;
     }
   free (gsids);
